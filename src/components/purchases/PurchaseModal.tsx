@@ -1,5 +1,8 @@
 'use client';
 
+import { PurchaseDetails } from './PurchaseDetails';
+import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
+
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
@@ -57,7 +60,6 @@ interface PurchaseModalProps {
   units: any[];
   locations: any[];
   aliases: any[];
-  invoices: PurchaseInvoiceRecord[];
   vendorPriceMemory: Record<string, { rate: number; date: string }>;
   businessDate: string;
   onPurchaseSaved: (purchaseNumber: string) => void;
@@ -81,7 +83,6 @@ export function PurchaseModal({
   units,
   locations,
   aliases,
-  invoices,
   vendorPriceMemory,
   businessDate,
   onPurchaseSaved,
@@ -100,6 +101,10 @@ export function PurchaseModal({
   // Invoice Header State
   const [purchaseDate, setPurchaseDate] = useState(businessDate || getTodayBusinessDate());
   const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [freight, setFreight] = useState('');
+  const draftId = useRef('');
+  const [matches, setMatches] = useState<PurchaseInvoiceRecord[]>([]);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<PurchaseLineForm[]>([]);
   const [saving, setSaving] = useState(false);
@@ -109,6 +114,10 @@ export function PurchaseModal({
   useEffect(() => {
     if (isOpen) {
       setErrorMessage(null);
+      draftId.current = crypto.randomUUID();
+      setFreight(String(invoiceToEdit?.conveyance_amount || ''));
+      setMatches([]);
+      setAcknowledged(false);
       if (invoiceToEdit) {
         setSelectedVendorId(invoiceToEdit.vendor_id);
         setPurchaseDate(invoiceToEdit.purchase_date);
@@ -134,7 +143,7 @@ export function PurchaseModal({
             item_id: l.item_id,
             item_name: (locale === 'hi' && matchedItem?.name_hi) ? matchedItem.name_hi : (l.item_name || matchedItem?.name || 'Item'),
             brand_name: l.brand_name_snapshot || matchedItem?.brand_name || 'Generic',
-            group_name: matchedGroup?.name || matchedItem?.name?.split('—')[0]?.trim() || l.item_name,
+            group_name: getLocalizedMasterName(matchedItem,locale) || l.item_name,
             base_unit_canonical: canonicalUnit,
             base_unit_symbol: baseUnitDisplay,
             use_pack: usePack,
@@ -219,44 +228,20 @@ export function PurchaseModal({
 
   // Build consolidated parent groups with variants
   const enrichedGroups = useMemo(() => {
-    // If groups were loaded from database
-    if (groups && groups.length > 0) {
-      const seenGroupIds = new Set<string>();
-      const deduped: any[] = [];
-      groups.forEach((g) => {
-        if (!seenGroupIds.has(g.id)) {
-          seenGroupIds.add(g.id);
-          const variants = items.filter((it) => it.group_id === g.id && it.is_active !== false);
-          deduped.push({
-            ...g,
-            variants,
-          });
-        }
+    const parents = new Map(groups.map(group => [group.id, group]));
+    const catalogue = new Map<string, any>();
+    for (const item of items) {
+      if (item.is_active === false) continue;
+      const parent = parents.get(item.group_id);
+      const key = parent?.id || item.id;
+      if (!catalogue.has(key)) catalogue.set(key, {
+        ...(parent || { id: item.id, name: item.name, name_hi: item.name_hi,
+          group_code: item.item_code, base_unit: item.unit, category_id: item.category_id,
+          inventory_class: item.inventory_class }), variants: [],
       });
-      return deduped;
+      catalogue.get(key).variants.push(item);
     }
-
-    // Fallback: Group items by group_id or create virtual parent groups
-    const groupMap = new Map<string, any>();
-    items.forEach((it) => {
-      if (it.is_active === false) return;
-      const gId = it.group_id || it.id;
-      if (!groupMap.has(gId)) {
-        const cleanName = it.name.split('—')[0].split('-')[0].trim();
-        groupMap.set(gId, {
-          id: gId,
-          name: cleanName,
-          name_hi: it.name_hi,
-          group_code: it.item_code,
-          base_unit: it.unit,
-          category_id: it.category_id,
-          inventory_class: it.inventory_class,
-          variants: [],
-        });
-      }
-      groupMap.get(gId).variants.push(it);
-    });
-    return Array.from(groupMap.values());
+    return Array.from(catalogue.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [groups, items]);
 
   // Filter parent products for search
@@ -305,6 +290,9 @@ export function PurchaseModal({
     }, 0);
   }, [lines]);
 
+  const payable = Math.round((invoiceTotal + Number(freight || 0) + Number(invoiceToEdit?.tax_amount || 0) - Number(invoiceToEdit?.discount_amount || 0)) * 100) / 100;
+  useEffect(() => { setMatches([]); setAcknowledged(false); }, [selectedVendorId, purchaseDate, invoiceNumber, payable]);
+
   // Helper: Classify unit dimension strictly from canonical symbol (not localized)
   const getUnitDimension = (canonicalUnit?: string): 'mass' | 'volume' | 'count' => {
     const c = (canonicalUnit || '').toLowerCase().trim();
@@ -314,30 +302,16 @@ export function PurchaseModal({
   };
 
   // Helper: Find previous purchase memory for an item from history
-  const findPreviousPurchaseMemory = (itemId: string) => {
-    for (const inv of invoices) {
-      if (inv.status === 'cancelled') continue;
-      const matchingLine = (inv.lines || []).find((l) => l.item_id === itemId);
-      if (matchingLine) {
-        return {
-          pack_unit_snapshot: matchingLine.pack_unit_snapshot,
-          pack_rate: matchingLine.pack_rate ? Number(matchingLine.pack_rate) : undefined,
-          conversion_factor_snapshot: matchingLine.conversion_factor_snapshot
-            ? Number(matchingLine.conversion_factor_snapshot)
-            : undefined,
-          packaging_unit_id: matchingLine.packaging_unit_id,
-          rate: matchingLine.rate ? Number(matchingLine.rate) : undefined,
-          purchase_date: inv.purchase_date,
-        };
-      }
-    }
-    return null;
-  };
-
-  // Helper: Apply selected item & brand variant to a line
-  const applyVariantToLine = (targetIndex: number | null, variantItem: any, parentGroup?: any) => {
+  const selectionVersion = useRef(0);
+  const applyVariantToLine = async (targetIndex: number | null, variantItem: any, parentGroup?: any) => {
+    const version = ++selectionVersion.current;
+    const { data } = await supabase.from('purchase_item_history')
+      .select('pack_unit_snapshot,pack_rate,conversion_factor_snapshot,packaging_unit_id,rate,purchase_date')
+      .eq('item_id', variantItem.id).order('purchase_date', { ascending: false })
+      .order('posted_at', { ascending: false }).order('line_id').limit(1).maybeSingle();
+    if (version !== selectionVersion.current) return;
+    const prevMemory = data;
     const nextLines = [...lines];
-    const prevMemory = findPreviousPurchaseMemory(variantItem.id);
     const vendorMemory = vendorPriceMemory[variantItem.id];
 
     // Determine canonical symbol and localized display symbol
@@ -356,7 +330,7 @@ export function PurchaseModal({
       item_id: variantItem.id,
       item_name: (locale === 'hi' && variantItem.name_hi) ? variantItem.name_hi : variantItem.name,
       brand_name: variantItem.brand_name || variantItem.variant_name || (locale === 'hi' ? 'सामान्य' : 'Generic'),
-      group_name: parentGroup?.name || variantItem.name.split('—')[0].trim(),
+      group_name: getLocalizedMasterName(variantItem, locale),
       base_unit_canonical: canonicalUnit,
       base_unit_symbol: baseUnitDisplay,
       quantity: '',
@@ -452,6 +426,12 @@ export function PurchaseModal({
     try {
       const cleanBrand = newBrandName.trim();
       const group = brandSelectGroup;
+      const existing = group.variants?.find((item: any) => item.brand_name?.trim().toLowerCase() === cleanBrand.toLowerCase());
+      if (existing) {
+        setShowAddBrandModal(false);
+        await applyVariantToLine(activeLineIndex,existing,group);
+        return;
+      }
       const baseUnitId = group.base_unit_id || group.base_unit?.id || group.variants?.[0]?.unit_id;
       const categoryId = group.category_id || group.variants?.[0]?.category_id;
       const invClass = group.inventory_class || group.variants?.[0]?.inventory_class || 'Food Raw Material';
@@ -854,7 +834,7 @@ export function PurchaseModal({
     setErrorMessage(null);
 
     try {
-      if (isEdit && invoiceToEdit) {
+      {
         // 1. Check if any new custom packaging units need to be persisted
         for (const line of lines) {
           if (line.use_pack && line.is_custom_pack && !line.packaging_unit_id) {
@@ -915,6 +895,8 @@ export function PurchaseModal({
           }
 
           return {
+            unit_id: items.find(item => item.id === line.item_id)?.unit_id,
+            source_request_line_id: line.source_request_line_id,
             line_id: line.line_id || undefined,
             item_id: line.item_id,
             quantity: baseQty,
@@ -929,204 +911,21 @@ export function PurchaseModal({
           };
         });
 
-        const res = await fetch('/api/finance/purchases/edit', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            purchase_id: invoiceToEdit.id,
-            vendor_id: selectedVendorId,
-            purchase_date: purchaseDate,
-            invoice_number: invoiceNumber.trim() || undefined,
-            lines: payloadLines,
-            notes: notes.trim() || undefined,
-          }),
+        const res = await fetch('/api/finance/purchases/save', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: invoiceToEdit?.id || draftId.current, create: !isEdit, vendor_id: selectedVendorId,
+            date: purchaseDate, reference: invoiceNumber.trim(), notes: notes.trim(), lines: payloadLines,
+            conveyance: Number(freight || 0), acknowledged: acknowledged ? matches.map(m => m.id) : [] }),
         });
-
-        const resData = await res.json();
-        if (!res.ok) {
-          throw new Error(resData.error || 'Failed to update invoice');
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error || t('purchases.discovery.saveError'));
+        if (result.duplicates) {
+          setMatches(previous => Array.from(new Map([...previous,...result.duplicates].map(bill => [bill.id,bill])).values()));
+          setAcknowledged(false);
+          return;
         }
-
-        onPurchaseSaved(invoiceToEdit.purchase_number);
-        onClose();
-        return;
+        onPurchaseSaved(result.purchase_number);
       }
-
-      // Add Mode
-      const netTotal = invoiceTotal;
-      const purchaseNumber = `PO-${Date.now().toString().slice(-6)}`;
-
-      // 1. Insert Purchase Header
-      const { data: header, error: headerErr } = await supabase
-        .from('purchase_headers')
-        .insert({
-          purchase_number: purchaseNumber,
-          vendor_id: selectedVendorId,
-          purchase_date: purchaseDate,
-          business_date: purchaseDate,
-          invoice_number: invoiceNumber.trim() || undefined,
-          total_amount: netTotal,
-          net_amount: netTotal,
-        })
-        .select()
-        .single();
-
-      if (headerErr) throw headerErr;
-
-      // 2. Insert Lines & Inward Stock to Central Store
-      for (const line of lines) {
-        let baseQty: number;
-        let baseRate: number;
-        let pkgUnitId: string | null = null;
-        let brandSnapshot: string | null = null;
-        let packUnitSnapshot: string | null = null;
-        let packQty: number | null = null;
-        let packRate: number | null = null;
-        let convFactorSnapshot: number | null = null;
-
-        const q = Number(line.use_pack ? line.pack_quantity : line.quantity) || 0;
-        const r = Number(line.use_pack ? line.pack_rate : line.rate) || 0;
-        const lineTotal = line.line_total !== undefined && line.line_total !== null && line.line_total !== ''
-          ? Number(line.line_total)
-          : q * r;
-
-        if (line.use_pack) {
-          const conv = Number(line.conversion_factor) || 1;
-          packQty = q;
-          packRate = r;
-          baseQty = packQty * conv;
-          baseRate = baseQty > 0 ? lineTotal / baseQty : (conv > 0 ? packRate / conv : packRate);
-          pkgUnitId = line.packaging_unit_id || null;
-          brandSnapshot = line.brand_name?.trim() || null;
-          packUnitSnapshot = line.pack_unit?.trim() || 'Pack';
-          convFactorSnapshot = conv;
-
-          // Save custom packaging unit if new
-          if (line.is_custom_pack && brandSnapshot && packUnitSnapshot && conv > 0 && !pkgUnitId) {
-            try {
-              const pkgRes = await fetch('/api/inventory/packaging', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  inventory_item_id: line.item_id,
-                  brand_name: brandSnapshot,
-                  pack_unit_name: packUnitSnapshot,
-                  pack_size_in_base_units: conv,
-                  vendor_id: selectedVendorId || null,
-                  is_default: false,
-                }),
-              });
-              if (pkgRes.ok) {
-                const pkgJson = await pkgRes.json();
-                if (pkgJson.packaging?.id) pkgUnitId = pkgJson.packaging.id;
-              }
-            } catch (pErr) {
-              console.warn('Could not persist packaging definition:', pErr);
-            }
-          }
-        } else {
-          baseQty = q;
-          baseRate = baseQty > 0 ? lineTotal / baseQty : r;
-        }
-
-        // Insert Purchase Line
-        const { error: lineErr } = await supabase.from('purchase_lines').insert({
-          purchase_id: header.id,
-          item_id: line.item_id,
-          quantity: baseQty,
-          rate: baseRate,
-          total_amount: lineTotal,
-          packaging_unit_id: pkgUnitId,
-          brand_name_snapshot: brandSnapshot,
-          pack_unit_snapshot: packUnitSnapshot,
-          pack_quantity: packQty,
-          pack_rate: packRate,
-          conversion_factor_snapshot: convFactorSnapshot,
-        });
-
-        if (lineErr) throw lineErr;
-
-        // Inward stock into Central Store Room using atomic RPC
-        const { error: txErr } = await supabase.rpc('execute_inventory_transaction', {
-          p_item_id: line.item_id,
-          p_business_date: purchaseDate,
-          p_movement_type: 'purchase',
-          p_quantity: baseQty,
-          p_unit_cost: baseRate,
-          p_destination_location_id: centralStoreId,
-          p_purpose: 'Vendor Inward Receipt',
-          p_reference_id: header.id,
-          p_reference_type: 'purchase_header',
-          p_notes: `PO ${purchaseNumber} - ${selectedVendor?.vendor_name || 'Vendor'}`,
-        });
-
-        if (txErr) throw txErr;
-
-        // Upsert vendor-item price memory
-        try {
-          await supabase.from('vendor_items').upsert(
-            {
-              vendor_id: selectedVendorId,
-              inventory_item_id: line.item_id,
-              last_purchase_rate: baseRate,
-              last_purchase_date: purchaseDate,
-              is_preferred: true,
-            },
-            { onConflict: 'vendor_id,inventory_item_id' }
-          );
-        } catch (memErr) {
-          console.warn('Could not update vendor price memory:', memErr);
-        }
-      }
-
-      // Convert linked purchase request lines strictly for lines actually saved in this purchase
-      const savedRequestLineIds = lines
-        .map((l) => l.source_request_line_id)
-        .filter(Boolean) as string[];
-
-      if (savedRequestLineIds.length > 0) {
-        await supabase
-          .from('purchase_request_lines')
-          .update({
-            approval_status: 'purchased',
-            converted_purchase_id: header.id,
-            updated_at: new Date().toISOString(),
-          })
-          .in('id', savedRequestLineIds)
-          .in('approval_status', ['auto_approved', 'approved']);
-
-        const { data: affectedLines } = await supabase
-          .from('purchase_request_lines')
-          .select('request_id')
-          .in('id', savedRequestLineIds);
-
-        const affectedRequestIds = Array.from(
-          new Set((affectedLines || []).map((al: any) => al.request_id).filter(Boolean))
-        );
-
-        for (const reqId of affectedRequestIds) {
-          const { data: allReqLines } = await supabase
-            .from('purchase_request_lines')
-            .select('id, approval_status')
-            .eq('request_id', reqId);
-
-          const allCompleted = (allReqLines || []).every((al: any) =>
-            ['purchased', 'rejected'].includes(al.approval_status)
-          );
-
-          if (allCompleted && (allReqLines || []).length > 0) {
-            await supabase
-              .from('purchase_requests')
-              .update({
-                status: 'completed',
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', reqId);
-          }
-        }
-      }
-
-      onPurchaseSaved(purchaseNumber);
       // Clean reset after successful purchase
       setInvoiceNumber('');
       setLines([]);
@@ -1325,7 +1124,7 @@ export function PurchaseModal({
                                 <div className="text-[10px] text-stone-500 pt-0.5 flex items-center gap-2">
                                   {line.use_pack && q > 0 && (
                                     <span className="font-mono text-amber-900">
-                                      ↳ {q} {line.pack_unit} = <strong>{baseQty.toFixed(2)} {line.base_unit_symbol}</strong> @ {formatINR(baseRate)}/{line.base_unit_symbol}
+                                      ↳ {q} {line.pack_unit} = <strong>{formatQuantity(baseQty, line.base_unit_symbol, locale)}</strong> @ {formatUnitRate(baseRate, line.base_unit_symbol || '')}
                                     </span>
                                   )}
                                   {line.previous_rate && (
@@ -1506,7 +1305,7 @@ export function PurchaseModal({
                           <div className="flex items-center justify-between text-[10px] text-stone-500 pt-1 border-t border-stone-100">
                             {line.use_pack && q > 0 ? (
                               <span className="font-mono text-amber-900 truncate">
-                                ↳ {q} {line.pack_unit} = <strong>{baseQty.toFixed(2)} {line.base_unit_symbol}</strong> @ {formatINR(baseRate)}/{line.base_unit_symbol}
+                                ↳ {q} {line.pack_unit} = <strong>{formatQuantity(baseQty, line.base_unit_symbol, locale)}</strong> @ {formatUnitRate(baseRate, line.base_unit_symbol || '')}
                               </span>
                             ) : <span />}
                             {line.previous_rate && (
@@ -1541,12 +1340,23 @@ export function PurchaseModal({
             )}
           </div>
 
+          <div className="flex flex-wrap gap-4 items-end justify-end border-t border-stone-200 pt-3">
+            <span>{t('purchases.discovery.subtotal')} <strong>{formatINR(invoiceTotal)}</strong></span>
+            <label>{t('purchases.discovery.freight')} <input type="number" min="0" step="0.01" value={freight}
+              onChange={e => setFreight(e.target.value)} placeholder="0" className="w-24 rounded border p-1.5 text-right" /></label>
+          </div>
+          {matches.length > 0 && <aside className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3" role="alert">
+            <strong>{t('purchases.discovery.duplicate')}</strong>
+            {matches.map(inv => <details key={inv.id}><summary>{inv.purchase_number} · {inv.purchase_date} · {formatINR(inv.net_amount)}</summary>
+              <PurchaseDetails invoice={inv} /></details>)}
+            <label className="flex items-center gap-2"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />{t('purchases.discovery.proceed')}</label>
+          </aside>}
           {/* Footer Area with Clearly Visible Total Bill & Save */}
           <div className="border-t border-stone-200 pt-3 flex items-center justify-between">
             <div>
               <span className="text-xs text-stone-500 block">{t('purchases.bills.invoiceTotal')}</span>
               <span className="text-lg sm:text-xl font-extrabold text-amber-700">
-                {formatINR(invoiceTotal)}
+                {formatINR(payable)}
               </span>
             </div>
 
@@ -1554,7 +1364,7 @@ export function PurchaseModal({
               <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={saving}>
                 {t('purchases.bills.cancel')}
               </Button>
-              <Button type="submit" variant="amber" size="sm" disabled={saving || lines.length === 0} className="font-bold">
+              <Button type="submit" variant="amber" size="sm" disabled={saving || lines.length === 0 || (matches.length > 0 && !acknowledged)} className="font-bold">
                 {saving
                   ? (isEdit ? t('purchases.bills.updating') : t('purchases.bills.saving'))
                   : (isEdit ? t('purchases.bills.updatePurchase') : t('purchases.bills.postPurchase'))}
@@ -1626,12 +1436,12 @@ export function PurchaseModal({
                     >
                       <div>
                         <div className="font-semibold text-stone-900 text-xs sm:text-sm group-hover:text-amber-900">
-                          {grp.name_hi && locale === 'hi' ? grp.name_hi : grp.name}
+                          {getLocalizedMasterName(variantCount === 1 ? grp.variants[0] : grp, locale)}
                         </div>
                         <div className="text-[10px] text-stone-400 mt-0.5">
                           {variantCount > 1
-                            ? `${variantCount} brands available`
-                            : (grp.variants?.[0]?.brand_name || 'Standard')}
+                            ? t('purchases.discovery.variants', { count: variantCount })
+                            : grp.variants?.[0]?.item_code}
                         </div>
                       </div>
                       <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
@@ -1674,7 +1484,7 @@ export function PurchaseModal({
                   onClick={() => applyVariantToLine(activeLineIndex, v, brandSelectGroup)}
                   className="w-full p-2.5 text-left text-xs font-semibold text-stone-800 bg-stone-50 hover:bg-amber-100/70 hover:text-amber-900 rounded-lg border border-stone-200 transition-colors flex items-center justify-between"
                 >
-                  <span>{v.brand_name || v.variant_name || 'Generic'}</span>
+                  <span>{getLocalizedMasterName(v,locale)}</span>
                   <span className="text-[10px] font-mono text-stone-400">{v.item_code}</span>
                 </button>
               ))}

@@ -86,7 +86,8 @@ function PurchasesContent() {
   const [paymentMethods, setPaymentMethods] = useState<any[]>([]);
   const [vendorItems, setVendorItems] = useState<any[]>([]);
   const [vendorCategories, setVendorCategories] = useState<{ name: string; name_hi?: string | null }[]>([]);
-  const [invoices, setInvoices] = useState<PurchaseInvoiceRecord[]>([]);
+  const [invoiceCount, setInvoiceCount] = useState(0);
+  const [invoiceRevision, setInvoiceRevision] = useState(0);
   const [usage30dMap, setUsage30dMap] = useState<Record<string, number>>({});
 
   const [loading, setLoading] = useState(true);
@@ -189,7 +190,7 @@ function PurchasesContent() {
         { data: pmData },
         { data: viData },
         { data: vcData },
-        { data: pHeadersData, error: pErr },
+        { count: billCount, error: pErr },
         { data: grpData },
         { data: catData },
         { data: unitData },
@@ -212,49 +213,7 @@ function PurchasesContent() {
         supabase.from('payment_methods').select('*').order('name'),
         supabase.from('vendor_items').select('id, vendor_id, inventory_item_id, last_purchase_rate, last_purchase_date'),
         supabase.from('vendor_categories').select('name, name_hi'),
-        supabase
-          .from('purchase_headers')
-          .select(`
-            id,
-            purchase_number,
-            invoice_number,
-            purchase_date,
-            business_date,
-            net_amount,
-            total_amount,
-            status,
-            cancelled_at,
-            cancelled_reason,
-            vendor_id,
-            vendors (
-              id,
-              name,
-              vendor_code
-            ),
-            purchase_lines (
-              id,
-              item_id,
-              quantity,
-              rate,
-              total_amount,
-              packaging_unit_id,
-              brand_name_snapshot,
-              pack_unit_snapshot,
-              pack_quantity,
-              pack_rate,
-              conversion_factor_snapshot,
-              inventory_items (
-                name,
-                name_hi,
-                item_code,
-                units!inventory_items_unit_id_fkey (symbol, symbol_hi)
-              )
-            ),
-            vendor_payment_allocations (
-              amount_allocated
-            )
-          `)
-          .order('purchase_date', { ascending: false }),
+        supabase.from('purchase_headers').select('id', { head: true, count: 'exact' }),
         supabase
           .from('logical_ingredient_groups')
           .select(`
@@ -325,49 +284,8 @@ function PurchasesContent() {
         console.warn('Could not load purchase requests:', reqErr);
       }
 
-      // Parse invoices
-      const parsedInvoices: PurchaseInvoiceRecord[] = (pHeadersData || []).map((p: any) => {
-        const allocated = (p.vendor_payment_allocations || []).reduce(
-          (sum: number, a: any) => sum + (Number(a.amount_allocated) || 0),
-          0
-        );
-        const lines = (p.purchase_lines || []).map((l: any) => ({
-          id: l.id,
-          item_id: l.item_id,
-          item_name: (locale === 'hi' && l.inventory_items?.name_hi) ? l.inventory_items.name_hi : (l.inventory_items?.name || 'Unknown Item'),
-          item_code: l.inventory_items?.item_code || '',
-          quantity: Number(l.quantity) || 0,
-          rate: Number(l.rate) || 0,
-          total_amount: Number(l.total_amount) || 0,
-          unit_symbol: (locale === 'hi' && l.inventory_items?.units?.symbol_hi) ? l.inventory_items.units.symbol_hi : (l.inventory_items?.units?.symbol || ''),
-          packaging_unit_id: l.packaging_unit_id,
-          brand_name_snapshot: l.brand_name_snapshot,
-          pack_unit_snapshot: l.pack_unit_snapshot,
-          pack_quantity: l.pack_quantity ? Number(l.pack_quantity) : null,
-          pack_rate: l.pack_rate ? Number(l.pack_rate) : null,
-          conversion_factor_snapshot: l.conversion_factor_snapshot ? Number(l.conversion_factor_snapshot) : null,
-        }));
-
-        return {
-          id: p.id,
-          purchase_number: p.purchase_number,
-          invoice_number: p.invoice_number,
-          purchase_date: p.purchase_date,
-          business_date: p.business_date,
-          net_amount: Number(p.net_amount) || 0,
-          total_amount: Number(p.total_amount) || 0,
-          status: p.status || 'completed',
-          cancelled_at: p.cancelled_at,
-          cancelled_reason: p.cancelled_reason,
-          vendor_id: p.vendor_id,
-          vendor_name: p.vendors?.name || 'Unknown Vendor',
-          vendor_code: p.vendors?.vendor_code || '',
-          allocated_amount: allocated,
-          lines,
-        };
-      });
-
-      setInvoices(parsedInvoices);
+      setInvoiceCount(billCount || 0);
+      setInvoiceRevision(value => value + 1);
     } catch (err: any) {
       console.error(err);
       setMessage({ type: 'error', text: t('purchases.bills.errLoad') + ' ' + (err.message || '') });
@@ -388,7 +306,7 @@ function PurchasesContent() {
         if (!map[a.item_id]) map[a.item_id] = [];
         if (a.alias && !map[a.item_id].includes(a.alias)) map[a.item_id].push(a.alias);
       }
-      if (a.group_id) {
+      if (a.group_id && !a.item_id) {
         if (!map[a.group_id]) map[a.group_id] = [];
         if (a.alias && !map[a.group_id].includes(a.alias)) map[a.group_id].push(a.alias);
       }
@@ -666,7 +584,7 @@ function PurchasesContent() {
   };
 
   return (
-    <div className="space-y-6 max-w-full overflow-hidden">
+    <div className="space-y-6 min-w-0">
       {/* Top Header & Contextual Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -873,7 +791,7 @@ function PurchasesContent() {
           <FileText className="h-4 w-4" />
           <span>{t('purchases.tabs.invoices')}</span>
           <span className="text-[11px] px-1.5 py-0.2 rounded-full bg-stone-200/70 text-stone-700 font-normal">
-            {invoices.length}
+            {invoiceCount}
           </span>
         </button>
 
@@ -919,7 +837,7 @@ function PurchasesContent() {
       {/* Primary Views Content */}
       {activeView === 'invoices' ? (
         <PurchaseInvoicesView
-          invoices={invoices}
+          items={items} aliasesMap={itemAliasesMap} groups={groups} vendors={vendors} revision={invoiceRevision}
           loading={loading}
           onRefresh={loadData}
           onNewInvoice={() => {
@@ -1161,7 +1079,6 @@ function PurchasesContent() {
         units={units}
         locations={locations}
         aliases={aliases}
-        invoices={invoices}
         vendorPriceMemory={vendorPriceMemory}
         businessDate={businessDate}
         selectedVendorId={selectedVendorId}

@@ -1,4 +1,26 @@
 {
+  "discovery": {
+    "variants": "{count} variants",
+    "subtotal": "Material subtotal",
+    "freight": "Conveyance (₹)",
+    "discount": "Discount",
+    "tax": "Tax",
+    "saveError": "Could not save the purchase.",
+    "duplicate": "A similar bill already exists. Check its details before saving.",
+    "proceed": "I checked the existing bill and want to record this purchase.",
+    "search": "Search items, vendors, bills, dates or amounts",
+    "items": "Matching items",
+    "lastDate": "Last purchase",
+    "lastQty": "Last quantity",
+    "lastRate": "Last rate",
+    "frequency": "Average days between purchase dates",
+    "quantity": "Quantity purchased",
+    "weighted": "Weighted average rate",
+    "sort": "Sort by",
+    "empty": "No matching invoices",
+    "previous": "Previous page",
+    "next": "Next page"
+  },
   "bills": {
     "title": "Purchases & Vendors",
     "subtitle": "Supplier purchases, invoices, payments and outstanding balances",

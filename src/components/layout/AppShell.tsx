@@ -396,7 +396,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onOpenSidebar={() => setSidebarOpen(true)}
               onSignOut={handleSignOut}
             />
-            <main className="flex-1 p-3 sm:p-4 md:p-6 max-w-7xl w-full mx-auto min-w-0">
+            <main className={`flex-1 p-3 sm:p-4 md:p-6 w-full mx-auto min-w-0 ${pathname.startsWith('/inventory') || pathname.startsWith('/finance/purchases') ? '' : 'max-w-7xl'}`}>
               {!isAuthorized ? (
                 <AccessRestrictedNotice
                   activeRole={activeRole}
