@@ -47,6 +47,7 @@ export async function fixture() {
   const begin = rebase.indexOf('create or replace function public.rebase_inventory_item');
   await db.exec(rebase.slice(begin,rebase.indexOf('revoke all on function public.rebase_inventory_item',begin)));
   await db.exec(migration('20261130120922_month_end_consumption.sql'));
+  await db.exec(migration('20261130121354_month_end_measured_verification.sql'));
   const [loc,flour,chilli,sauce,kg,packet] = Array.from({length:6},()=>randomUUID());
   await db.query("insert into units values ($1,'kg'),($2,'pkt'),(gen_random_uuid(),'g'),(gen_random_uuid(),'ml'),(gen_random_uuid(),'L')",[kg,packet]);
   await db.query("insert into inventory_locations(id,name) values($1,'Store')",[loc]);
@@ -149,6 +150,11 @@ async function accountingTest() {
     assert.equal(rows.get(empty).physical,0);
     assert.equal(rows.get(empty).entered,false);
     assert.equal(rows.get(explicitZero).entered,true);
+    const verification=await db.query("select id,(last_counted_at at time zone 'Asia/Kolkata')::date::text as counted from inventory_items");
+    const measuredDates=new Map(verification.rows.map(r=>[r.id,r.counted]));
+    assert.equal(measuredDates.get(explicitZero),'2026-12-02');
+    assert.equal(measuredDates.get(frooti),null);
+    assert.equal(measuredDates.get(empty),null);
     assert.equal(rows.get(explicitZero).opening,1);
     assert.equal(rows.get(surplus).consumption,-2);
     const bill=randomUUID();
