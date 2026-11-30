@@ -1,5 +1,8 @@
 'use client';
 
+import { formatQuantity,formatUnitRate } from '@/lib/sops/costing/units';
+import { ordered, SortHeader, useTableSort } from '@/components/ui/TableSort';
+
 import React, { useState, useEffect, useMemo, use } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -63,6 +66,7 @@ interface PurchaseHeaderWithLines {
   purchase_date: string;
   business_date?: string;
   net_amount: number;
+  conveyance_amount: number;
   total_amount: number;
   status?: string;
   cancelled_at?: string;
@@ -129,6 +133,7 @@ export default function VendorDetailPage({
 
   const [vendor, setVendor] = useState<Vendor | null>(null);
   const [preferredMethodName, setPreferredMethodName] = useState<string>('');
+  const purchaseSort = useTableSort();
   const [purchases, setPurchases] = useState<PurchaseHeaderWithLines[]>([]);
   const [payments, setPayments] = useState<VendorPaymentRecord[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<any[]>([]);
@@ -203,7 +208,7 @@ export default function VendorDetailPage({
           invoice_number,
           purchase_date,
           business_date,
-          net_amount,
+          net_amount, conveyance_amount, discount_amount, tax_amount, notes,
           total_amount,
           status,
           cancelled_at,
@@ -264,6 +269,7 @@ export default function VendorDetailPage({
           purchase_date: p.purchase_date,
           business_date: p.business_date,
           net_amount: Number(p.net_amount) || 0,
+          conveyance_amount: Number(p.conveyance_amount), discount_amount: p.discount_amount, tax_amount: p.tax_amount, notes: p.notes,
           total_amount: Number(p.total_amount) || 0,
           status: p.status || 'completed',
           cancelled_at: p.cancelled_at,
@@ -1090,19 +1096,23 @@ export default function VendorDetailPage({
                   <thead>
                     <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
                       <th className="py-2.5 px-3"></th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.bills.table.invoice')}</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.bills.invoiceNo')}</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.bills.table.date')}</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.bills.table.items')}</th>
-                      <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.bills.table.total')}</th>
-                      <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.bills.table.paid')}</th>
-                      <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.bills.table.balance')}</th>
+                      <SortHeader className="py-2.5 px-3 whitespace-nowrap" field="purchase_number" sort={purchaseSort}>{t('purchases.bills.table.invoice')}</SortHeader>
+                      <SortHeader className="py-2.5 px-3 whitespace-nowrap" field="invoice_number" sort={purchaseSort}>{t('purchases.bills.invoiceNo')}</SortHeader>
+                      <SortHeader className="py-2.5 px-3 whitespace-nowrap" field="purchase_date" sort={purchaseSort}>{t('purchases.bills.table.date')}</SortHeader>
+                      <SortHeader className="py-2.5 px-3 whitespace-nowrap" field="items" sort={purchaseSort}>{t('purchases.bills.table.items')}</SortHeader>
+                      <SortHeader className="py-2.5 px-3 text-right whitespace-nowrap" field="net_amount" sort={purchaseSort}>{t('purchases.bills.table.total')}</SortHeader>
+                      <SortHeader className="py-2.5 px-3 text-right whitespace-nowrap" field="allocated_amount" sort={purchaseSort}>{t('purchases.bills.table.paid')}</SortHeader>
+                      <SortHeader className="py-2.5 px-3 text-right whitespace-nowrap" field="balance" sort={purchaseSort}>{t('purchases.bills.table.balance')}</SortHeader>
                       <th className="py-2.5 px-3 text-center whitespace-nowrap">{t('purchases.bills.table.status')}</th>
                       <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.vendors.table.actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {purchases.map((p) => {
+                    {ordered(purchases,purchaseSort,p => {
+                      if (purchaseSort.field==='items') return p.lines.length;
+                      if (purchaseSort.field==='balance') return p.net_amount-p.allocated_amount;
+                      return p[purchaseSort.field as 'purchase_number'|'invoice_number'|'purchase_date'|'net_amount'|'allocated_amount'];
+                    }).map((p) => {
                       const balanceDue = p.net_amount - p.allocated_amount;
                       const isExpanded = expandedPurchaseId === p.id;
                       return (
@@ -1180,7 +1190,7 @@ export default function VendorDetailPage({
                               <td colSpan={10} className="p-2 sm:p-3 sm:pl-10">
                                 <div className="p-2.5 sm:p-3 bg-white rounded-lg border border-stone-200 space-y-2 overflow-x-auto">
                                   <div className="font-semibold text-stone-800 text-xs">
-                                    {t('purchases.bills.items')}
+                                    {t('purchases.discovery.subtotal')} {formatINR(p.total_amount)} · {t('purchases.discovery.freight')} {formatINR(p.conveyance_amount)} · {t('purchases.bills.invoiceTotal')} {formatINR(p.net_amount)}
                                   </div>
                                   <table className="w-full text-left text-xs">
                                     <thead>
@@ -1202,10 +1212,10 @@ export default function VendorDetailPage({
                                             {l.item_name}
                                           </td>
                                           <td className="py-1.5 px-2 text-right text-stone-700 whitespace-nowrap">
-                                            {l.quantity}
+                                            {formatQuantity(l.quantity,l.unit_symbol,locale)}
                                           </td>
                                           <td className="py-1.5 px-2 text-right text-stone-700 whitespace-nowrap">
-                                            {formatINR(l.rate)}
+                                            {formatUnitRate(l.rate,l.unit_symbol || '')}
                                           </td>
                                           <td className="py-1.5 px-2 text-right font-bold text-stone-900 whitespace-nowrap">
                                             {formatINR(l.total_amount)}
@@ -1648,7 +1658,6 @@ export default function VendorDetailPage({
           units={lookups.units}
           locations={lookups.locations}
           aliases={lookups.aliases}
-          invoices={purchases as any}
           vendorPriceMemory={lookups.vendorPriceMemory}
           businessDate={editingInvoice?.purchase_date || getTodayBusinessDate()}
           selectedVendorId={vendorId}

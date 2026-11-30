@@ -1,5 +1,7 @@
 'use client';
 
+import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
+
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -1699,9 +1701,9 @@ async function fetchPagedRows<T = any>(
                           </Badge>
                         </td>
                         <td className="py-2 px-3 text-right font-bold text-stone-900">
-                          {m.quantity} {getLocalizedMasterSymbol(m.item?.unit, locale)}
+                          {formatQuantity(Number(m.quantity),getLocalizedMasterSymbol(m.item?.unit,locale),locale)}
                         </td>
-                        <td className="py-2 px-3 text-right text-stone-700">{formatINR(Number(m.unit_cost || 0))}</td>
+                        <td className="py-2 px-3 text-right text-stone-700">{formatUnitRate(Number(m.unit_cost || 0),getLocalizedMasterSymbol(m.item?.unit,locale))}</td>
                         <td className="py-2 px-3 text-right font-bold text-stone-900">{formatINR(Number(m.total_value || 0))}</td>
                       </tr>
                     ))}

@@ -1,5 +1,7 @@
 'use client';
 
+import { formatQuantity } from '@/lib/sops/costing/units';
+
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -655,7 +657,7 @@ export default function StockCountPage() {
                             </Badge>
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-stone-600">
-                            {row.expected_qty} <span className="text-[10px] text-stone-400 font-normal">{row.unit_symbol}</span>
+                            {formatQuantity(row.expected_qty,row.unit_symbol,locale)}
                           </td>
                           <td className="py-2.5 px-3 text-right">
                             <input
@@ -674,10 +676,10 @@ export default function StockCountPage() {
                               <span className="text-emerald-600">0.000</span>
                             ) : isShortage ? (
                               <span className="text-red-600 flex items-center justify-end gap-0.5">
-                                <AlertTriangle className="h-3 w-3" /> {varianceQuantity.toFixed(3)}
+                                <AlertTriangle className="h-3 w-3" /> {formatQuantity(varianceQuantity,row.unit_symbol,locale)}
                               </span>
                             ) : (
-                              <span className="text-emerald-700">+{varianceQuantity.toFixed(3)}</span>
+                              <span className="text-emerald-700">+{formatQuantity(varianceQuantity,row.unit_symbol,locale)}</span>
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-stone-700 font-semibold">

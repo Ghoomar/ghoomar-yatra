@@ -1,4 +1,14 @@
 {
+  "catalogue": {
+    "minimum": "Minimum stock",
+    "maximum": "Maximum stock",
+    "uncosted": "Uncosted",
+    "unitChange": "Change base unit",
+    "factor": "New units per 1 old unit",
+    "warning": "These units have no standard conversion. A factor of 1 keeps the number and changes its unit.",
+    "preview": "Stock after conversion",
+    "confirm": "I confirm the conversion and resulting stock."
+  },
   "stock": {
     "title": "Inventory Stock & Master Items",
     "subtitle": "Master inventory position, reorder levels, weighted average costs (WAC), and current valuation.",

@@ -64,7 +64,7 @@ export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     const includeMovements = url.searchParams.get('include_movements') === 'true';
 
-    const [posRes, locRes, stockRes, aliasRes, movRes] = await Promise.all([
+    const [posRes, locRes, stockRes, aliasRes, movRes, masterRes] = await Promise.all([
       admin.from('inventory_current_position').select('*').order('name'),
       admin.from('inventory_locations').select('*').eq('is_active', true).order('code'),
       admin.from('item_location_stocks').select('item_id, location_id, quantity, location:inventory_locations(id, name, name_hi, code)'),
@@ -82,6 +82,9 @@ export async function GET(request: NextRequest) {
             .order('created_at', { ascending: false })
             .limit(100)
         : Promise.resolve({ data: null, error: null }),
+      admin.from('inventory_items').select(hasCostAccess
+        ? 'id,secondary_unit_id,conversion_factor,notes,name_hi_is_custom,current_stock,current_weighted_average_cost'
+        : 'id,secondary_unit_id,conversion_factor,notes,name_hi_is_custom,current_stock'),
     ]);
 
     if (posRes.error) {
@@ -89,8 +92,14 @@ export async function GET(request: NextRequest) {
     }
 
     // Enforce server-side cost-data masking
-    const sanitizedItems = (posRes.data || []).map((item: any) => {
-      if (hasCostAccess) return item;
+    if (masterRes.error) throw masterRes.error;
+    const masters = new Map((masterRes.data || []).map((row: any) => [row.id, row]));
+    const sanitizedItems = (posRes.data || []).map((position: any) => {
+      const item = { ...position, ...masters.get(position.item_id) };
+      if (hasCostAccess) {
+        const rate = item.current_weighted_average_cost;
+        return { ...item, wac_cost:rate, current_stock_value:rate == null ? null : Number(rate)*Number(item.current_quantity) };
+      }
       return {
         ...item,
         wac_cost: null,

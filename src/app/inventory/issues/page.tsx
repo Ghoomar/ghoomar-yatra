@@ -1,5 +1,7 @@
 'use client';
 
+import { formatQuantity } from '@/lib/sops/costing/units';
+
 import React, { useState, useEffect, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -1175,7 +1177,7 @@ export default function StoreIssuesPage() {
                               />
                               {line.display_unit && line.display_unit !== baseUnitSym && (
                                 <span className="text-[9px] text-stone-500 font-mono block text-right mt-0.5 truncate">
-                                  = {(line.quantity || 0).toFixed(3)} {baseUnitSym}
+                                  = {formatQuantity(line.quantity || 0,baseUnitSym,locale)}
                                 </span>
                               )}
                             </div>
@@ -1435,7 +1437,7 @@ export default function StoreIssuesPage() {
                                 secondaryLabelKey={(it) => {
                                   const locQty = getItemStockAtLocation(it, transferSrcLoc);
                                   const itUnitSym = getLocalizedMasterSymbol(it.unit, locale) || it.unit?.symbol || 'units';
-                                  return locQty <= 0 ? t('inventory.issues.outOfStock') : `${locQty} ${itUnitSym}`;
+                                  return locQty <= 0 ? t('inventory.issues.outOfStock') : formatQuantity(locQty,itUnitSym,locale);
                                 }}
                                 placeholder={t('inventory.issues.selectItem')}
                                 required
@@ -1457,7 +1459,7 @@ export default function StoreIssuesPage() {
                                             out ? 'bg-rose-100 text-rose-700 font-bold' : 'bg-emerald-50 text-emerald-800'
                                           }`}
                                         >
-                                          {out ? `[${t('inventory.issues.outOfStock')}]` : `${locQty} ${itUnitSym}`}
+                                          {out ? `[${t('inventory.issues.outOfStock')}]` : formatQuantity(locQty,itUnitSym,locale)}
                                         </span>
                                       </div>
                                       {itemAliases.length > 0 && (
@@ -1664,7 +1666,7 @@ export default function StoreIssuesPage() {
                           const out = locQty <= 0;
                           return (
                             <option key={it.id} value={it.id} disabled={out}>
-                              {getLocalizedMasterName(it, locale)} • {out ? `[${t('inventory.issues.outOfStock')}]` : `${locQty} ${itUnitSym}`}
+                              {getLocalizedMasterName(it, locale)} • {out ? `[${t('inventory.issues.outOfStock')}]` : formatQuantity(locQty,itUnitSym,locale)}
                             </option>
                           );
                         })}
@@ -1693,7 +1695,7 @@ export default function StoreIssuesPage() {
                             />
                             {it && (
                               <span className="text-[10px] text-stone-500 block text-right mt-1">
-                                {t('inventory.issues.available')}: {storeStock} {itUnitSym}
+                                {t('inventory.issues.available')}: {formatQuantity(storeStock,itUnitSym,locale)}
                               </span>
                             )}
                           </>
@@ -1882,7 +1884,7 @@ export default function StoreIssuesPage() {
                         {/* Quantity & Valuation */}
                         <div className="flex items-center justify-between text-[11px] bg-stone-50 p-1.5 rounded-lg font-mono">
                           <span className="font-bold text-stone-800">
-                            {Number(m.quantity).toFixed(2)} {unitSym}
+                            {formatQuantity(Number(m.quantity),unitSym,locale)}
                           </span>
                           <span className="font-bold text-stone-900">
                             {formatINR(Number(m.total_value) || 0)}

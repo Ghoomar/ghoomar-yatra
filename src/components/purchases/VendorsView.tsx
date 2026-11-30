@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { ordered, useTableSort, SortHeader } from '@/components/ui/TableSort';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -99,8 +100,9 @@ export function VendorsView({
   };
 
   // Filtered vendors
+  const sort = useTableSort();
   const filteredVendors = useMemo(() => {
-    return vendors.filter((v) => {
+    const matches = vendors.filter((v) => {
       // Search
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -135,7 +137,20 @@ export function VendorsView({
 
       return true;
     });
-  }, [vendors, searchQuery, statusFilter, categoryFilter, itemFilter, vendorItems]);
+    return ordered(matches,sort,v => {
+      switch(sort.field) {
+        case 'purchased': return Number(v.total_purchased);
+        case 'paid': return Number(v.total_paid);
+        case 'balance': return Number(v.outstanding_balance);
+        case 'name': return v.vendor_name;
+        case 'code': return v.vendor_code;
+        case 'contact': return v.contact_person;
+        case 'paymentTerms': return v.payment_terms;
+        case 'categories': return v.supplier_categories?.join(', ');
+        case 'status': return Number(v.is_active);
+      }
+    });
+  }, [sort.field,sort.ascending,vendors, searchQuery, statusFilter, categoryFilter, itemFilter, vendorItems]);
 
   const isFiltered = searchQuery.trim() !== '' || statusFilter !== 'all' || categoryFilter !== 'all' || itemFilter !== 'all';
 
@@ -240,15 +255,15 @@ export function VendorsView({
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                  <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.code')}</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.name')}</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.categories')}</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.contact')}</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.paymentTerms')}</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.vendors.table.purchased')}</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.vendors.table.paid')}</th>
-                  <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.vendors.table.balance')}</th>
-                  <th className="py-2.5 px-3 text-center whitespace-nowrap">{t('purchases.bills.table.status')}</th>
+                  <SortHeader field="code" sort={sort} className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.code')}</SortHeader>
+                  <SortHeader field="name" sort={sort} className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.name')}</SortHeader>
+                  <SortHeader field="categories" sort={sort} className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.categories')}</SortHeader>
+                  <SortHeader field="contact" sort={sort} className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.contact')}</SortHeader>
+                  <SortHeader field="paymentTerms" sort={sort} className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.paymentTerms')}</SortHeader>
+                  <SortHeader field="purchased" sort={sort} className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.vendors.table.purchased')}</SortHeader>
+                  <SortHeader field="paid" sort={sort} className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.vendors.table.paid')}</SortHeader>
+                  <SortHeader field="balance" sort={sort} className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.vendors.table.balance')}</SortHeader>
+                  <SortHeader field="status" sort={sort} className="py-2.5 px-3 text-center whitespace-nowrap">{t('purchases.bills.table.status')}</SortHeader>
                   <th className="py-2.5 px-3 text-right whitespace-nowrap">{t('purchases.vendors.table.actions')}</th>
                 </tr>
               </thead>

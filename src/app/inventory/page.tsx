@@ -1,5 +1,9 @@
 'use client';
 
+import { Fragment } from 'react';
+import { formatQuantity, formatUnitRate, normalizedQuantity } from '@/lib/sops/costing/units';
+import { useTableSort, SortHeader, ordered } from '@/components/ui/TableSort';
+
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -364,11 +368,16 @@ function InventoryContent() {
     return consumableItems.filter((i) => i.is_active === false).length;
   }, [consumableItems]);
 
+  const stockSort = useTableSort();
+  const movementSort = useTableSort();
+  const [expandedSku,setExpandedSku] = useState('');
+  const stockColumns = ['sku','item','category','qty','locations','minimum','maximum','wacCost','valuation','status'];
+  const stockLabel = (key: string) => t(['minimum','maximum'].includes(key) ? 'inventory.catalogue.'+key : 'inventory.stock.table.'+key);
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
 
-    return consumableItems
+    const filtered = consumableItems
       .map((item) => {
         const itemAliases = itemAliasesMap[item.item_id] || [];
         let matchedAlias: string | null = null;
@@ -400,10 +409,26 @@ function InventoryContent() {
 
         return matchesClass && matchesAbc && matchesStatus && matchesSearch;
       });
-  }, [consumableItems, filterClass, filterAbc, statusFilter, search, selectedLocationId, hideZeroStock, itemLocQtyLookup, itemAliasesMap]);
+    return ordered(filtered,stockSort,i => {
+      const qty = selectedLocationId === 'ALL' ? Number(i.current_quantity) : itemLocQtyLookup[i.item_id]?.[selectedLocationId] || 0;
+      const measure = (n:number) => normalizedQuantity(n,i.unit_symbol);
+      switch(stockSort.field) {
+        case 'sku': return i.item_code;
+        case 'item': return getLocalizedMasterName(i,locale);
+        case 'category': return locale === 'hi' && i.category_name_hi || i.category_name;
+        case 'qty': return measure(qty);
+        case 'locations': return (itemLocationStockMap[i.item_id] || []).filter(l=>l.quantity>0).map(l=>l.location_code).sort().join(' ');
+        case 'minimum': return measure(Number(i.minimum_stock));
+        case 'maximum': return i.max_stock_level == null ? null : measure(Number(i.max_stock_level));
+        case 'wacCost': return i.wac_cost == null ? null : Number(i.wac_cost)/measure(1);
+        case 'valuation': return i.wac_cost == null ? null : qty * Number(i.wac_cost);
+        case 'status': return Number(Number(i.minimum_stock)>0 && Number(i.current_quantity)<=Number(i.minimum_stock));
+      }
+    });
+  }, [stockSort.field,stockSort.ascending,locale,itemLocationStockMap,consumableItems, filterClass, filterAbc, statusFilter, search, selectedLocationId, hideZeroStock, itemLocQtyLookup, itemAliasesMap]);
 
   const filteredMovements = useMemo(() => {
-    return movements.filter((m) => {
+    const filtered = movements.filter((m) => {
       if (movementTypeFilter !== 'ALL' && m.movement_type !== movementTypeFilter) {
         return false;
       }
@@ -427,7 +452,20 @@ function InventoryContent() {
       }
       return true;
     });
-  }, [movements, movementTypeFilter, movementItemFilter, movementLocationFilter, movementSearch]);
+    return ordered(filtered,movementSort,m => {
+      switch(movementSort.field) {
+        case 'item': return getLocalizedMasterName(m.item,locale);
+        case 'qty': return normalizedQuantity(Number(m.quantity),m.item?.unit?.symbol);
+        case 'location': return [m.source_location?.code,m.destination_location?.code].filter(Boolean).join(' ');
+        case 'date': return m.business_date;
+        case 'type': return m.movement_type;
+        case 'rate': return m.unit_cost == null ? null : Number(m.unit_cost)/normalizedQuantity(1,m.item?.unit?.symbol);
+        case 'value': return m.total_value == null ? null : Number(m.total_value);
+        case 'purpose': return m.purpose;
+        default: return m.notes;
+      }
+    });
+  }, [movementSort.field,movementSort.ascending,locale,movements, movementTypeFilter, movementItemFilter, movementLocationFilter, movementSearch]);
 
   const totalAdjustments = movements.filter((m) => m.movement_type === 'count_adjustment' || m.movement_type === 'physical_count_adjustment');
   const netAdjustmentValue = totalAdjustments.reduce(
@@ -483,7 +521,7 @@ function InventoryContent() {
   }
 
   return (
-    <div className="space-y-6 max-w-full overflow-hidden">
+    <div className="space-y-5 min-w-0">
       {/* Top-Level Navigation: [ Inventory ] [ Physical Assets ] [ Theo-vs-Act Variance ] */}
       {((canAccessStock && canAccessAssets) || (canAccessStock && canViewVariance)) && (
         <div className="overflow-x-auto scrollbar-none -mx-2 px-2 sm:mx-0 sm:px-0">
@@ -795,7 +833,7 @@ function InventoryContent() {
                 ))}
               </div>
 
-              <div className="relative flex-1 w-full sm:max-w-xs">
+              <div className="relative w-full min-w-48 flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-stone-400" />
                 <input
                   type="text"
@@ -832,144 +870,42 @@ function InventoryContent() {
               ) : filteredItems.length === 0 ? (
                 <div className="py-12 text-center text-stone-400 text-xs">{t('inventory.stock.noItemsFound')}</div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                        <th className="py-2.5 px-3">{t('inventory.stock.table.sku')}</th>
-                        <th className="py-2.5 px-3">{t('inventory.stock.table.item')}</th>
-                        <th className="py-2.5 px-3">{t('inventory.stock.table.category')}</th>
-                        <th className="py-2.5 px-3 text-right">
-                          {selectedLocationId === 'ALL' ? t('inventory.stock.table.qty') : t('inventory.stock.table.stockAt', { loc: selectedLocationObj?.code || 'Loc' })}
-                        </th>
-                        {selectedLocationId === 'ALL' && (
-                          <th className="py-2.5 px-3">{t('inventory.stock.table.locations')}</th>
-                        )}
-                        <th className="py-2.5 px-3 text-right">{t('inventory.stock.table.minMax')}</th>
-                        <th className="py-2.5 px-3 text-right">{t('inventory.stock.table.wacCost')}</th>
-                        <th className="py-2.5 px-3 text-right">{t('inventory.stock.table.valuation')}</th>
-                        <th className="py-2.5 px-3 text-center">{t('inventory.stock.table.status')}</th>
-                        <th className="py-2.5 px-3 text-right">{t('inventory.stock.table.actions')}</th>
+                <div>
+                  <div className="mb-2 flex justify-end gap-2 text-xs">
+                    <select value={stockSort.field} aria-label={t('purchases.discovery.sort')} className="rounded border p-1"
+                      onChange={e=>stockSort.change(e.target.value)}><option value="">{t('purchases.discovery.sort')}</option>
+                      {stockColumns.map(k=><option key={k} value={k}>{stockLabel(k)}</option>)}</select>
+                    {stockSort.field && <button onClick={()=>stockSort.change(stockSort.field)} aria-label={t('purchases.discovery.sort')}>{stockSort.ascending?'↑':'↓'}</button>}
+                  </div>
+                  <table className="block w-full text-left text-sm md:table">
+                    <thead className="hidden bg-stone-50 text-xs text-stone-500 md:table-header-group"><tr>
+                      {['item','category','qty','wacCost','valuation','status'].map(k=><SortHeader key={k} field={k} sort={stockSort} className="p-2">{stockLabel(k)}</SortHeader>)}
+                    </tr></thead>
+                    <tbody className="block md:table-row-group">{filteredItems.map(i=>{
+                      const isActive=i.is_active!==false;
+                      const qty=selectedLocationId==='ALL'?Number(i.current_quantity):itemLocQtyLookup[i.item_id]?.[selectedLocationId] || 0;
+                      const symbol=locale==='hi' && i.unit_symbol_hi || i.unit_symbol || '';
+                      const category=locale==='hi' && i.category_name_hi || i.category_name;
+                      const low=Number(i.minimum_stock)>0 && Number(i.current_quantity)<=Number(i.minimum_stock);
+                      const open=expandedSku===i.item_id;
+                      return <Fragment key={i.item_id}><tr className={`grid grid-cols-2 items-baseline gap-1 border-t border-stone-100 py-2 md:table-row ${!isActive?'opacity-60':''}`}>
+                        <td className="col-span-2 py-1 md:w-[30%] md:p-2"><button type="button" className="text-left" aria-expanded={open}
+                          onClick={()=>setExpandedSku(open?'':i.item_id)}><span className="font-semibold text-stone-900">{getLocalizedMasterName(i,locale)}</span>
+                          <small className="block font-mono text-amber-700">{i.item_code} {open?'▴':'▾'}</small></button>
+                          {i.matched_alias && <small className="text-stone-500">{i.matched_alias}</small>}</td>
+                        <td className="text-xs text-stone-600 md:p-2">{category}</td>
+                        <td className="font-semibold whitespace-nowrap tabular-nums md:p-2">{formatQuantity(qty,symbol,locale)}</td>
+                        <td className="text-xs tabular-nums md:p-2">{!hasCostAccess?'🔒':!i.is_costed?t('inventory.catalogue.uncosted'):formatUnitRate(Number(i.wac_cost),symbol)}</td>
+                        <td className="tabular-nums md:p-2">{!hasCostAccess?'🔒':i.is_costed?formatINR(qty*Number(i.wac_cost)):'—'}</td>
+                        <td className="md:p-2"><Badge variant={low?'danger':'success'}>{t(`inventory.stock.statuses.${low?'low':'sufficient'}`)}</Badge></td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-100">
-                      {filteredItems.map((i) => {
-                        const totalQty = Number(i.current_quantity || 0);
-                        const locQty = selectedLocationId !== 'ALL'
-                          ? (itemLocQtyLookup[i.item_id]?.[selectedLocationId] || 0)
-                          : totalQty;
-                        const isLow = totalQty <= Number(i.minimum_stock) && Number(i.minimum_stock) > 0;
-                        const isActive = i.is_active !== false;
-                        const locList = (itemLocationStockMap[i.item_id] || []).filter((l) => l.quantity > 0);
-                        const unitDisplay = i.unit_symbol_hi && locale === 'hi' ? i.unit_symbol_hi : (i.unit_symbol || (locale === 'hi' ? 'इकाई' : 'units'));
-
-                        return (
-                          <tr
-                            key={i.item_id}
-                            className={`hover:bg-stone-50/80 transition-colors ${
-                              !isActive ? 'opacity-60 bg-stone-50/30' : ''
-                            }`}
-                          >
-                            <td className="py-3 px-3 font-mono font-bold text-amber-700">
-                              <Link
-                                href={`/inventory/${i.item_id}`}
-                                className="hover:underline hover:text-amber-800 cursor-pointer font-mono text-left inline-block"
-                              >
-                                {i.item_code}
-                              </Link>
-                            </td>
-                            <td className="py-3 px-3">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <Link
-                                  href={`/inventory/${i.item_id}`}
-                                  className="font-semibold text-stone-900 hover:text-amber-700 hover:underline cursor-pointer text-left"
-                                >
-                                  {getLocalizedMasterName(i, locale) || i.name}
-                                </Link>
-                                {i.abc_class === 'high_control' ? (
-                                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
-                                    {t('inventory.abc.highControlShort')}
-                                  </span>
-                                ) : i.abc_class === 'frequent_monitoring' ? (
-                                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
-                                    {t('inventory.abc.frequentShort')}
-                                  </span>
-                                ) : (
-                                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200">
-                                    {t('inventory.abc.routineShort')}
-                                  </span>
-                                )}
-                              </div>
-                              {i.matched_alias && (
-                                <span className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5 inline-block font-sans">
-                                  {locale === 'hi' ? 'उर्फ़: ' : 'aka: '}{i.matched_alias}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 text-stone-600">
-                              {(locale === 'hi' && i.category_name_hi) ? i.category_name_hi : (i.category_name || (locale === 'hi' ? 'सामान्य' : 'General'))} <span className="text-stone-400">({t(`inventory.stock.classes.${i.inventory_class}`, { defaultValue: i.inventory_class })})</span>
-                            </td>
-                            <td className="py-3 px-3 text-right font-bold text-sm text-stone-900 whitespace-nowrap">
-                              {locQty.toFixed(2)}{' '}
-                              <span className="text-xs font-normal text-stone-500">{unitDisplay}</span>
-                            </td>
-                            {selectedLocationId === 'ALL' && (
-                              <td className="py-3 px-3">
-                                {locList.length === 0 ? (
-                                  <span className="text-stone-400 text-[11px]">—</span>
-                                ) : (
-                                  <div className="flex flex-wrap gap-1 max-w-[240px]">
-                                    {locList.map((loc) => (
-                                      <span
-                                        key={loc.location_id}
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 text-[10px] font-mono text-stone-700"
-                                        title={`${loc.location_name}: ${loc.quantity} ${unitDisplay}`}
-                                      >
-                                        <span className="font-bold text-amber-800">{loc.location_code}</span>: {loc.quantity}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
-                            )}
-                            <td className="py-3 px-3 text-right text-stone-600 font-mono">
-                              <span>{Number(i.minimum_stock || 0).toFixed(1)}</span>
-                              <span className="text-stone-300 mx-1">/</span>
-                              <span className={i.max_stock_level != null ? 'font-semibold text-stone-900' : 'text-stone-400'}>
-                                {i.max_stock_level != null ? Number(i.max_stock_level).toFixed(1) : '—'}
-                              </span>
-                            </td>
-                            <td className="py-3 px-3 text-right text-stone-800 font-medium">
-                              {!hasCostAccess ? (
-                                <span className="text-stone-400 font-mono">🔒 ***</span>
-                              ) : !i.is_costed ? (
-                                <Badge variant="outline" className="text-[10px] text-stone-500 border-dashed">
-                                  {locale === 'hi' ? 'लागत रहित' : 'Uncosted'}
-                                </Badge>
-                              ) : (
-                                formatINR(Number(i.wac_cost || 0))
-                              )}
-                            </td>
-                            <td className="py-3 px-3 text-right font-bold text-stone-900">
-                              {!hasCostAccess ? (
-                                <span className="text-stone-400 font-mono">🔒 ***</span>
-                              ) : !i.is_costed ? (
-                                <span className="text-stone-400 font-mono">—</span>
-                              ) : (
-                                formatINR(Number(i.current_stock_value || 0))
-                              )}
-                            </td>
-                            <td className="py-3 px-3 text-center">
-                              {isLow ? (
-                                <Badge variant="danger" className="gap-1">
-                                  <AlertTriangle className="h-3 w-3" /> {t('inventory.stock.statuses.low')}
-                                </Badge>
-                              ) : (
-                                <Badge variant="success">{t('inventory.stock.statuses.sufficient')}</Badge>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 text-right">
-                              <div className="flex items-center justify-end gap-1">
+                      {open && <tr className="block md:table-row"><td colSpan={6} className="block bg-stone-50 p-3 md:table-cell">
+                        <div className="flex flex-wrap items-center gap-3 text-xs"><Link className="font-semibold text-amber-800 underline" href={`/inventory/${i.item_id}`}>{i.item_code}</Link>
+                          <span>{t('inventory.stock.table.minMax')} {formatQuantity(Number(i.minimum_stock),symbol,locale)} / {i.max_stock_level==null?'—':formatQuantity(Number(i.max_stock_level),symbol,locale)}</span>
+                          <span>{t(`inventory.abc.${i.abc_class==='high_control'?'highControlShort':i.abc_class==='frequent_monitoring'?'frequentShort':'routineShort'}`)}</span>
+                          {(itemLocationStockMap[i.item_id] || []).filter(l=>l.quantity!==0).map(l=><span key={l.location_id}>{l.location_code} · {formatQuantity(l.quantity,symbol,locale)}</span>)}
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-1">
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -1017,11 +953,8 @@ function InventoryContent() {
                                   <Power className="h-3.5 w-3.5" />
                                 </Button>
                               </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
+                      </td></tr>}</Fragment>;
+                    })}</tbody>
                   </table>
                 </div>
               )}
@@ -1171,15 +1104,15 @@ function InventoryContent() {
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                        <th className="py-2.5 px-3">{t('inventory.stock.movementColumns.date')}</th>
-                        <th className="py-2.5 px-3">{t('inventory.stock.movementColumns.item')}</th>
-                        <th className="py-2.5 px-3 text-center">{t('inventory.stock.movementColumns.type')}</th>
-                        <th className="py-2.5 px-3">{t('inventory.stock.movementColumns.location')}</th>
-                        <th className="py-2.5 px-3 text-right">{t('inventory.stock.movementColumns.qty')}</th>
-                        <th className="py-2.5 px-3 text-right">{t('inventory.stock.movementColumns.rate')}</th>
-                        <th className="py-2.5 px-3 text-right">{t('inventory.stock.movementColumns.value')}</th>
-                        <th className="py-2.5 px-3">{t('inventory.stock.movementColumns.purpose')}</th>
-                        <th className="py-2.5 px-3">{t('inventory.stock.movementColumns.notesRef')}</th>
+                        <SortHeader className="py-2.5 px-3" field="date" sort={movementSort}>{t('inventory.stock.movementColumns.date')}</SortHeader>
+                        <SortHeader className="py-2.5 px-3" field="item" sort={movementSort}>{t('inventory.stock.movementColumns.item')}</SortHeader>
+                        <SortHeader className="py-2.5 px-3 text-center" field="type" sort={movementSort}>{t('inventory.stock.movementColumns.type')}</SortHeader>
+                        <SortHeader className="py-2.5 px-3" field="location" sort={movementSort}>{t('inventory.stock.movementColumns.location')}</SortHeader>
+                        <SortHeader className="py-2.5 px-3 text-right" field="qty" sort={movementSort}>{t('inventory.stock.movementColumns.qty')}</SortHeader>
+                        <SortHeader className="py-2.5 px-3 text-right" field="rate" sort={movementSort}>{t('inventory.stock.movementColumns.rate')}</SortHeader>
+                        <SortHeader className="py-2.5 px-3 text-right" field="value" sort={movementSort}>{t('inventory.stock.movementColumns.value')}</SortHeader>
+                        <SortHeader className="py-2.5 px-3" field="purpose" sort={movementSort}>{t('inventory.stock.movementColumns.purpose')}</SortHeader>
+                        <SortHeader className="py-2.5 px-3" field="notesRef" sort={movementSort}>{t('inventory.stock.movementColumns.notesRef')}</SortHeader>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">
@@ -1220,11 +1153,11 @@ function InventoryContent() {
                             </td>
                             <td className="py-3 px-3 text-right font-mono font-bold whitespace-nowrap">
                               <span className={qty > 0 ? 'text-emerald-700' : qty < 0 ? 'text-rose-600' : 'text-stone-700'}>
-                                {qty > 0 ? `+${qty.toFixed(2)}` : qty.toFixed(2)} {unitSymbol}
+                                {qty > 0 ? '+' : ''}{formatQuantity(qty,unitSymbol,locale)}
                               </span>
                             </td>
                             <td className="py-3 px-3 text-right text-stone-700 font-medium whitespace-nowrap">
-                              {formatINR(Number(m.unit_cost) || 0)}
+                              {m.unit_cost == null ? '—' : formatUnitRate(Number(m.unit_cost),unitSymbol)}
                             </td>
                             <td className="py-3 px-3 text-right font-bold text-stone-900 whitespace-nowrap">
                               {formatINR(Number(m.total_value) || 0)}
