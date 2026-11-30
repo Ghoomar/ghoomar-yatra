@@ -50,7 +50,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
   const [expanded,setExpanded] = useState('');
   const [rows,setRows] = useState<Row[]>([]);
   const [count,setCount] = useState(0);
-  const [busy,setBusy] = useState(true);
+  const [loadedSearch, setLoadedSearch] = useState('');
   const [error,setError] = useState(false);
   const [stats,setStats] = useState<any>(null);
   const sort = useTableSort('purchase_date',false);
@@ -60,6 +60,8 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
   const shownColumns = item ? historyColumns : columns;
   const labelFor = (key:string) => t(['qty','rate','lineTotal'].includes(key) ? `purchases.invoices.${key}` : `purchases.invoices.table.${key}`);
   const period = useMemo(() => purchasePeriod(query,getTodayBusinessDate()),[query]);
+  const searchKey = JSON.stringify([itemId, vendorId, status, period, query, sort.field, sort.ascending, page, revision]);
+  const busy = loadedSearch !== searchKey;
   const numeric = /^(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?$/i.test(query) ? Number(query.replace(/[^\d.]/g,'')) : null;
   const catalogue = useMemo(() => {
     const parents = new Map(groups.map(g => [g.id,g]));
@@ -92,7 +94,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
 
   useEffect(() => {
     const abort = new AbortController();
-    setBusy(true); setError(false); setExpanded('');
+    setError(false); setExpanded('');
     let request = createClient().from(itemId ? 'purchase_item_history' : 'purchase_invoice_index').select('*',{count:'exact'});
     if (itemId) request = request.eq('item_id',itemId);
     if (vendorId) request = request.eq('vendor_id',vendorId);
@@ -107,13 +109,14 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     request.order(!itemId && ['quantity','rate','line_amount'].includes(sort.field) ? 'purchase_date' : sort.field,{ascending:sort.ascending,nullsFirst:false}).order(itemId?'line_id':'id')
       .range(page*pageSize,(page+1)*pageSize-1).abortSignal(abort.signal).then(({data,count,error}) => {
         if (abort.signal.aborted) return;
-        setRows((data || []) as Row[]); setCount(count || 0); setError(!!error); setBusy(false);
+        setRows((data || []) as Row[]); setCount(count || 0); setError(!!error); setLoadedSearch(searchKey);
       });
     return () => abort.abort();
-  },[itemId,vendorId,status,period,query,numeric,sort.field,sort.ascending,page,revision]);
+  },[itemId,vendorId,status,period,query,numeric,sort.field,sort.ascending,page,revision,searchKey]);
 
   const select = (id: string,kind:'item'|'vendor') => {
     if (['quantity','rate','line_amount'].includes(sort.field)) sort.change('purchase_date');
+    setStats(null);
     setItem(kind==='item'?id:''); setVendor(kind==='vendor'?id:''); setQuery(''); setInput(''); setPage(0); setExpanded('');
   };
   const changeInput = (value:string) => { if (itemId) select('','item'); setVendor(''); setInput(value); };
@@ -153,15 +156,15 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
       </dl>
     </section>}
     <section aria-busy={busy} className="rounded-xl border border-stone-200 bg-white p-3 md:p-4">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">{t('purchases.tabs.invoices')} <small>({count})</small></h3>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">{t('purchases.tabs.invoices')} <small>({busy ? '…' : count})</small></h3>
         <select className="rounded border p-1 text-xs" aria-label={t('purchases.discovery.sort')} value={sort.field} onChange={e=>sort.change(e.target.value)}>
           {[...shownColumns,['invoice_number','billNo']].map(([key,label])=><option key={key} value={key}>{labelFor(label)}</option>)}</select>
         <button className="rounded border px-2" aria-label={t('purchases.discovery.sort')} onClick={()=>sort.change(sort.field)}>{sort.ascending?'↑':'↓'}</button>
       </div>
-      {error ? <p role="alert">{t('purchases.bills.errLoad')}</p> : <table className="block w-full text-left text-xs xl:table">
+      {!busy && error ? <p role="alert">{t('purchases.bills.errLoad')}</p> : <table className="block w-full text-left text-xs xl:table">
         <thead className="hidden bg-stone-50 text-stone-500 xl:table-header-group"><tr>
           {shownColumns.map(([key,label])=><SortHeader key={key} field={key} sort={sort} className="p-2">{labelFor(label)}</SortHeader>)}
-        </tr></thead><tbody className="block xl:table-row-group">{rows.map(row=>{
+        </tr></thead><tbody className="block xl:table-row-group">{!busy && rows.map(row=>{
           const id = row.line_id || row.id, open = expanded === id;
           const numbers = [row.net_amount,row.allocated_amount,row.balance_due];
           return <Fragment key={id}><tr className="grid grid-cols-2 items-baseline gap-1 border-t border-stone-100 py-2 sm:grid-cols-4 xl:table-row">
@@ -181,7 +184,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
           </Fragment>;
         })}</tbody></table>}
       {!busy && !error && !count && <p className="py-5 text-sm text-stone-500">{t('purchases.discovery.empty')}</p>}
-      {count>pageSize && <div className="mt-3 flex justify-end gap-3"><button disabled={!page} onClick={()=>setPage(page-1)} aria-label={t('purchases.discovery.previous')}>←</button>
+      {!busy && count>pageSize && <div className="mt-3 flex justify-end gap-3"><button disabled={!page} onClick={()=>setPage(page-1)} aria-label={t('purchases.discovery.previous')}>←</button>
         {page+1} / {Math.ceil(count/pageSize)}<button disabled={(page+1)*pageSize>=count} onClick={()=>setPage(page+1)} aria-label={t('purchases.discovery.next')}>→</button></div>}
     </section>
   </div>;
