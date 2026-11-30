@@ -1,5 +1,7 @@
 'use client';
 
+import { formatQuantity } from '@/lib/sops/costing/units';
+
 import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -538,8 +540,8 @@ export function PurchaseRequestsView({
                         <span className="text-stone-400 block text-[10px]">{t('purchases.requests.qty')}</span>
                         <span className="font-bold font-mono text-stone-800">
                           {line.pack_quantity
-                            ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatNumber(line.requested_quantity)} ${baseUnit})`
-                            : `${formatNumber(line.requested_quantity)} ${baseUnit}`}
+                            ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatQuantity(line.requested_quantity,baseUnit,locale)})`
+                            : formatQuantity(line.requested_quantity,baseUnit,locale)}
                         </span>
                       </div>
 
@@ -856,8 +858,8 @@ export function PurchaseRequestsView({
                               </div>
                               <span className="text-[11px] text-stone-500 font-mono block">
                                 {line.pack_quantity
-                                  ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatNumber(line.approved_quantity || line.requested_quantity)} ${baseUnit})`
-                                  : `${formatNumber(line.approved_quantity || line.requested_quantity)} ${baseUnit}`}
+                                  ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatQuantity(line.approved_quantity || line.requested_quantity,baseUnit,locale)})`
+                                  : formatQuantity(line.approved_quantity || line.requested_quantity,baseUnit,locale)}
                               </span>
                             </div>
 

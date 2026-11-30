@@ -13,6 +13,8 @@ export const UNIT_ALIASES: Record<string, string> = {
   'gram': 'g',
   'grams': 'g',
   'ग्राम': 'g',
+  't': 't', 'tonne': 't', 'tonnes': 't', 'mt': 't', 'टन': 't',
+  'ग्रा': 'g', 'किग्रा': 'kg', 'मिग्रा': 'mg', 'ली': 'l',
   'kg': 'kg',
   'kgs': 'kg',
   'kilo': 'kg',
@@ -77,6 +79,7 @@ const MASS_TO_GRAM: Record<string, number> = {
   'mg': 0.001,
   'g': 1.0,
   'kg': 1000.0,
+  't': 1000000,
   'chutki': 0.36, // Standard 0.36g per pinch/chutki
 };
 
@@ -565,5 +568,42 @@ export function getCompatibleUnitOptions(
   }
 
   return results;
+}
+
+
+/** Same-dimension measurements only. Containers require an item-specific factor. */
+export function standardFactor(from: string, to: string): number | undefined {
+  const a = normalizeUnit(from), b = normalizeUnit(to);
+  if (a === 'chutki' || b === 'chutki') return undefined;
+  for (const factors of [MASS_TO_GRAM, VOLUME_TO_ML]) {
+    if (factors[a] && factors[b]) return factors[a] / factors[b];
+  }
+}
+
+const quantityNumber = new Intl.NumberFormat('en-IN', { maximumSignificantDigits: 15 });
+const quantitySymbols: Record<string, [string, string]> = {
+  g: ['g', 'ग्रा'], kg: ['kg', 'किग्रा'], t: ['t', 'टन'], ml: ['ml', 'मिली'],
+  l: ['L', 'ली'], mg: ['mg', 'मिग्रा'], pcs: ['pcs', 'पीस'],
+};
+
+export function formatQuantity(value: number, symbol = '', locale = 'en'): string {
+  if (!Number.isFinite(value)) return '—';
+  let unit = normalizeUnit(symbol);
+  let amount = value;
+  const next: Record<string, string> = { mg: 'g', g: 'kg', kg: 't', ml: 'l' };
+  while (Math.abs(amount) >= 1000 && next[unit]) {
+    amount /= 1000;
+    unit = next[unit];
+  }
+  const label = quantitySymbols[unit]?.[locale === 'hi' ? 1 : 0] ?? symbol;
+  return [quantityNumber.format(amount), label].filter(Boolean).join(' ');
+}
+
+export function normalizedQuantity(value: number, symbol: string): number {
+  return value * (standardFactor(symbol, 'g') ?? standardFactor(symbol, 'ml') ?? 1);
+}
+
+export function formatUnitRate(value: number, symbol: string): string {
+  return '₹' + quantityNumber.format(value) + (symbol ? '/' + symbol : '');
 }
 

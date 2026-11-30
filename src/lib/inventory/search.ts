@@ -146,7 +146,7 @@ export function filterLogicalIngredientGroups<T extends LogicalIngredientGroup>(
     // Collect aliases for group and all its variants
     const groupAliases = aliasesMap[grp.id] || [];
     const variantAliases = (grp.variants || []).flatMap((v) => aliasesMap[v.id] || []);
-    const variantNames = (grp.variants || []).map((v) => `${v.name || ''} ${v.brand_name || ''}`).join(' ');
+    const variantNames = (grp.variants || []).map((v) => `${v.name} ${v.name_hi || ''} ${v.brand_name || ''} ${v.variant_name || ''} ${v.item_code || ''}`).join(' ');
 
     const allAliases = Array.from(new Set([...groupAliases, ...variantAliases]));
     const compositeGroup = {
@@ -178,5 +178,5 @@ export function getSearchableItemText(
 ): string {
   const idKey = item.id || (item as any).item_id;
   const itAliases = idKey ? aliasesMap[idKey] || [] : [];
-  return buildSearchableText(item, itAliases);
+  return buildSearchableText(item, [...itAliases, item.brand_name || '', item.variant_name || '', item.group_name || '']);
 }

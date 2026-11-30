@@ -1,5 +1,7 @@
 'use client';
 
+import { formatQuantity } from '@/lib/sops/costing/units';
+
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -140,7 +142,7 @@ export function ItemMovementDrawer({ isOpen, onClose, item }: ItemMovementDrawer
           <div className="p-3 bg-white rounded-lg border border-stone-200">
             <div className="text-[10px] text-stone-500 uppercase tracking-wider font-semibold">{t('inventory.drawer.stockOnHand')}</div>
             <div className="text-lg font-bold text-stone-900 mt-0.5">
-              {currentQty.toFixed(2)} <span className="text-[10px] font-normal text-stone-500">{unitDisplay}</span>
+              {formatQuantity(currentQty,unitDisplay,locale)}
             </div>
           </div>
           <div className="p-3 bg-white rounded-lg border border-stone-200">
@@ -183,7 +185,7 @@ export function ItemMovementDrawer({ isOpen, onClose, item }: ItemMovementDrawer
                     </div>
                     <span className="font-mono font-bold text-sm text-stone-900">
                       {m.movement_type === 'count_adjustment' && Number(m.quantity) > 0 ? '+' : ''}
-                      {m.quantity} {unitDisplay}
+                      {formatQuantity(Number(m.quantity),unitDisplay,locale)}
                     </span>
                   </div>
 

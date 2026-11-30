@@ -1,5 +1,7 @@
 'use client';
 
+import { standardFactor } from '@/lib/sops/costing/units';
+
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { createClient } from '@/lib/supabase/client';
@@ -53,6 +55,8 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [categoryId, setCategoryId] = useState('');
   const [inventoryClass, setInventoryClass] = useState('Food Raw Material');
+  const [manualFactor,setManualFactor] = useState('1');
+  const [confirmed,setConfirmed] = useState(false);
   const [unitId, setUnitId] = useState('');
   const [secondaryUnitId, setSecondaryUnitId] = useState('');
   const [conversionFactor, setConversionFactor] = useState<number>(1);
@@ -313,6 +317,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
       setCategoryId(item.category_id || '');
       setInventoryClass(item.inventory_class || 'Food Raw Material');
       setUnitId(item.unit_id || '');
+      setManualFactor('1'); setConfirmed(false);
       setSecondaryUnitId(item.secondary_unit_id || '');
       setConversionFactor(Number(item.conversion_factor) || 1);
       setStorageType(item.storage_type || 'Ambient');
@@ -364,6 +369,12 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
     }
   };
 
+  const changingUnit = Boolean(isEdit && item?.unit_id && unitId && item.unit_id !== unitId);
+  const oldSymbol = units.find(u=>u.id===item?.unit_id)?.symbol || '';
+  const newSymbol = units.find(u=>u.id===unitId)?.symbol || '';
+  const standard = standardFactor(oldSymbol,newSymbol);
+  const rebaseFactor = standard ?? Number(manualFactor);
+  const stockBefore = Number(item?.current_stock ?? item?.current_quantity ?? 0);
   const isSameUnit = !secondaryUnitId || secondaryUnitId === unitId;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -387,6 +398,9 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
     setErrorMessage(null);
 
     try {
+      if (changingUnit && (!Number.isFinite(rebaseFactor) || rebaseFactor<=0 || (standard==null && !confirmed))) {
+        throw new Error(t('inventory.catalogue.confirm'));
+      }
       const isFood = inventoryClass === 'Food Raw Material';
 
       // Auto-link or create logical ingredient group for Food Raw Material
@@ -477,7 +491,12 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
 
       let savedResult;
       if (isEdit && itemId) {
-        const { data, error } = await supabase
+        const { data, error } = changingUnit ? await (async () => {
+          const res = await fetch('/api/inventory/rebase', { method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({item_id:itemId,old_unit:item.unit_id,fields:payload,factor:rebaseFactor,confirmed,stock:stockBefore}) });
+          const result = await res.json();
+          return { data:result.item,error:res.ok ? null : new Error(result.error || t('inventory.modal.failedToSave')) };
+        })() : await supabase
           .from('inventory_items')
           .update(payload)
           .eq('id', itemId)
@@ -640,6 +659,14 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
             </div>
           </div>
 
+          {changingUnit && <fieldset className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+            <legend className="font-bold">{t('inventory.catalogue.unitChange')}</legend>
+            {standard == null && <><p>{t('inventory.catalogue.warning')}</p>
+              <label className="block">{t('inventory.catalogue.factor')} <input type="number" min="0" step="any" required className="w-24 rounded border bg-white p-1"
+                value={manualFactor} onChange={e=>{setManualFactor(e.target.value);setConfirmed(false);}} /></label></>}
+            <p>{t('inventory.catalogue.preview')} <strong>{stockBefore.toLocaleString('en-IN',{maximumSignificantDigits:15})} {oldSymbol} → {(stockBefore*rebaseFactor).toLocaleString('en-IN',{maximumSignificantDigits:15})} {newSymbol}</strong></p>
+            {standard==null && <label><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} /> {t('inventory.catalogue.confirm')}</label>}
+          </fieldset>}
           {/* Unit & Conversions */}
           <div className="space-y-3 pt-2 border-t border-stone-100">
             <h3 className="font-semibold text-stone-800">{t('inventory.modal.unitsPackaging')}</h3>
@@ -653,7 +680,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                   value={unitId}
                   onChange={(e) => {
                     const newUnit = e.target.value;
-                    setUnitId(newUnit);
+                    setUnitId(newUnit); setManualFactor('1'); setConfirmed(false);
                     if (!secondaryUnitId || secondaryUnitId === newUnit) {
                       setConversionFactor(1);
                     }
@@ -1003,7 +1030,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
               </div>
 
               {(() => {
-                const selectedUnitObj = units.find((u) => u.id === unitId);
+                const selectedUnitObj = units.find((u) => u.id === (changingUnit ? item.unit_id : unitId));
                 const isGramOrMl = selectedUnitObj?.symbol === 'g' || selectedUnitObj?.symbol === 'ml';
                 const unitSymbolDisplay = selectedUnitObj?.symbol || 'units';
                 const altUnit = unitSymbolDisplay === 'g' ? 'kg' : 'L';

@@ -1,5 +1,7 @@
 'use client';
 
+import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import {
@@ -25,7 +27,7 @@ function getIstDateOffset(daysOffset: number = 0): string {
 }
 
 export function InventoryVarianceView() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const [startDate, setStartDate] = useState(() => getIstDateOffset(-7));
   const [endDate, setEndDate] = useState(() => getIstDateOffset(0));
@@ -307,21 +309,21 @@ export function InventoryVarianceView() {
                       </td>
                       <td className="py-2.5 px-4 text-stone-500">{item.category_name}</td>
                       <td className="py-2.5 px-4 text-right font-medium text-stone-700">
-                        {item.theoretical_consumption} {item.unit_symbol}
+                        {formatQuantity(item.theoretical_consumption,item.unit_symbol,locale)}
                       </td>
                       <td className="py-2.5 px-4 text-right font-medium text-stone-700">
-                        {item.actual_consumption} {item.unit_symbol}
+                        {formatQuantity(item.actual_consumption,item.unit_symbol,locale)}
                       </td>
                       <td className={`py-2.5 px-4 text-right font-bold ${
                         item.variance_qty > 0 ? 'text-rose-700' : item.variance_qty < 0 ? 'text-emerald-700' : 'text-stone-500'
                       }`}>
-                        {item.variance_qty > 0 ? '+' : ''}{item.variance_qty} {item.unit_symbol}
+                        {item.variance_qty > 0 ? '+' : ''}{formatQuantity(item.variance_qty,item.unit_symbol,locale)}
                       </td>
                       <td className="py-2.5 px-4 text-right text-stone-600 font-medium">
                         {item.variance_pct > 0 ? '+' : ''}{item.variance_pct.toFixed(1)}%
                       </td>
                       <td className="py-2.5 px-4 text-right text-stone-500 font-mono">
-                        {item.unit_cost != null ? formatINR(item.unit_cost) : '—'}
+                        {item.unit_cost != null ? formatUnitRate(item.unit_cost,item.unit_symbol) : '—'}
                       </td>
                       <td className={`py-2.5 px-4 text-right font-bold ${
                         (item.variance_cost || 0) > 0 ? 'text-rose-700' : (item.variance_cost || 0) < 0 ? 'text-emerald-700' : 'text-stone-500'
