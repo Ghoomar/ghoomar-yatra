@@ -10,7 +10,7 @@ import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 import { VendorOutstandingSummary } from '@/lib/types/database';
 import { PurchaseInvoiceRecord } from '@/components/purchases/PurchaseInvoicesView';
-import { filterLogicalIngredientGroups } from '@/lib/inventory/search';
+import { InventoryItemPicker } from '@/components/inventory/InventoryItemPicker';
 import {
   ShoppingBag,
   Plus,
@@ -176,9 +176,9 @@ export function PurchaseModal({
 
   // Item Search Submodal State
   const [showItemSearch, setShowItemSearch] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+
   const [activeLineIndex, setActiveLineIndex] = useState<number | null>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+
 
   // Brand Selector Submodal State
   const [brandSelectGroup, setBrandSelectGroup] = useState<any | null>(null);
@@ -244,21 +244,7 @@ export function PurchaseModal({
     return Array.from(catalogue.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [groups, items]);
 
-  // Filter parent products for search
-  const filteredParentGroups = useMemo(() => {
-    if (!searchQuery.trim()) return enrichedGroups.slice(0, 30);
-    return filterLogicalIngredientGroups(enrichedGroups, searchQuery, aliasesMap);
-  }, [enrichedGroups, searchQuery, aliasesMap]);
 
-  // Focus search input when item search opens
-  useEffect(() => {
-    if (showItemSearch) {
-      const timer = setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 50);
-      return () => clearTimeout(timer);
-    }
-  }, [showItemSearch]);
 
   // Filtered categories for Add Item modal
   const filteredCategories = useMemo(() => {
@@ -400,7 +386,7 @@ export function PurchaseModal({
     setLines(nextLines);
     setShowItemSearch(false);
     setBrandSelectGroup(null);
-    setSearchQuery('');
+
   };
 
   // Handler: Selecting a parent group from search
@@ -1053,7 +1039,7 @@ export function PurchaseModal({
                 size="sm"
                 onClick={() => {
                   setActiveLineIndex(lines.length);
-                  setSearchQuery('');
+
                   setShowItemSearch(true);
                 }}
                 className="gap-1 text-xs shadow-xs"
@@ -1067,7 +1053,7 @@ export function PurchaseModal({
               <div
                 onClick={() => {
                   setActiveLineIndex(0);
-                  setSearchQuery('');
+
                   setShowItemSearch(true);
                 }}
                 className="border-2 border-dashed border-stone-200 rounded-lg p-6 text-center text-stone-500 cursor-pointer hover:border-amber-400 hover:bg-amber-50/20 transition-colors"
@@ -1327,7 +1313,7 @@ export function PurchaseModal({
                       size="sm"
                       onClick={() => {
                         setActiveLineIndex(lines.length);
-                        setSearchQuery('');
+
                         setShowItemSearch(true);
                       }}
                       className="w-full justify-center gap-1.5 text-xs font-bold py-2 shadow-xs"
@@ -1378,34 +1364,9 @@ export function PurchaseModal({
       {/* 1. Item Search Submodal (Displays parent products once)  */}
       {/* ======================================================== */}
       {showItemSearch && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-3">
-          <div className="bg-white rounded-xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="p-3 border-b border-stone-200 flex items-center gap-2 bg-stone-50">
-              <Search className="h-4 w-4 text-stone-400 shrink-0" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t('purchases.bills.searchItemPlaceholder')}
-                className="w-full bg-transparent text-xs sm:text-sm text-stone-900 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setShowItemSearch(false)}
-                className="text-stone-400 hover:text-stone-700 text-sm p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto divide-y divide-stone-100 p-1">
-              {filteredParentGroups.length === 0 ? (
-                <div className="p-4 text-center space-y-3">
-                  <p className="text-xs text-stone-500">
-                    {t('purchases.discovery.noMatches', { query: searchQuery })}
-                  </p>
-                  {/* + Add New Item Dynamic Button */}
+        <InventoryItemPicker groups={enrichedGroups} aliases={aliasesMap}
+          onClose={() => setShowItemSearch(false)} onSelect={handleSelectParentGroup}
+          emptyAction={searchQuery => (
                   <Button
                     type="button"
                     variant="amber"
@@ -1423,37 +1384,7 @@ export function PurchaseModal({
                     <Plus className="h-3.5 w-3.5" />
                     {t('purchases.bills.addNewItemOption', { name: searchQuery.trim() })}
                   </Button>
-                </div>
-              ) : (
-                filteredParentGroups.map((grp) => {
-                  const variantCount = (grp.variants || []).length;
-                  return (
-                    <button
-                      key={grp.id}
-                      type="button"
-                      onClick={() => handleSelectParentGroup(grp)}
-                      className="w-full text-left p-2.5 hover:bg-amber-50/50 flex items-center justify-between rounded-lg transition-colors group"
-                    >
-                      <div>
-                        <div className="font-semibold text-stone-900 text-xs sm:text-sm group-hover:text-amber-900">
-                          {getLocalizedMasterName(variantCount === 1 ? grp.variants[0] : grp, locale)}
-                        </div>
-                        <div className="text-[10px] text-stone-400 mt-0.5">
-                          {variantCount > 1
-                            ? t('purchases.discovery.variants', { count: variantCount })
-                            : grp.variants?.[0]?.item_code}
-                        </div>
-                      </div>
-                      <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                        {variantCount > 1 ? t('purchases.bills.selectBrand') : t('purchases.bills.select')}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
+          )} />
       )}
 
       {/* ======================================================== */}

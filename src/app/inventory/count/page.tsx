@@ -43,7 +43,20 @@ interface CountItemRow {
   is_verified: boolean;
 }
 
+import { MonthEndCount } from '@/components/inventory/MonthEndCount';
+
 export default function StockCountPage() {
+  const { t } = useI18n();
+  const [weekly, setWeekly] = useState(false);
+  return weekly ? (
+    <>
+      <Button variant="outline" onClick={() => setWeekly(false)}>{t('inventory.closing.title')}</Button>
+      <PeriodicStockCount />
+    </>
+  ) : <MonthEndCount onPeriodic={() => setWeekly(true)} />;
+}
+
+function PeriodicStockCount() {
   const { t, locale } = useI18n();
   const supabase = createClient();
   const [businessDate, setBusinessDate] = useState(getTodayBusinessDate());
