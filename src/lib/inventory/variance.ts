@@ -135,6 +135,7 @@ export async function calculateInventoryVariance(
         .from('inventory_counts')
         .select('id, business_date, status, items:inventory_count_items(item_id, physical_quantity)')
         .eq('status', 'approved')
+        .is('closing_period', null)
         .lte('business_date', endDate)
         .order('business_date', { ascending: true }),
       supabase
@@ -189,7 +190,7 @@ export async function calculateInventoryVariance(
           .filter((p) => p.date > opening.date && p.date <= closing.date)
           .reduce((sum, p) => sum + p.qty, 0);
 
-        const consumed = Math.max(0, opening.qty + purchasesBetween - closing.qty);
+        const consumed = opening.qty + purchasesBetween - closing.qty;
         actualConsumptionMap.set(itemId, consumed);
         countStatusMap.set(itemId, 'verified');
       } else {
@@ -197,6 +198,36 @@ export async function calculateInventoryVariance(
         const logged = loggedUsageMap.get(itemId) || 0;
         actualConsumptionMap.set(itemId, logged);
         countStatusMap.set(itemId, 'count_pending');
+      }
+    }
+    // A period-wide report can use a combined count, or one count for each
+    // active location. Never pass off a single location as a restaurant total.
+    const monthEnd = new Date(startDate + 'T00:00:00Z');
+    monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1, 0);
+    if (startDate.endsWith('-01') && monthEnd.toISOString().slice(0,10) === endDate) {
+      const {data: locations,error: locationError} = await supabase.from('inventory_locations').select('id').eq('is_active',true);
+      if (locationError) throw locationError;
+      const activeLocations = (locations || []).map(row => row.id as string);
+      const bySku = new Map<string,Map<string | null,number>>();
+      for (let offset=0; ; offset+=pageSize) {
+        const {data,error} = await supabase.from('month_end_consumption')
+          .select('item_id,closing_location,consumption_current_unit,approved_at,count_id')
+          .eq('closing_period',startDate).order('approved_at').order('count_id').order('item_id').range(offset,offset+pageSize-1);
+        if (error) throw error;
+        for (const row of data || []) {
+          const scopes = bySku.get(row.item_id) || new Map<string | null,number>();
+          scopes.set(row.closing_location,Number(row.consumption_current_unit));
+          bySku.set(row.item_id,scopes);
+        }
+        if (!data || data.length<pageSize) break;
+      }
+      for (const [id,scopes] of bySku) {
+        const total = scopes.get(null) ?? (activeLocations.length && activeLocations.every(loc=>scopes.has(loc))
+          ? Array.from(scopes.values()).reduce((sum,qty)=>sum+qty,0) : undefined);
+        if (total !== undefined) {
+          actualConsumptionMap.set(id,total);
+          countStatusMap.set(id,'verified');
+        }
       }
     }
   } else {

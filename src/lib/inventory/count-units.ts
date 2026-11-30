@@ -1,4 +1,4 @@
-import { convertDirectQuantity, normalizeUnit, standardFactor, type ExplicitConversion } from '@/lib/sops/costing/units';
+import { normalizeUnit, standardFactor, type ExplicitConversion } from '@/lib/sops/costing/units';
 import { getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import type { Locale } from '@/locales';
 
@@ -20,14 +20,24 @@ export function countUnits(item: CountSku, units: CountUnit[], packs: CountPack[
   const choices = [{ id: base.id, label: label(base), factor: 1 }];
   for (const unit of units) {
     if (unit.id === base.id) continue;
-    const configured = conversions.some(rule => rule.is_verified !== false &&
-      (rule.inventory_item_id === item.id || (!rule.inventory_item_id && item.group_id && rule.ingredient_group_id === item.group_id)) &&
-      [normalizeUnit(rule.from_unit), normalizeUnit(rule.to_unit)].includes(normalizeUnit(unit.symbol)));
-    const factor = unit.id === item.secondary_unit_id && Number(item.conversion_factor) > 0
-      ? Number(item.conversion_factor)
-      : configured ? convertDirectQuantity(1, unit.symbol, base.symbol, {
-        inventoryItemId: item.id, ingredientGroupId: item.group_id, conversions,
-      }).converted : standardFactor(unit.symbol, base.symbol);
+    const from = normalizeUnit(unit.symbol);
+    const to = normalizeUnit(base.symbol);
+    let factor = unit.id === item.secondary_unit_id && Number(item.conversion_factor) > 0
+      ? Number(item.conversion_factor) : from === to ? 1 : standardFactor(from,to);
+    if (!factor) {
+      // Item rules take priority over group rules, with the latest verified rule first.
+      const rules = conversions.filter(rule => rule.is_verified &&
+        (rule.inventory_item_id === item.id || (!rule.inventory_item_id && item.group_id && rule.ingredient_group_id === item.group_id)))
+        .sort((a,b) => Number(!!b.inventory_item_id) - Number(!!a.inventory_item_id));
+      for (const rule of rules) {
+        const multiplier = Number(rule.multiplier);
+        if (!(multiplier > 0)) continue;
+        const bridge = (a: string,b: string) => normalizeUnit(a) === normalizeUnit(b) ? 1 : standardFactor(a,b);
+        const direct = (bridge(from,rule.from_unit) ?? 0)*multiplier*(bridge(rule.to_unit,to) ?? 0);
+        const inverse = (bridge(from,rule.to_unit) ?? 0)/multiplier*(bridge(rule.from_unit,to) ?? 0);
+        if (direct || inverse) { factor = direct || inverse; break; }
+      }
+    }
     if (factor && factor > 0) choices.push({ id: unit.id, label: label(unit), factor });
   }
   for (const pack of packs.filter(pack => pack.inventory_item_id === item.id)) {
