@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 export interface CanonicalMenuEntry {
   id: string;
   name: string;
+  name_hi?: string | null;
   normalized_name: string;
   parent_category: string;
   category: string;
@@ -58,7 +59,7 @@ export async function loadCanonicalMenuLookup(
       supabase
         .from('pos_menu_items')
         .select(
-          'id, name, normalized_name, parent_category, category, price, is_active, product_type, default_service_channel'
+          'id, name, name_hi, normalized_name, parent_category, category, price, is_active, product_type, default_service_channel'
         ),
       supabase
         .from('pos_menu_item_aliases')
@@ -93,6 +94,7 @@ export async function loadCanonicalMenuLookup(
     const entry: CanonicalMenuEntry = {
       id: row.id,
       name: row.name,
+      name_hi: row.name_hi ?? null,
       normalized_name: row.normalized_name || normalizeMenuLookupName(row.name),
       parent_category: row.parent_category || 'Uncategorized',
       category: row.category || 'General',

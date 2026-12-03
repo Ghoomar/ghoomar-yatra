@@ -3,7 +3,30 @@ export type PetpoojaReportType =
   | 'ORDERS_MASTER'
   | 'EXECUTIVE_SUMMARY'
   | 'MENU_MASTER'
-  | 'ITEM_ORDER_DETAILS';
+  | 'ITEM_ORDER_DETAILS'
+  | 'KOT_ITEMWISE';
+
+export type MultidayReportType =
+  | 'COMPLIMENTARY_ORDERS'
+  | 'DISCOUNTED_ORDERS'
+  | 'DUE_PAYMENTS'
+  | 'ORDER_PRINT_COUNTS'
+  | 'ORDER_AUDIT_ITEMWISE';
+
+export interface BillIndicators {
+  hasKot: boolean;
+  cancelledKotCount: number;
+  printCount: number;
+  hasAfterPrintEdit: boolean;
+  hasAfterSettleEdit: boolean;
+  dueRemaining: number;
+  isComplimentary: boolean;
+  hasDiscountRecord: boolean;
+  hasManualEdit: boolean;
+  tipAmount: number;
+  subOrderType: string | null;
+  cancelReason: string | null;
+}
 
 export interface SalesOrderItem {
   id: string;
@@ -96,6 +119,9 @@ export interface SalesOrder {
   round_off: number;
   waived_off: number;
   grand_total: number;
+  tip_amount?: number;
+  cancel_reason?: string | null;
+  sub_order_type?: string | null;
   created_at?: string;
 }
 

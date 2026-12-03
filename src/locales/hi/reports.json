@@ -268,5 +268,9 @@
     "legendBikes": "बाइक",
     "legendNight": "रात का समय ({label})",
     "carsPrefix": "कारें:"
+  },
+  "crossInsights": {
+    "sectionTitle": "क्रॉस-रिपोर्ट ऑडिट, बकाया और उत्पादकता विश्लेषण",
+    "sectionSubtitle": "Petpooja POS, केओटी समय, मल्टी-डे ऑडिट और Attendo हाजिरी का संयुक्त विश्लेषण"
   }
 }

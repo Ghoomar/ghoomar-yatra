@@ -1,26 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
+import { hasPermission } from '@/lib/rbac';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { parsePetpoojaAttendanceBuffer } from '@/lib/petpooja/attendance-parser';
-
-async function getSupabase() {
-  try {
-    return await createServerSupabaseClient();
-  } catch {
-    return createAdminClient();
-  }
-}
+import { syncMonthAttendanceToPeriods } from '@/lib/salary-engine';
 
 export async function GET(request: NextRequest) {
   try {
-    const supabase = await getSupabase();
+    const caller = await resolveFinanceCallerAuth(request);
+    if (!caller) {
+      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    }
+    if (
+      !hasPermission(caller.roleName, caller.permissionCodes, 'people.attendance') &&
+      !hasPermission(caller.roleName, caller.permissionCodes, 'people.employees')
+    ) {
+      return NextResponse.json({ error: 'Forbidden: attendance permission required.' }, { status: 403 });
+    }
+
+    const admin = createAdminClient();
     const url = new URL(request.url);
     const searchParams = request.nextUrl ? request.nextUrl.searchParams : url.searchParams;
     const limit = parseInt(searchParams.get('limit') || '50', 10);
-    const month = searchParams.get('month'); // e.g. '2026-11'
+    const month = searchParams.get('month');
     const businessDate = searchParams.get('business_date') || searchParams.get('date');
 
-    let query = supabase
+    let query = admin
       .from('attendance_import_batches')
       .select('*')
       .order('business_date', { ascending: false })
@@ -49,15 +54,15 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await getSupabase();
-    let user: any = null;
-    try {
-      const { data: authData } = await supabase.auth.getUser();
-      user = authData?.user || null;
-    } catch {
-      // In tests/admin fallback
+    const caller = await resolveFinanceCallerAuth(request);
+    if (!caller) {
+      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    }
+    if (!hasPermission(caller.roleName, caller.permissionCodes, 'people.attendance')) {
+      return NextResponse.json({ error: 'Forbidden: people.attendance permission required.' }, { status: 403 });
     }
 
+    const admin = createAdminClient();
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
     const overwriteStr = formData.get('overwrite');
@@ -70,7 +75,7 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    // 1. Parse buffer using Petpooja attendance parser
+    // 1. Parse buffer using Petpooja attendance parser (validates single-day & statuses)
     let parseResult;
     try {
       parseResult = parsePetpoojaAttendanceBuffer(buffer, file.name);
@@ -78,20 +83,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: parseErr.message || 'Failed to parse attendance file.' }, { status: 400 });
     }
 
-    const {
-      businessDate,
-      fileChecksum,
-      recordCount,
-      fdCount,
-      hdCount,
-      absentCount,
-      records,
-    } = parseResult;
+    const { businessDate, fileChecksum, records } = parseResult;
 
     // 2. Employee mapping resolution (deterministic by petpooja_emp_id ONLY)
-    const { data: employees, error: empErr } = await supabase
+    const { data: employees, error: empErr } = await admin
       .from('employees')
-      .select('id, petpooja_emp_id, name, department:departments(name, name_hi), role:employee_roles(name, name_hi)')
+      .select('id, petpooja_emp_id, name, employment_status, is_attendance_exempt, is_contractor_aggregate')
       .not('petpooja_emp_id', 'is', null);
 
     if (empErr) {
@@ -107,6 +104,11 @@ export async function POST(request: NextRequest) {
 
     const unmappedEmployees: any[] = [];
     const mappedRows: any[] = [];
+    let skippedExemptCount = 0;
+    let fdCount = 0;
+    let hdCount = 0;
+    let absentCount = 0;
+    const nonActiveEmpIds = new Set<string>();
 
     for (const rec of records) {
       const matchedEmp = empMap.get(rec.petpoojaEmpId);
@@ -118,26 +120,40 @@ export async function POST(request: NextRequest) {
           designation: rec.designation,
           status: rec.status,
         });
-      } else {
-        mappedRows.push({
-          employee_id: matchedEmp.id,
-          business_date: businessDate,
-          status: rec.status, // FD, HD, or Absent verbatim
-          shift_multiplier: rec.shiftMultiplier, // 1.0, 0.5, or 0.0
-          source: 'petpooja_biometric',
-          petpooja_emp_id: rec.petpoojaEmpId,
-          punch_in: rec.punchIn,
-          punch_out: rec.punchOut,
-          working_hours: rec.workingHours,
-          break_hours: rec.breakHours,
-          notes: `Petpooja biometric import (${file.name})`,
-          marked_by: user?.id || null,
-          raw_metadata: rec.rawRow,
-        });
+        continue;
       }
+
+      // Skip permanent attendance-exempt owners/GM (IDs 1..4) and contractor aggregate lines
+      if (matchedEmp.is_attendance_exempt || matchedEmp.is_contractor_aggregate) {
+        skippedExemptCount++;
+        continue;
+      }
+
+      if (rec.status === 'FD') fdCount++;
+      else if (rec.status === 'HD') hdCount++;
+      else absentCount++;
+
+      if (matchedEmp.employment_status !== 'Active' && (rec.status === 'FD' || rec.status === 'HD')) {
+        nonActiveEmpIds.add(matchedEmp.id);
+      }
+
+      mappedRows.push({
+        employee_id: matchedEmp.id,
+        business_date: businessDate,
+        status: rec.status,
+        shift_multiplier: rec.shiftMultiplier,
+        source: 'petpooja_biometric',
+        petpooja_emp_id: rec.petpoojaEmpId,
+        punch_in: rec.punchIn,
+        punch_out: rec.punchOut,
+        working_hours: rec.workingHours,
+        break_hours: rec.breakHours,
+        notes: `Petpooja biometric import (${file.name})`,
+        marked_by: caller.user.id,
+      });
     }
 
-    // Fail atomic if any employee is unmapped!
+    // Fail atomically if any non-exempt/unknown employee is unmapped
     if (unmappedEmployees.length > 0) {
       return NextResponse.json(
         {
@@ -152,12 +168,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Duplicate / Idempotency Check & Atomic Execution
+    // 3. Atomic import RPC (protects is_admin_override=true rows, skips exempt, sets shift deltas, omits raw_metadata)
     const batchPayload = {
       business_date: businessDate,
       file_name: file.name,
       file_checksum: fileChecksum,
-      record_count: recordCount,
+      record_count: mappedRows.length,
       mapped_count: mappedRows.length,
       unmapped_count: 0,
       fd_count: fdCount,
@@ -165,18 +181,10 @@ export async function POST(request: NextRequest) {
       absent_count: absentCount,
       report_structure: 'ATTENDANCE_MASTER',
       source: 'petpooja_biometric',
-      imported_by: user?.id || null,
-      raw_metadata: {
-        fileName: file.name,
-        totalRows: records.length,
-        fdCount,
-        hdCount,
-        absentCount,
-      },
+      imported_by: caller.user.id,
     };
 
-    // 3. Duplicate / Idempotency Check & Atomic Stored Procedure Execution
-    const { data: rpcData, error: rpcErr } = await supabase.rpc('fn_import_biometric_attendance_atomic', {
+    const { data: rpcData, error: rpcErr } = await admin.rpc('fn_import_biometric_attendance_atomic', {
       p_batch: batchPayload,
       p_records: mappedRows,
       p_overwrite: overwrite,
@@ -184,7 +192,7 @@ export async function POST(request: NextRequest) {
 
     if (rpcErr) {
       if (rpcErr.message?.includes('DUPLICATE_IMPORT')) {
-        const { data: existingBatches } = await supabase
+        const { data: existingBatches } = await admin
           .from('attendance_import_batches')
           .select('*')
           .eq('business_date', businessDate)
@@ -219,16 +227,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 4. Guardrail 2: ensure leaving_date is synced for any non-Active staff who worked
+    for (const empId of nonActiveEmpIds) {
+      await admin.rpc('fn_sync_employee_leaving_date', { p_employee_id: empId });
+    }
+
+    // 5. Recalculate affected payroll periods + FIFO for the month
+    const salaryMonth = businessDate.slice(0, 7);
+    const salarySync = await syncMonthAttendanceToPeriods(admin, salaryMonth);
+
     return NextResponse.json({
       success: true,
       businessDate,
       fileChecksum,
-      recordCount: records.length,
+      recordCount: mappedRows.length,
       mappedCount: mappedRows.length,
+      skippedExemptCount,
       fdCount,
       hdCount,
       absentCount,
       batch: rpcData.batch,
+      salarySync,
       message: `Successfully imported biometric attendance for ${businessDate} (${mappedRows.length} staff records).`,
     });
   } catch (err: any) {

@@ -13,6 +13,11 @@ import { getOrderBusinessUnit } from '@/lib/sales/business-units';
 import { HourlyCategoryStackedBarChart } from './HourlyCategoryStackedBarChart';
 import { SalesReconciliationBanner } from './SalesReconciliationBanner';
 import { EditBillModal, EditableBillData } from './EditBillModal';
+import {
+  ExpandableBillDrawer,
+  BillDetailResponse,
+  BillIndicatorBadges,
+} from './ExpandableBillDrawer';
 import { useAppRole } from '@/components/layout/AppShell';
 import {
   TrendingUp,
@@ -29,6 +34,7 @@ import {
   ShoppingBag,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Eye,
   Edit2,
 } from 'lucide-react';
@@ -134,6 +140,18 @@ export function SalesAnalyticsDashboard({
   const [billsLoading, setBillsLoading] = useState<boolean>(false);
   const [billSearchTerm, setBillSearchTerm] = useState<string>('');
   const [billOrderTypeFilter, setBillOrderTypeFilter] = useState<string>('ALL');
+  const [expandedBillIds, setExpandedBillIds] = useState<Set<string>>(new Set());
+  const [billDetailCache, setBillDetailCache] = useState<Record<string, BillDetailResponse>>({});
+  const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
+
+  const toggleBillExpand = (billId: string) => {
+    setExpandedBillIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(billId)) next.delete(billId);
+      else next.add(billId);
+      return next;
+    });
+  };
 
   const [data, setData] = useState<SalesAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1171,129 +1189,169 @@ export function SalesAnalyticsDashboard({
                             ? 'border-purple-300 bg-purple-50 text-purple-800'
                             : 'border-sky-300 bg-sky-50 text-sky-800';
 
+                        const isExpanded = expandedBillIds.has(bill.id);
                         return (
-                          <tr key={bill.id} className="hover:bg-stone-50/70 transition-colors">
-                            <td className="p-2.5 font-bold text-stone-900 font-mono">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span>#{bill.invoice_no}</span>
-                                {bill.manual_edit && (
-                                  <span
-                                    className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-sans font-bold"
-                                    title={bill.manual_edit.reason || ''}
-                                  >
-                                    {t('finance.sales.editBill.editedBadge')}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="p-2.5 text-stone-500 whitespace-nowrap">
-                              {timeStr}
-                            </td>
-                            <td className="p-2.5">
-                              <Badge variant="outline" className={`text-[10px] font-semibold ${badgeClass}`}>
-                                {getLocalizedOrderType(bu)}
-                              </Badge>
-                              {bill.order_type && bill.order_type !== bu && (
-                                <span className="block text-[9px] text-stone-400 mt-0.5">
-                                  POS: {bill.order_type}
-                                </span>
-                              )}
-                              {bill.area && (
-                                <span className="block text-[10px] text-stone-400 mt-0.5">
-                                  {bill.area}
-                                </span>
-                              )}
-                            </td>
-                            <td className="p-2.5 text-center font-semibold text-stone-700">
-                              {bill.covers_pax || 1}
-                            </td>
-                            <td className="p-2.5 text-stone-800 font-medium">
-                              <div>{bill.captain_name || bill.biller || '—'}</div>
-                              {bill.biller && bill.captain_name && (
-                                <div className="text-[9px] text-stone-400">Biller: {bill.biller}</div>
-                              )}
-                            </td>
-                            <td className="p-2.5 text-stone-700">
-                              {bill.customer_name ? (
-                                <div>
-                                  <span className="font-medium text-stone-900">{bill.customer_name}</span>
-                                  {bill.customer_phone && (
-                                    <span className="block text-[9px] text-stone-400 font-mono">
-                                      {bill.customer_phone}
+                          <React.Fragment key={bill.id}>
+                            <tr
+                              data-testid="expandable-bill-row"
+                              data-bill-id={bill.id}
+                              tabIndex={0}
+                              aria-expanded={isExpanded}
+                              onClick={() => toggleBillExpand(bill.id)}
+                              onKeyDown={(e) => {
+                                if (
+                                  e.target === e.currentTarget &&
+                                  (e.key === 'Enter' || e.key === ' ')
+                                ) {
+                                  e.preventDefault();
+                                  toggleBillExpand(bill.id);
+                                }
+                              }}
+                              className={`hover:bg-stone-50/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-600 focus-visible:outline-offset-[-2px] ${
+                                isExpanded ? 'bg-amber-50/30' : ''
+                              }`}
+                            >
+                              <td className="p-2.5 font-bold text-stone-900 font-mono">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {isExpanded ? (
+                                    <ChevronDown className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5 text-stone-400 shrink-0" />
+                                  )}
+                                  <span>#{bill.invoice_no}</span>
+                                  {bill.manual_edit && (
+                                    <span
+                                      className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-sans font-bold"
+                                      title={bill.manual_edit.reason || ''}
+                                    >
+                                      {t('finance.sales.editBill.editedBadge')}
                                     </span>
                                   )}
                                 </div>
-                              ) : (
-                                <span className="text-stone-300">—</span>
-                              )}
-                            </td>
-                            <td className="p-2.5">
-                              <Badge variant="outline" className="text-[10px] font-medium">
-                                {getLocalizedPaymentMode(bill.payment_type || 'Cash')}
-                              </Badge>
-                            </td>
-                            <td className="p-2.5 text-right font-mono text-stone-600">
-                              {formatINR(Number(bill.gross_amount) || 0)}
-                            </td>
-                            <td className="p-2.5 text-right font-mono text-stone-500">
-                              {Number(bill.discount_amount) > 0 ? (
-                                <span className="text-amber-700">
-                                  -{formatINR(Number(bill.discount_amount))}
-                                </span>
-                              ) : (
-                                '₹0'
-                              )}
-                            </td>
-                            <td className="p-2.5 text-right font-mono font-bold text-stone-900">
-                              {formatINR(Number(bill.net_sales) || 0)}
-                            </td>
-                            <td className="p-2.5 text-right font-mono text-stone-500">
-                              {formatINR(Number(bill.tax_amount) || 0)}
-                            </td>
-                            <td className="p-2.5 text-right font-mono font-bold text-amber-800">
-                              {formatINR(Number(bill.grand_total) || 0)}
-                            </td>
-                            <td className="p-2.5 text-center">
-                              <Badge
-                                className={`text-[9px] font-bold ${
-                                  bill.status === 'Success'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : bill.status === 'Complimentary'
-                                    ? 'bg-blue-100 text-blue-800'
-                                    : 'bg-rose-100 text-rose-800'
-                                }`}
-                              >
-                                {bill.status}
-                              </Badge>
-                            </td>
-                            {isAdmin && (
-                              <td className="p-2.5 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setEditingBill({
-                                      id: bill.id,
-                                      business_date: bill.business_date,
-                                      invoice_no: bill.invoice_no,
-                                      covers_pax: bill.covers_pax ?? 1,
-                                      status: bill.status,
-                                      order_type: bill.order_type || null,
-                                      area: bill.area || null,
-                                      payment_type: bill.payment_type || null,
-                                      customer_name: bill.customer_name || null,
-                                      customer_phone: bill.customer_phone || null,
-                                      net_sales: Number(bill.net_sales || 0),
-                                      manual_edit: bill.manual_edit || null,
-                                    })
-                                  }
-                                  className="inline-flex items-center justify-center p-1.5 rounded border border-stone-200 text-stone-600 hover:text-amber-700 hover:border-amber-400 hover:bg-amber-50 transition-colors"
-                                  title={t('finance.sales.editBill.editButton')}
-                                >
-                                  <Edit2 className="h-3.5 w-3.5" />
-                                </button>
+                                <BillIndicatorBadges indicators={bill.indicators} />
                               </td>
-                            )}
-                          </tr>
+                              <td className="p-2.5 text-stone-500 whitespace-nowrap">
+                                {timeStr}
+                              </td>
+                              <td className="p-2.5">
+                                <Badge variant="outline" className={`text-[10px] font-semibold ${badgeClass}`}>
+                                  {getLocalizedOrderType(bu)}
+                                </Badge>
+                                {bill.order_type && bill.order_type !== bu && (
+                                  <span className="block text-[9px] text-stone-400 mt-0.5">
+                                    POS: {bill.order_type}
+                                  </span>
+                                )}
+                                {bill.area && (
+                                  <span className="block text-[10px] text-stone-400 mt-0.5">
+                                    {bill.area}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-2.5 text-center font-semibold text-stone-700">
+                                {bill.covers_pax || 1}
+                              </td>
+                              <td className="p-2.5 text-stone-800 font-medium">
+                                <div>{bill.captain_name || bill.biller || '—'}</div>
+                                {bill.biller && bill.captain_name && (
+                                  <div className="text-[9px] text-stone-400">
+                                    {t('finance.sales.billDrawer.billerLabel')}: {bill.biller}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="p-2.5 text-stone-700">
+                                {bill.customer_name ? (
+                                  <div>
+                                    <span className="font-medium text-stone-900">{bill.customer_name}</span>
+                                    {bill.customer_phone && (
+                                      <span className="block text-[9px] text-stone-400 font-mono">
+                                        {bill.customer_phone}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-stone-300">—</span>
+                                )}
+                              </td>
+                              <td className="p-2.5">
+                                <Badge variant="outline" className="text-[10px] font-medium">
+                                  {getLocalizedPaymentMode(bill.payment_type || 'Cash')}
+                                </Badge>
+                              </td>
+                              <td className="p-2.5 text-right font-mono text-stone-600">
+                                {formatINR(Number(bill.gross_amount) || 0)}
+                              </td>
+                              <td className="p-2.5 text-right font-mono text-stone-500">
+                                {Number(bill.discount_amount) > 0 ? (
+                                  <span className="text-amber-700">
+                                    -{formatINR(Number(bill.discount_amount))}
+                                  </span>
+                                ) : (
+                                  '₹0'
+                                )}
+                              </td>
+                              <td className="p-2.5 text-right font-mono font-bold text-stone-900">
+                                {formatINR(Number(bill.net_sales) || 0)}
+                              </td>
+                              <td className="p-2.5 text-right font-mono text-stone-500">
+                                {formatINR(Number(bill.tax_amount) || 0)}
+                              </td>
+                              <td className="p-2.5 text-right font-mono font-bold text-amber-800">
+                                {formatINR(Number(bill.grand_total) || 0)}
+                              </td>
+                              <td className="p-2.5 text-center">
+                                <Badge
+                                  className={`text-[9px] font-bold ${
+                                    bill.status === 'Success'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : bill.status === 'Complimentary'
+                                      ? 'bg-blue-100 text-blue-800'
+                                      : 'bg-rose-100 text-rose-800'
+                                  }`}
+                                >
+                                  {bill.status}
+                                </Badge>
+                              </td>
+                              {isAdmin && (
+                                <td className="p-2.5 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setEditingBill({
+                                        id: bill.id,
+                                        business_date: bill.business_date,
+                                        invoice_no: bill.invoice_no,
+                                        covers_pax: bill.covers_pax ?? 1,
+                                        status: bill.status,
+                                        order_type: bill.order_type || null,
+                                        area: bill.area || null,
+                                        payment_type: bill.payment_type || null,
+                                        customer_name: bill.customer_name || null,
+                                        customer_phone: bill.customer_phone || null,
+                                        net_sales: Number(bill.net_sales || 0),
+                                        manual_edit: bill.manual_edit || null,
+                                      });
+                                    }}
+                                    className="inline-flex items-center justify-center p-1.5 rounded border border-stone-200 text-stone-600 hover:text-amber-700 hover:border-amber-400 hover:bg-amber-50 transition-colors cursor-pointer"
+                                    title={t('finance.sales.editBill.editButton')}
+                                  >
+                                    <Edit2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                            <ExpandableBillDrawer
+                              billId={bill.id}
+                              isOpen={isExpanded}
+                              colSpan={isAdmin ? 14 : 13}
+                              cachedDetail={billDetailCache[bill.id]}
+                              refreshVersion={detailRefreshVersion}
+                              onDetailLoaded={(id, det) =>
+                                setBillDetailCache((prev) => ({ ...prev, [id]: det }))
+                              }
+                            />
+                          </React.Fragment>
                         );
                       })
                     )}
@@ -1384,6 +1442,14 @@ export function SalesAnalyticsDashboard({
           bill={editingBill}
           onClose={() => setEditingBill(null)}
           onSaved={async () => {
+            if (editingBill?.id) {
+              setBillDetailCache((prev) => {
+                const next = { ...prev };
+                delete next[editingBill.id];
+                return next;
+              });
+              setDetailRefreshVersion((v) => v + 1);
+            }
             await Promise.all([loadBills(), loadAnalytics()]);
           }}
         />

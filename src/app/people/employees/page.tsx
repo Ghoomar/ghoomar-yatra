@@ -1,52 +1,101 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { createClient } from '@/lib/supabase/client';
+import { Badge } from '@/components/ui/Badge';
 import { formatINR } from '@/lib/utils';
 import { EmployeeModal } from '@/components/people/EmployeeModal';
 import { OrgHierarchyModal } from '@/components/admin/OrgHierarchyModal';
 import { StaffLedgerDrawer } from '@/components/people/StaffLedgerDrawer';
-import { Users, Plus, RefreshCw, Network, Edit2, AlertCircle, CheckCircle, BookOpen } from 'lucide-react';
+import {
+  Users,
+  Plus,
+  RefreshCw,
+  Network,
+  Edit2,
+  AlertCircle,
+  CheckCircle,
+  BookOpen,
+  Clock,
+  ShieldAlert,
+  AlertTriangle,
+} from 'lucide-react';
 import { EmploymentStatus } from '@/lib/types/database';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 
-interface Employee {
+interface EmployeeRow {
   id: string;
   petpooja_emp_id?: number | null;
-  employee_code?: string;
+  employee_code?: string | null;
   name: string;
-  phone?: string;
-  department_id?: string;
-  team_id?: string;
-  role_id?: string;
+  phone?: string | null;
+  email?: string | null;
+  gender?: string | null;
+  date_of_birth?: string | null;
+  permanent_address?: string | null;
+  department_id?: string | null;
+  team_id?: string | null;
+  role_id?: string | null;
+  designation?: string | null;
+  employment_type?: string | null;
+  assigned_shift_id?: string | null;
+  assigned_shift?: { id: string; name: string; name_hi?: string | null; start_time: string; end_time: string } | null;
+  department?: { id?: string; name: string; name_hi?: string | null } | null;
+  team?: { id?: string; name: string; name_hi?: string | null } | null;
+  role?: { id?: string; name: string; name_hi?: string | null } | null;
   department_name?: string;
   team_name?: string;
   role_name?: string;
   joining_date: string;
+  leaving_date?: string | null;
   employment_status: EmploymentStatus;
   monthly_salary: number;
-  allotted_weekly_off?: number;
-  contractor_name?: string;
+  allotted_weekly_off?: number | null;
+  contractor_name?: string | null;
   bank_details?: any;
+  is_attendance_exempt?: boolean;
+  is_contractor_aggregate?: boolean;
+  total_balance?: number;
+  pending_clearance?: boolean;
+  emergency_contact_name?: string | null;
+  emergency_mobile?: string | null;
+  emergency_contact_relation?: string | null;
+  emergency_contact_address?: string | null;
+  reference_name?: string | null;
+  reference_number?: string | null;
+  aadhaar_uploaded?: boolean;
+  photo_uploaded?: boolean;
+  pan_uploaded?: boolean;
+  fingerprint_added?: boolean;
 }
 
+const ALL_STATUSES: EmploymentStatus[] = [
+  'Active',
+  'Inactive',
+  'Left',
+  'On Leave',
+  'Resigned',
+  'Terminated',
+];
+
 export default function EmployeesPage() {
-  const supabase = createClient();
   const { t, locale } = useI18n();
-  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [employees, setEmployees] = useState<EmployeeRow[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
   const [teams, setTeams] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
+  const [shifts, setShifts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Filters
   const [search, setSearch] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | EmploymentStatus>('ALL');
+  const [pendingClearanceOnly, setPendingClearanceOnly] = useState(false);
 
   // Modals
   const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
@@ -54,27 +103,21 @@ export default function EmployeesPage() {
   const [orgHierarchyModalOpen, setOrgHierarchyModalOpen] = useState(false);
   const [drawerEmpId, setDrawerEmpId] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: empData, error: empErr } = await supabase
-        .from('employees')
-        .select('*, department:departments(name, name_hi), team:teams(name, name_hi), role:employee_roles(name, name_hi)')
-        .order('name');
+      const res = await fetch('/api/people/employees', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || data.message || 'Failed to load employees');
+      }
 
-      if (empErr) throw empErr;
-
-      const [{ data: dData }, { data: tData }, { data: rData }] = await Promise.all([
-        supabase.from('departments').select('*').order('name'),
-        supabase.from('teams').select('*').order('name'),
-        supabase.from('employee_roles').select('*').order('name'),
-      ]);
-
-      setDepartments(dData || []);
-      setTeams(tData || []);
-      setRoles(rData || []);
+      setDepartments(data.departments || []);
+      setTeams(data.teams || []);
+      setRoles(data.roles || []);
+      setShifts(data.shifts || []);
       setEmployees(
-        (empData || []).map((e: any) => ({
+        (data.employees || []).map((e: any) => ({
           ...e,
           department_name: getLocalizedMasterName(e.department, locale),
           team_name: getLocalizedMasterName(e.team, locale),
@@ -83,56 +126,76 @@ export default function EmployeesPage() {
       );
     } catch (err: any) {
       console.error('Error loading employees:', err);
-      setMessage({ type: 'error', text: t('people.employees.loadFailed', { error: err.message }) });
+      setMessage({ type: 'error', text: t('people.employees.loadFailed', { error: err.message || '' }) });
     } finally {
       setLoading(false);
     }
-  };
+  }, [locale, t]);
 
   useEffect(() => {
     loadData();
-  }, [locale]);
+  }, [loadData]);
 
   const handleUpdateStatus = async (employeeId: string, nextStatus: EmploymentStatus) => {
+    setUpdatingId(employeeId);
     try {
-      const { error } = await supabase
-        .from('employees')
-        .update({
+      const res = await fetch('/api/people/employees', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: employeeId,
           employment_status: nextStatus,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', employeeId);
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || data.message || 'Failed to update status');
+      }
 
-      if (error) throw error;
-      const statusLabel = t(`people.employees.statuses.${nextStatus}` as any);
+      const statusLabel = t(`people.employees.statuses.${nextStatus}`);
       setMessage({
         type: 'success',
         text: t('people.employees.statusUpdated', { status: statusLabel }),
       });
-      loadData();
+      await loadData();
     } catch (err: any) {
-      setMessage({ type: 'error', text: t('people.employees.updateStatusFailed', { error: err.message }) });
+      setMessage({
+        type: 'error',
+        text: t('people.employees.updateStatusFailed', { error: err.message || '' }),
+      });
+    } finally {
+      setUpdatingId(null);
     }
   };
 
   const filteredEmployees = employees.filter((e) => {
     const matchesDept = selectedDept === 'ALL' || e.department_id === selectedDept;
-    const matchesStatus =
-      statusFilter === 'ALL' || e.employment_status === statusFilter;
+    const matchesStatus = statusFilter === 'ALL' || e.employment_status === statusFilter;
+    const isPendingClearance =
+      Boolean(e.pending_clearance) ||
+      (e.employment_status !== 'Active' && Number(e.total_balance || 0) > 0);
+    const matchesClearance = !pendingClearanceOnly || isPendingClearance;
+    const q = search.trim().toLowerCase();
     const matchesSearch =
-      !search ||
-      e.name?.toLowerCase().includes(search.toLowerCase()) ||
-      e.employee_code?.toLowerCase().includes(search.toLowerCase()) ||
-      e.phone?.includes(search);
-    return matchesDept && matchesStatus && matchesSearch;
+      !q ||
+      e.name?.toLowerCase().includes(q) ||
+      e.employee_code?.toLowerCase().includes(q) ||
+      e.phone?.includes(q) ||
+      (e.petpooja_emp_id !== null && e.petpooja_emp_id !== undefined && String(e.petpooja_emp_id).includes(q)) ||
+      e.designation?.toLowerCase().includes(q);
+    return matchesDept && matchesStatus && matchesClearance && matchesSearch;
   });
 
   const activeEmployees = employees.filter((e) => e.employment_status === 'Active');
   const inactiveEmployees = employees.filter((e) => e.employment_status !== 'Active');
-  const totalMonthlyPayroll = activeEmployees.reduce(
-    (sum, e) => sum + (Number(e.monthly_salary) || 0),
-    0
+  const pendingClearanceStaff = employees.filter(
+    (e) =>
+      Boolean(e.pending_clearance) ||
+      (e.employment_status !== 'Active' && Number(e.total_balance || 0) > 0)
   );
+  const totalMonthlyPayroll = activeEmployees
+    .filter((e) => !e.is_attendance_exempt)
+    .reduce((sum, e) => sum + (Number(e.monthly_salary) || 0), 0);
 
   return (
     <div className="space-y-6 max-w-full overflow-hidden">
@@ -140,9 +203,10 @@ export default function EmployeesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-900 flex items-center gap-2">
-            <Users className="h-6 w-6 text-amber-600" />
-            {t('people.employees.title')}
+            <Users className="h-6 w-6 text-amber-600 shrink-0" />
+            <span>{t('people.employees.title')}</span>
           </h1>
+          <p className="text-xs text-stone-500 mt-0.5">{t('people.employees.subtitle')}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -175,17 +239,25 @@ export default function EmployeesPage() {
 
       {message && (
         <div
+          role="status"
+          aria-live="polite"
           className={`p-3 rounded-lg text-xs font-medium flex items-center gap-2 ${
-            message.type === 'success' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'
+            message.type === 'success'
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-rose-50 text-rose-800 border border-rose-200'
           }`}
         >
-          {message.type === 'success' ? <CheckCircle className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-          {message.text}
+          {message.type === 'success' ? (
+            <CheckCircle className="h-4 w-4 shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          )}
+          <span>{message.text}</span>
         </div>
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-1">
             <CardDescription>{t('people.employees.kpi.employees')}</CardDescription>
@@ -199,7 +271,10 @@ export default function EmployeesPage() {
             </div>
           </CardHeader>
           <CardContent className="pt-0 text-[11px] text-stone-500">
-            {t('people.employees.kpi.departmentsRoles', { departments: departments.length, roles: roles.length })}
+            {t('people.employees.kpi.departmentsRoles', {
+              departments: departments.length,
+              roles: roles.length,
+            })}
           </CardContent>
         </Card>
 
@@ -212,6 +287,20 @@ export default function EmployeesPage() {
           </CardHeader>
           <CardContent className="pt-0 text-[11px] text-stone-500">
             {t('people.employees.kpi.dailyCost', { cost: formatINR(totalMonthlyPayroll / 30) })}
+          </CardContent>
+        </Card>
+
+        <Card className={pendingClearanceStaff.length > 0 ? 'border-rose-200 bg-rose-50/40' : ''}>
+          <CardHeader className="pb-1">
+            <CardDescription className={pendingClearanceStaff.length > 0 ? 'text-rose-700 font-semibold' : ''}>
+              {t('people.employees.kpi.pendingClearance')}
+            </CardDescription>
+            <div className={`text-2xl font-bold mt-1 ${pendingClearanceStaff.length > 0 ? 'text-rose-700' : 'text-stone-900'}`}>
+              {pendingClearanceStaff.length}
+            </div>
+          </CardHeader>
+          <CardContent className="pt-0 text-[11px] text-stone-500">
+            {t('people.employees.kpi.pendingClearanceDesc', { count: pendingClearanceStaff.length })}
           </CardContent>
         </Card>
 
@@ -229,9 +318,10 @@ export default function EmployeesPage() {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 border border-stone-200 rounded-xl text-xs shadow-xs">
-        <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
+      <div className="flex flex-col gap-3 bg-white p-3 border border-stone-200 rounded-xl text-xs shadow-xs">
+        <div className="flex items-center gap-2 w-full overflow-x-auto pb-1">
           <button
+            type="button"
             onClick={() => setSelectedDept('ALL')}
             className={`px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer shrink-0 ${
               selectedDept === 'ALL'
@@ -244,6 +334,7 @@ export default function EmployeesPage() {
           {departments.map((d) => (
             <button
               key={d.id}
+              type="button"
               onClick={() => setSelectedDept(d.id)}
               className={`px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer shrink-0 ${
                 selectedDept === d.id
@@ -256,10 +347,10 @@ export default function EmployeesPage() {
           ))}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 w-full">
           {/* Status Filter */}
-          <div className="flex items-center gap-1 bg-stone-100 p-0.5 rounded-lg border border-stone-200 shrink-0 overflow-x-auto max-w-full scrollbar-none">
-            {(['ALL', 'Active', 'Inactive', 'Left', 'On Leave', 'Resigned', 'Terminated'] as const).map((st) => (
+          <div className="flex items-center gap-1 bg-stone-100 p-0.5 rounded-lg border border-stone-200 overflow-x-auto max-w-full scrollbar-none">
+            {(['ALL', ...ALL_STATUSES] as const).map((st) => (
               <button
                 key={st}
                 type="button"
@@ -270,18 +361,35 @@ export default function EmployeesPage() {
                     : 'text-stone-500 hover:text-stone-800'
                 }`}
               >
-                {st === 'ALL' ? t('people.employees.allStatuses') : t(`people.employees.statuses.${st}` as any)}
+                {st === 'ALL'
+                  ? t('people.employees.allStatuses')
+                  : t(`people.employees.statuses.${st}`)}
               </button>
             ))}
           </div>
 
-          <input
-            type="text"
-            placeholder={t('people.employees.searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full sm:w-56 rounded-lg border border-stone-300 p-2 text-stone-900 text-xs focus:outline-none focus:border-amber-500"
-          />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPendingClearanceOnly(!pendingClearanceOnly)}
+              className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${
+                pendingClearanceOnly
+                  ? 'bg-rose-100 border-rose-300 text-rose-800'
+                  : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
+              }`}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {t('people.employees.pendingClearanceOnly')}
+            </button>
+
+            <input
+              type="text"
+              placeholder={t('people.employees.searchPlaceholder')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full sm:w-56 rounded-lg border border-stone-300 p-2 text-stone-900 text-xs focus:outline-none focus:border-amber-500"
+            />
+          </div>
         </div>
       </div>
 
@@ -300,41 +408,61 @@ export default function EmployeesPage() {
               {t('people.employees.noEmployeesFound')}
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={t('people.employees.title')}
+              className="overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-lg"
+            >
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                    <th className="py-2.5 px-3">{t('people.employees.table.code')}</th>
-                    <th className="py-2.5 px-3">{t('people.employees.table.petpoojaId')}</th>
-                    <th className="py-2.5 px-3">{t('people.employees.table.name')}</th>
-                    <th className="py-2.5 px-3">{t('people.employees.table.department')}</th>
-                    <th className="py-2.5 px-3">{t('people.employees.table.role')}</th>
-                    <th className="py-2.5 px-3">{t('people.employees.table.phone')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('people.employees.table.salary')}</th>
-                    <th className="py-2.5 px-3 text-center">{t('people.employees.table.status')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('people.employees.table.actions')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('people.employees.table.code')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('people.employees.table.petpoojaId')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('people.employees.table.name')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('people.employees.table.department')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('people.employees.table.shift')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('people.employees.table.phone')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('people.employees.table.salary')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-center">{t('people.employees.table.clearance')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-center">{t('people.employees.table.status')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('people.employees.table.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {filteredEmployees.map((e) => {
                     const isActive = e.employment_status === 'Active';
+                    const balance = Number(e.total_balance || 0);
+                    const isPendingClearance =
+                      Boolean(e.pending_clearance) || (!isActive && balance > 0);
+                    const shiftObj =
+                      e.assigned_shift ||
+                      shifts.find((sh) => sh.id === e.assigned_shift_id) ||
+                      null;
+
                     return (
                       <tr
                         key={e.id}
                         className={`hover:bg-stone-50/80 transition-colors ${
-                          !isActive ? 'opacity-60 bg-stone-50/30' : ''
+                          !isActive ? 'bg-stone-50/40' : ''
                         }`}
                       >
-                        <td className="py-3 px-3 font-mono text-stone-500 font-medium">
-                          {e.employee_code || 'EMP'}
+                        <td className="py-3 px-3 font-mono text-stone-500 font-medium whitespace-nowrap">
+                          {e.employee_code || '—'}
                         </td>
-                        <td className="py-3 px-3">
+                        <td className="py-3 px-3 whitespace-nowrap">
                           {e.petpooja_emp_id ? (
-                            <div className="flex items-center gap-1.5" title={`${t('people.modal.petpoojaId')}: ${e.petpooja_emp_id}`}>
+                            <div
+                              className="flex items-center gap-1.5"
+                              title={`${t('people.modal.petpoojaId')}: ${e.petpooja_emp_id}`}
+                            >
                               <span className="font-mono text-xs font-bold text-stone-900 bg-stone-100 px-2 py-0.5 rounded border border-stone-200">
                                 #{e.petpooja_emp_id}
                               </span>
-                              <span className="h-2 w-2 rounded-full bg-emerald-500" title={t('people.employees.connected')} />
+                              <span
+                                className="h-2 w-2 rounded-full bg-emerald-500"
+                                title={t('people.employees.connected')}
+                              />
                             </div>
                           ) : (
                             <span className="text-[10px] text-stone-400 bg-stone-50 px-2 py-0.5 rounded border border-stone-200">
@@ -343,50 +471,124 @@ export default function EmployeesPage() {
                           )}
                         </td>
                         <td
-                          className="py-3 px-3 font-medium text-stone-900 cursor-pointer hover:text-amber-700 hover:underline"
+                          className="py-3 px-3 font-medium text-stone-900 cursor-pointer hover:text-amber-700"
                           onClick={() => setDrawerEmpId(e.id)}
                           title={t('people.employees.viewStaffLedger')}
                         >
-                          <div>{e.name}</div>
-                          {e.contractor_name && (
-                            <span className="text-[10px] text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.2 rounded font-normal">
-                              {t('people.employees.contractor', { name: e.contractor_name })}
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="hover:underline font-semibold">{e.name}</span>
+                            {e.is_attendance_exempt && (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] py-0 px-1.5 bg-amber-50 text-amber-800 border-amber-200"
+                              >
+                                <ShieldAlert className="h-2.5 w-2.5 mr-0.5" />
+                                {t('people.employees.exemptBadge')}
+                              </Badge>
+                            )}
+                            {isPendingClearance && (
+                              <Badge
+                                variant="danger"
+                                className="text-[10px] py-0 px-1.5 bg-rose-100 text-rose-800 border border-rose-300 font-bold"
+                              >
+                                {t('people.employees.pendingClearance')}
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            {e.designation && (
+                              <span className="text-[11px] text-stone-500">{e.designation}</span>
+                            )}
+                            {e.contractor_name && (
+                              <span className="text-[10px] text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.2 rounded font-normal">
+                                {t('people.employees.contractor', { name: e.contractor_name })}
+                              </span>
+                            )}
+                            {!isActive && e.leaving_date && (
+                              <span className="text-[10px] text-stone-500 font-mono">
+                                {t('people.employees.lastWorkingDate', { date: e.leaving_date })}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-3 text-stone-700">
-                          {e.department_name || 'General'} {e.team_name && <span className="text-stone-400">• {e.team_name}</span>}
+                          <div>{e.department_name || t('people.employees.unassigned')}</div>
+                          <div className="text-[11px] text-stone-400">
+                            {e.role_name || t('people.employees.staff')}
+                            {e.team_name ? ` • ${e.team_name}` : ''}
+                          </div>
                         </td>
-                        <td className="py-3 px-3 text-stone-800 font-medium">{e.role_name || 'Staff'}</td>
-                        <td className="py-3 px-3 text-stone-600">{e.phone || '—'}</td>
-                        <td className="py-3 px-3 text-right font-medium text-stone-900">
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          {shiftObj ? (
+                            <div className="text-[11px]">
+                              <span className="font-medium text-stone-800 flex items-center gap-1">
+                                <Clock className="h-3 w-3 text-amber-600 shrink-0" />
+                                {getLocalizedMasterName(shiftObj, locale)}
+                              </span>
+                              <span className="text-[10px] text-stone-400 font-mono">
+                                {String(shiftObj.start_time).slice(0, 5)}–{String(shiftObj.end_time).slice(0, 5)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-stone-400">{t('people.employees.noShift')}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-stone-600 whitespace-nowrap">{e.phone || '—'}</td>
+                        <td className="py-3 px-3 text-right font-medium text-stone-900 whitespace-nowrap">
                           <div>{formatINR(Number(e.monthly_salary))}</div>
                           <span className="text-[10px] text-stone-400 font-normal">
                             {t('people.employees.weeklyOff', { count: e.allotted_weekly_off ?? 4 })}
                           </span>
                         </td>
+                        <td className="py-3 px-3 text-center whitespace-nowrap">
+                          {isPendingClearance ? (
+                            <div className="inline-flex flex-col items-center">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                                {t('people.employees.pendingClearance')}
+                              </span>
+                              <span className="text-[11px] font-bold text-rose-700 mt-0.5">
+                                {t('people.employees.balanceAmount', { amount: formatINR(balance) })}
+                              </span>
+                            </div>
+                          ) : balance > 0 ? (
+                            <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                              {t('people.employees.balanceAmount', { amount: formatINR(balance) })}
+                            </span>
+                          ) : balance < 0 ? (
+                            <span className="text-[11px] font-semibold text-sky-800 bg-sky-50 px-2 py-0.5 rounded border border-sky-200">
+                              {t('people.employees.advanceBadge', { amount: formatINR(Math.abs(balance)) })}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-stone-400">—</span>
+                          )}
+                        </td>
                         <td className="py-3 px-3 text-center">
                           <select
                             value={e.employment_status}
+                            disabled={updatingId === e.id}
                             onChange={(ev) => handleUpdateStatus(e.id, ev.target.value as EmploymentStatus)}
+                            aria-label={`${e.name}: ${t('people.employees.changeStatus')}`}
                             className={`text-[11px] font-semibold py-1 px-2.5 rounded-full border cursor-pointer transition-colors outline-none ${
                               e.employment_status === 'Active'
                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
                                 : e.employment_status === 'On Leave'
                                 ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                                : e.employment_status === 'Inactive' || e.employment_status === 'Left'
+                                ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
                                 : e.employment_status === 'Resigned'
                                 ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
                                 : 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
                             }`}
                             title={t('people.employees.changeStatus')}
                           >
-                            <option value="Active">{t('people.employees.statuses.Active')}</option>
-                            <option value="On Leave">{t('people.employees.statuses.On Leave')}</option>
-                            <option value="Resigned">{t('people.employees.statuses.Resigned')}</option>
-                            <option value="Terminated">{t('people.employees.statuses.Terminated')}</option>
+                            {ALL_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {t(`people.employees.statuses.${st}`)}
+                              </option>
+                            ))}
                           </select>
                         </td>
-                        <td className="py-3 px-3 text-right">
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
                             <Button
                               variant="outline"
@@ -429,6 +631,10 @@ export default function EmployeesPage() {
           setEditingEmployee(null);
         }}
         employee={editingEmployee}
+        departments={departments}
+        teams={teams}
+        roles={roles}
+        shifts={shifts}
         onSaved={() => {
           setEmployeeModalOpen(false);
           setEditingEmployee(null);

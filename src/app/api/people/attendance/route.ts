@@ -1,32 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
+import { hasPermission } from '@/lib/rbac';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTodayBusinessDate } from '@/lib/utils';
+import { computeArrivalDeltaMinutes } from '@/lib/petpooja/attendance-parser';
 
 export async function GET(request: NextRequest) {
   try {
-    let supabase: any;
-    try {
-      supabase = await createServerSupabaseClient();
-    } catch {
-      supabase = createAdminClient();
+    const caller = await resolveFinanceCallerAuth(request);
+    if (!caller) {
+      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     }
+    if (
+      !hasPermission(caller.roleName, caller.permissionCodes, 'people.attendance') &&
+      !hasPermission(caller.roleName, caller.permissionCodes, 'people.employees')
+    ) {
+      return NextResponse.json({ error: 'Forbidden: attendance permission required.' }, { status: 403 });
+    }
+
+    const admin = createAdminClient();
     const url = new URL(request.url);
     const searchParams = request.nextUrl ? request.nextUrl.searchParams : url.searchParams;
-    const businessDate = searchParams.get('business_date') || getTodayBusinessDate();
+    const businessDate =
+      searchParams.get('business_date') || searchParams.get('date') || getTodayBusinessDate();
 
-    // 1. Fetch attendance for this date first
-    const { data: attData, error: attErr } = await supabase
+    // 1. Fetch attendance for this date
+    const { data: attData, error: attErr } = await admin
       .from('attendance')
-      .select('id, employee_id, business_date, status, shift_multiplier, source, petpooja_emp_id, punch_in, punch_out, working_hours, break_hours, overtime_hours, notes')
+      .select(
+        'id, employee_id, business_date, status, shift_multiplier, source, petpooja_emp_id, punch_in, punch_out, working_hours, break_hours, overtime_hours, notes, is_admin_override, original_status, original_shift_multiplier, original_punch_in, original_punch_out, original_working_hours, override_reason, overridden_by, overridden_at, scheduled_start_time, arrival_delta_minutes'
+      )
       .eq('business_date', businessDate);
 
     if (attErr) {
       return NextResponse.json({ error: attErr.message }, { status: 500 });
     }
 
-    // 2. Check if there is an import batch for this date (latest by created_at)
-    const { data: batches } = await supabase
+    // 2. Fetch latest import batch for this date
+    const { data: batches } = await admin
       .from('attendance_import_batches')
       .select('*')
       .eq('business_date', businessDate)
@@ -36,11 +47,15 @@ export async function GET(request: NextRequest) {
 
     const batch = batches && batches.length > 0 ? batches[0] : null;
 
-    // 3. Fetch active employees PLUS any employees who have attendance logged on this date
+    // 3. Fetch active non-exempt employees PLUS non-exempt employees with attendance on this date
     const attEmpIds = (attData || []).map((a: any) => a.employee_id).filter(Boolean);
-    let empQuery = supabase
+    let empQuery = admin
       .from('employees')
-      .select('id, petpooja_emp_id, employee_code, name, department_id, role_id, employment_status, department:departments(name, name_hi), role:employee_roles(name, name_hi)');
+      .select(
+        'id, petpooja_emp_id, employee_code, name, department_id, role_id, employment_status, assigned_shift_id, is_attendance_exempt, is_contractor_aggregate, department:departments(name, name_hi), role:employee_roles(name, name_hi), assigned_shift:shifts(id, name, name_hi, start_time, end_time, crosses_midnight, grace_minutes)'
+      )
+      .eq('is_attendance_exempt', false)
+      .eq('is_contractor_aggregate', false);
 
     if (attEmpIds.length > 0) {
       empQuery = empQuery.or(`employment_status.eq.Active,id.in.(${attEmpIds.join(',')})`);
@@ -60,54 +75,81 @@ export async function GET(request: NextRequest) {
     let hdCount = 0;
     let absentCount = 0;
     let totalMultiplier = 0;
+    let reportedCount = 0;
 
     const rows = (emps || []).map((emp: any) => {
       const existing = attMap.get(emp.id);
+      if (existing) reportedCount++;
+
       const status = existing ? existing.status : 'Absent';
-      const shiftMultiplier = existing ? Number(existing.shift_multiplier) : 0.0;
+      const shiftMultiplier = existing ? Number(existing.shift_multiplier ?? 0) : 0.0;
       const source = existing?.source || (batch ? 'petpooja_biometric' : 'unrecorded');
 
-      if (status === 'FD' || status === 'Present') fdCount++;
+      if (status === 'FD' || status === 'Present' || status === '2P') fdCount++;
       else if (status === 'HD' || status === 'Half Day') hdCount++;
       else absentCount++;
 
       totalMultiplier += shiftMultiplier;
 
+      const shiftObj = Array.isArray(emp.assigned_shift) ? emp.assigned_shift[0] : emp.assigned_shift;
+      const scheduledStartTime = existing?.scheduled_start_time || shiftObj?.start_time || null;
+      const arrivalDeltaMinutes =
+        existing?.arrival_delta_minutes !== null && existing?.arrival_delta_minutes !== undefined
+          ? Number(existing.arrival_delta_minutes)
+          : computeArrivalDeltaMinutes(existing?.punch_in, scheduledStartTime);
+
       return {
+        attendance_id: existing?.id || null,
         employee_id: emp.id,
         petpooja_emp_id: emp.petpooja_emp_id,
         employee_code: emp.employee_code,
         name: emp.name,
         department: emp.department,
         role: emp.role,
+        assigned_shift_id: emp.assigned_shift_id || null,
+        shift_id: emp.assigned_shift_id || null,
+        shift_name: shiftObj?.name || null,
+        shift_name_hi: shiftObj?.name_hi || null,
+        scheduled_start_time: scheduledStartTime,
+        arrival_delta_minutes: arrivalDeltaMinutes,
         status,
         shift_multiplier: shiftMultiplier,
         punch_in: existing?.punch_in || null,
         punch_out: existing?.punch_out || null,
         working_hours: existing?.working_hours || null,
         break_hours: existing?.break_hours || null,
-        overtime_hours: existing ? Number(existing.overtime_hours) : 0,
+        overtime_hours: existing ? Number(existing.overtime_hours || 0) : 0,
         source,
         notes: existing?.notes || null,
+        is_admin_override: Boolean(existing?.is_admin_override),
+        original_status: existing?.original_status || null,
+        original_shift_multiplier:
+          existing?.original_shift_multiplier !== null && existing?.original_shift_multiplier !== undefined
+            ? Number(existing.original_shift_multiplier)
+            : null,
+        original_punch_in: existing?.original_punch_in || null,
+        original_punch_out: existing?.original_punch_out || null,
+        original_working_hours: existing?.original_working_hours || null,
+        override_reason: existing?.override_reason || null,
+        overridden_at: existing?.overridden_at || null,
       };
     });
 
-    const finalFdCount = batch ? batch.fd_count : fdCount;
-    const finalHdCount = batch ? batch.hd_count : hdCount;
-    const finalAbsentCount = batch ? batch.absent_count : absentCount;
-    const finalTotalMultiplier = Math.round((finalFdCount * 1.0 + finalHdCount * 0.5) * 10) / 10;
+    const finalTotalMultiplier = Math.round(totalMultiplier * 100) / 100;
 
     return NextResponse.json({
       businessDate,
-      isReported: Boolean(attData && attData.length > 0),
+      callerRole: caller.roleName,
+      isAdmin: caller.isAdmin,
+      isReported: reportedCount > 0,
       isBiometric: Boolean(batch || attData?.some((a: any) => a.source === 'petpooja_biometric')),
       batch: batch || null,
       stats: {
-        totalEmployees: (emps || []).length,
-        reportedCount: (attData || []).length,
-        fdCount: finalFdCount,
-        hdCount: finalHdCount,
-        absentCount: finalAbsentCount,
+        totalEmployees: rows.length,
+        reportedCount,
+        fdCount,
+        hdCount,
+        absentCount,
         totalMultiplier: finalTotalMultiplier,
       },
       rows,

@@ -147,11 +147,13 @@ export default function ProfitabilityPage() {
       const expTotal = (exps || []).reduce((s, e) => s + (Number(e.amount) || 0), 0);
       setVariableExpenses(expTotal);
 
-      // 4. Fetch Active Employees for Salary Pool
+      // 4. Fetch Active Non-Exempt Employees for Salary Pool
       const { data: emps } = await supabase
         .from('employees')
         .select('monthly_salary')
-        .eq('employment_status', 'Active');
+        .eq('employment_status', 'Active')
+        .eq('is_attendance_exempt', false)
+        .eq('is_contractor_aggregate', false);
 
       const payroll = (emps || []).reduce((s, e) => s + (Number(e.monthly_salary) || 0), 0);
       setTotalSalaries(payroll);

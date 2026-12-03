@@ -37,6 +37,7 @@ import { DailySalesLineGraph } from '@/components/reports/DailySalesLineGraph';
 import { SalesAnalyticsDashboard } from '@/components/sales/SalesAnalyticsDashboard';
 import { OperatingMetrics } from '@/components/marketing/OperatingMetrics';
 import { GateTimeAnalyticsChart } from '@/components/reports/GateTimeAnalyticsChart';
+import { CrossReportInsightsPanel } from '@/components/sales/CrossReportInsightsPanel';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { isSnacksStallOrder, isLanchoOrder, isTakeawayOrder, isDineInOrder } from '@/lib/sales/business-units';
@@ -1642,6 +1643,14 @@ async function fetchPagedRows<T = any>(
               )}
             </CardContent>
           </Card>
+
+          {/* Section 8: Cross-Report Operational & Audit Insights */}
+          <CrossReportInsightsPanel
+            startDate={effectiveStartDate}
+            endDate={effectiveEndDate}
+            titleOverride={t('reports.crossInsights.sectionTitle')}
+            subtitleOverride={t('reports.crossInsights.sectionSubtitle')}
+          />
         </div>
       )}
 

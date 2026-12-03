@@ -128,15 +128,49 @@ export interface EmployeeRole {
   team?: { id: string; name: string; name_hi?: string | null; department_id: string; department?: { id: string; name: string; name_hi?: string | null } };
 }
 
+export interface Shift {
+  id: string;
+  name: string;
+  name_hi?: string | null;
+  start_time: string;
+  end_time: string;
+  crosses_midnight: boolean;
+  grace_minutes: number;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface EmployeeEmploymentHistory {
+  id: string;
+  employee_id: string;
+  event_type: 'joined' | 'left' | 'rejoined' | 'status_change';
+  effective_date: string;
+  previous_status?: string | null;
+  new_status: string;
+  notes?: string | null;
+  changed_by?: string | null;
+  created_at?: string;
+}
+
 export interface Employee {
   id: string;
   petpooja_emp_id?: number | null;
   employee_code?: string | null;
   name: string;
   phone?: string | null;
+  email?: string | null;
+  gender?: 'Male' | 'Female' | 'Other' | null;
+  date_of_birth?: string | null;
+  permanent_address?: string | null;
   department_id?: string | null;
   team_id?: string | null;
   role_id?: string | null;
+  designation?: string | null;
+  employment_type?: 'Full-Time' | 'Part-Time' | 'Contract' | 'Daily' | string;
+  assigned_shift_id?: string | null;
+  is_attendance_exempt?: boolean;
+  is_contractor_aggregate?: boolean;
   joining_date: string;
   employment_status: EmploymentStatus;
   monthly_salary: number;
@@ -144,11 +178,22 @@ export interface Employee {
   contractor_name?: string | null;
   bank_details?: any;
   leaving_date?: string | null;
+  emergency_mobile?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_relation?: string | null;
+  emergency_contact_address?: string | null;
+  reference_name?: string | null;
+  reference_number?: string | null;
+  aadhaar_uploaded?: boolean;
+  photo_uploaded?: boolean;
+  pan_uploaded?: boolean;
+  fingerprint_added?: boolean;
   created_at?: string;
   updated_at?: string;
   department?: Department | null;
   team?: Team | null;
   role?: EmployeeRole | null;
+  assigned_shift?: Shift | null;
 }
 
 export interface Attendance {
@@ -157,7 +202,7 @@ export interface Attendance {
   business_date: string;
   status: 'FD' | 'HD' | 'Absent' | 'Present' | 'Half Day' | 'Weekly Off' | 'Leave';
   shift_multiplier: number;
-  source: 'petpooja_biometric' | 'manual';
+  source: 'petpooja_biometric' | 'manual' | 'admin_override';
   petpooja_emp_id?: number | null;
   punch_in?: string | null;
   punch_out?: string | null;
@@ -169,6 +214,17 @@ export interface Attendance {
   notes?: string | null;
   marked_by?: string | null;
   raw_metadata?: any;
+  is_admin_override?: boolean;
+  original_status?: string | null;
+  original_shift_multiplier?: number | null;
+  original_punch_in?: string | null;
+  original_punch_out?: string | null;
+  original_working_hours?: string | null;
+  override_reason?: string | null;
+  overridden_by?: string | null;
+  overridden_at?: string | null;
+  scheduled_start_time?: string | null;
+  arrival_delta_minutes?: number | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -308,6 +364,7 @@ export interface DailyTargetProgress {
 }
 
 export type SalaryPeriodStatus = 'draft' | 'closed';
+export type SalaryPaymentStatus = 'Pending' | 'Partial' | 'Cleared' | 'Overpaid / Advance';
 export type SalaryPaymentType = 'Salary Payment' | 'Advance Salary' | 'Settlement';
 export type SalaryPaymentMethod = 'Bank Transfer' | 'Cash' | 'UPI' | 'Cheque';
 
@@ -315,6 +372,8 @@ export interface EmployeeSalaryPeriod {
   id: string;
   employee_id: string;
   salary_month: string; // 'YYYY-MM'
+  salary_year?: number | null;
+  salary_month_num?: number | null;
   monthly_salary: number;
   days_in_month: number;
   present_days: number;
@@ -329,17 +388,31 @@ export interface EmployeeSalaryPeriod {
   previous_pending_salary: number;
   total_salary_due: number;
   closing_pending_salary: number | null;
+  paid_amount?: number;
+  pending_balance?: number;
+  payment_status?: SalaryPaymentStatus;
+  is_contractor_aggregate?: boolean;
+  pdf_group?: string | null;
   status: SalaryPeriodStatus;
   notes?: string | null;
   created_at?: string;
   updated_at?: string;
 }
 
+export interface SalaryPaymentAllocation {
+  id: string;
+  payment_id: string;
+  salary_period_id: string;
+  allocated_amount: number;
+  salary_month?: string;
+  created_at?: string;
+}
+
 export interface EmployeeSalaryPayment {
   id: string;
   employee_id: string;
   salary_period_id?: string | null;
-  salary_month: string;
+  salary_month?: string | null;
   payment_date: string;
   amount: number;
   payment_method: SalaryPaymentMethod;
@@ -347,7 +420,11 @@ export interface EmployeeSalaryPayment {
   payment_type: SalaryPaymentType;
   notes?: string | null;
   recorded_by?: string | null;
+  unallocated_advance?: number;
+  updated_by?: string | null;
+  updated_at?: string;
   created_at?: string;
+  allocations?: SalaryPaymentAllocation[];
 }
 
 export interface EmployeeSalarySummaryRow {
@@ -382,6 +459,15 @@ export interface EmployeeSalarySummaryRow {
   period_status: SalaryPeriodStatus;
   notes?: string | null;
   updated_at?: string;
+  // Hardened M1 view + FIFO / lifecycle fields
+  paid_amount?: number;
+  pending_balance?: number;
+  payment_status?: SalaryPaymentStatus | string;
+  is_contractor_aggregate?: boolean;
+  pdf_group?: string | null;
+  is_attendance_exempt?: boolean;
+  leaving_date?: string | null;
+  pending_clearance?: boolean;
 }
 
 export interface EmployeeFinancialBalance {

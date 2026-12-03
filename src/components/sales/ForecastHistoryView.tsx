@@ -22,7 +22,13 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { GradedSnapshotRecord } from '@/lib/forecasting/types';
+import { BillIndicators } from '@/lib/types/sales';
 import { EditBillModal, EditableBillData } from './EditBillModal';
+import {
+  ExpandableBillDrawer,
+  BillDetailResponse,
+  BillIndicatorBadges,
+} from './ExpandableBillDrawer';
 
 interface DayDetailBill {
   id: string;
@@ -46,6 +52,7 @@ interface DayDetailBill {
   restaurant_food_qty: number;
   classification_reason: string;
   manual_edit?: any;
+  indicators?: BillIndicators | null;
   order?: {
     invoice_no: string;
     order_type: string;
@@ -55,6 +62,11 @@ interface DayDetailBill {
     customer_phone: string | null;
     covers_pax: number;
     net_sales: number;
+    biller?: string | null;
+    kot_numbers?: string | null;
+    tip_amount?: number;
+    cancel_reason?: string | null;
+    sub_order_type?: string | null;
   };
 }
 
@@ -81,6 +93,18 @@ export function ForecastHistoryView() {
 
   // Reclassification action state
   const [reclassifyingId, setReclassifyingId] = useState<string | null>(null);
+  const [expandedBillIds, setExpandedBillIds] = useState<Set<string>>(new Set());
+  const [billDetailCache, setBillDetailCache] = useState<Record<string, BillDetailResponse>>({});
+  const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
+
+  const toggleBillExpand = (salesOrderId: string) => {
+    setExpandedBillIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(salesOrderId)) next.delete(salesOrderId);
+      else next.add(salesOrderId);
+      return next;
+    });
+  };
 
   const fetchHistory = async () => {
     setLoading(true);
@@ -124,6 +148,7 @@ export function ForecastHistoryView() {
 
   useEffect(() => {
     if (selectedDate) {
+      setExpandedBillIds(new Set());
       fetchDayDetails(selectedDate);
     }
   }, [selectedDate]);
@@ -512,90 +537,134 @@ export function ForecastHistoryView() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100 text-stone-800">
-                      {filteredBills.map((b) => (
-                        <tr key={b.id} className="hover:bg-amber-50/20 transition-colors">
-                          <td className="py-2 px-3 font-mono font-semibold text-stone-900">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span>{b.order?.invoice_no}</span>
-                              {b.manual_edit && (
-                                <span
-                                  className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-sans font-bold"
-                                  title={b.manual_edit.reason || ''}
-                                >
-                                  {t('finance.sales.editBill.editedBadge')}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-2 px-3">
-                            <div className="font-medium text-stone-900 truncate max-w-[130px]">
-                              {b.order?.customer_name || t('finance.sales.walkInCustomer') || 'Walk-In Customer'}
-                            </div>
-                            {b.order?.customer_phone && (
-                              <div className="text-[10px] text-stone-400 font-mono">
-                                {b.order.customer_phone}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2 px-3 text-center font-semibold text-stone-700">
-                            {b.bill_pax}
-                          </td>
-                          <td className="py-2 px-3 text-right font-bold text-stone-900">
-                            {formatCurrency(b.bill_net_amount)}
-                          </td>
-                          <td className="py-2 px-3 text-right font-medium text-stone-600">
-                            {b.bill_apc > 0 ? formatCurrency(b.bill_apc) : '—'}
-                          </td>
-                          <td className="py-2 px-3">
-                            {getBillClassBadge(b.bill_class)}
-                          </td>
-                          <td className="py-2 px-3 text-stone-500 text-[11px] truncate max-w-[180px]" title={b.classification_reason}>
-                            {b.classification_reason}
-                          </td>
-                          <td className="py-2 px-3 text-center">
-                            <div className="inline-flex items-center gap-1.5 justify-center">
-                              {b.bill_class !== 'cancelled' && (
-                                <select
-                                  value={b.bill_class}
-                                  disabled={reclassifyingId === b.sales_order_id}
-                                  onChange={(e) => handleReclassify(b.sales_order_id, e.target.value)}
-                                  className="px-2 py-0.5 border border-stone-200 rounded text-[11px] bg-white hover:border-amber-400 font-medium cursor-pointer"
-                                >
-                                  <option value="normal">{t('finance.sales.classOptionNormal')}</option>
-                                  <option value="large_group">{t('finance.sales.classOptionGroup')}</option>
-                                  <option value="high_value_anomaly">{t('finance.sales.classOptionHighValue')}</option>
-                                  <option value="data_anomaly">{t('finance.sales.classOptionAnomaly')}</option>
-                                </select>
-                              )}
-                              {isAdmin && b.order && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setEditingBill({
-                                      id: b.sales_order_id,
-                                      business_date: b.business_date,
-                                      invoice_no: b.order!.invoice_no,
-                                      covers_pax: b.order!.covers_pax,
-                                      status: b.bill_status,
-                                      order_type: b.order!.order_type,
-                                      area: b.order!.area,
-                                      payment_type: b.order!.payment_type ?? null,
-                                      customer_name: b.order!.customer_name,
-                                      customer_phone: b.order!.customer_phone,
-                                      net_sales: b.order!.net_sales,
-                                      manual_edit: b.manual_edit || null,
-                                    })
-                                  }
-                                  className="p-1 rounded border border-stone-200 text-stone-600 hover:text-amber-700 hover:border-amber-400 hover:bg-amber-50 transition-colors"
-                                  title={t('finance.sales.editBill.editButton')}
-                                >
-                                  <Edit2 className="h-3 w-3" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                      {filteredBills.map((b) => {
+                        const isExpanded = expandedBillIds.has(b.sales_order_id);
+                        return (
+                          <React.Fragment key={b.id}>
+                            <tr
+                              data-testid="expandable-bill-row"
+                              data-bill-id={b.sales_order_id}
+                              tabIndex={0}
+                              aria-expanded={isExpanded}
+                              onClick={() => toggleBillExpand(b.sales_order_id)}
+                              onKeyDown={(e) => {
+                                if (
+                                  e.target === e.currentTarget &&
+                                  (e.key === 'Enter' || e.key === ' ')
+                                ) {
+                                  e.preventDefault();
+                                  toggleBillExpand(b.sales_order_id);
+                                }
+                              }}
+                              className={`hover:bg-amber-50/30 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-600 focus-visible:outline-offset-[-2px] ${
+                                isExpanded ? 'bg-amber-50/40' : ''
+                              }`}
+                            >
+                              <td className="py-2 px-3 font-mono font-semibold text-stone-900">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {isExpanded ? (
+                                    <ChevronDown className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5 text-stone-400 shrink-0" />
+                                  )}
+                                  <span>{b.order?.invoice_no}</span>
+                                  {b.manual_edit && (
+                                    <span
+                                      className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-sans font-bold"
+                                      title={b.manual_edit.reason || ''}
+                                    >
+                                      {t('finance.sales.editBill.editedBadge')}
+                                    </span>
+                                  )}
+                                </div>
+                                <BillIndicatorBadges indicators={b.indicators} />
+                              </td>
+                              <td className="py-2 px-3">
+                                <div className="font-medium text-stone-900 truncate max-w-[130px]">
+                                  {b.order?.customer_name || t('finance.sales.walkInCustomer') || 'Walk-In Customer'}
+                                </div>
+                                {b.order?.customer_phone && (
+                                  <div className="text-[10px] text-stone-400 font-mono">
+                                    {b.order.customer_phone}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 text-center font-semibold text-stone-700">
+                                {b.bill_pax}
+                              </td>
+                              <td className="py-2 px-3 text-right font-bold text-stone-900">
+                                {formatCurrency(b.bill_net_amount)}
+                              </td>
+                              <td className="py-2 px-3 text-right font-medium text-stone-600">
+                                {b.bill_apc > 0 ? formatCurrency(b.bill_apc) : '—'}
+                              </td>
+                              <td className="py-2 px-3">
+                                {getBillClassBadge(b.bill_class)}
+                              </td>
+                              <td className="py-2 px-3 text-stone-500 text-[11px] truncate max-w-[180px]" title={b.classification_reason}>
+                                {b.classification_reason}
+                              </td>
+                              <td className="py-2 px-3 text-center">
+                                <div className="inline-flex items-center gap-1.5 justify-center">
+                                  {b.bill_class !== 'cancelled' && (
+                                    <select
+                                      value={b.bill_class}
+                                      disabled={reclassifyingId === b.sales_order_id}
+                                      onClick={(e) => e.stopPropagation()}
+                                      onChange={(e) => {
+                                        e.stopPropagation();
+                                        handleReclassify(b.sales_order_id, e.target.value);
+                                      }}
+                                      className="px-2 py-0.5 border border-stone-200 rounded text-[11px] bg-white hover:border-amber-400 font-medium cursor-pointer"
+                                    >
+                                      <option value="normal">{t('finance.sales.classOptionNormal')}</option>
+                                      <option value="large_group">{t('finance.sales.classOptionGroup')}</option>
+                                      <option value="high_value_anomaly">{t('finance.sales.classOptionHighValue')}</option>
+                                      <option value="data_anomaly">{t('finance.sales.classOptionAnomaly')}</option>
+                                    </select>
+                                  )}
+                                  {isAdmin && b.order && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setEditingBill({
+                                          id: b.sales_order_id,
+                                          business_date: b.business_date,
+                                          invoice_no: b.order!.invoice_no,
+                                          covers_pax: b.order!.covers_pax,
+                                          status: b.bill_status,
+                                          order_type: b.order!.order_type,
+                                          area: b.order!.area,
+                                          payment_type: b.order!.payment_type ?? null,
+                                          customer_name: b.order!.customer_name,
+                                          customer_phone: b.order!.customer_phone,
+                                          net_sales: b.order!.net_sales,
+                                          manual_edit: b.manual_edit || null,
+                                        });
+                                      }}
+                                      className="p-1 rounded border border-stone-200 text-stone-600 hover:text-amber-700 hover:border-amber-400 hover:bg-amber-50 transition-colors cursor-pointer"
+                                      title={t('finance.sales.editBill.editButton')}
+                                    >
+                                      <Edit2 className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                            <ExpandableBillDrawer
+                              billId={b.sales_order_id}
+                              isOpen={isExpanded}
+                              colSpan={8}
+                              cachedDetail={billDetailCache[b.sales_order_id]}
+                              refreshVersion={detailRefreshVersion}
+                              onDetailLoaded={(id, det) =>
+                                setBillDetailCache((prev) => ({ ...prev, [id]: det }))
+                              }
+                            />
+                          </React.Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -615,6 +684,14 @@ export function ForecastHistoryView() {
           bill={editingBill}
           onClose={() => setEditingBill(null)}
           onSaved={async () => {
+            if (editingBill?.id) {
+              setBillDetailCache((prev) => {
+                const next = { ...prev };
+                delete next[editingBill.id];
+                return next;
+              });
+              setDetailRefreshVersion((v) => v + 1);
+            }
             await fetchDayDetails(selectedDate);
             await fetchHistory();
           }}

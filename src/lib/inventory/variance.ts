@@ -8,10 +8,39 @@ import { round } from '@/lib/forecasting/math';
 import { EXCLUDED_NON_RESTAURANT_ITEMS } from '@/lib/forecasting/bill-classifier';
 import { explodeDishDemandsToRawMaterials } from './bom-explosion';
 import {
+  CanonicalMenuLookup,
   isNonFoodOrTestDishName,
   loadCanonicalMenuLookup,
   resolveCanonicalDishName,
 } from '@/lib/sales/canonical-menu';
+
+export interface CancelledKotDishLeakage {
+  raw_item_name: string;
+  canonical_item_name: string;
+  cancelled_qty: number;
+  menu_value: number;
+  kot_count: number;
+  servers: string[];
+  is_bom_mapped: boolean;
+}
+
+export interface CancelledKotRawMaterialImpact {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  unit_symbol: string;
+  wasted_qty: number;
+  estimated_cost?: number;
+}
+
+export interface CancelledKotLeakageSummary {
+  total_cancelled_lines: number;
+  total_cancelled_qty: number;
+  total_menu_value: number;
+  total_estimated_bom_cost?: number;
+  dishes: CancelledKotDishLeakage[];
+  raw_materials: CancelledKotRawMaterialImpact[];
+}
 
 export interface VarianceItem {
   item_id: string;
@@ -25,6 +54,7 @@ export interface VarianceItem {
   variance_pct: number;
   status: 'favorable' | 'unfavorable' | 'aligned';
   count_status: 'verified' | 'count_pending' | 'movement_logged';
+  cancelled_kot_qty?: number;
   unit_cost?: number;
   variance_cost?: number;
 }
@@ -39,7 +69,165 @@ export interface VarianceReport {
   aligned_count: number;
   count_pending_count: number;
   total_variance_cost?: number;
+  cancelled_kot_leakage?: CancelledKotLeakageSummary;
   items: VarianceItem[];
+}
+
+export async function computeCancelledKotLeakage(
+  supabase: SupabaseClient,
+  startDate: string,
+  endDate: string,
+  canViewCosts: boolean = false,
+  existingMenuLookup?: CanonicalMenuLookup
+): Promise<{
+  summary: CancelledKotLeakageSummary;
+  rawDemands: Map<string, number>;
+  invItemMap: Map<string, any>;
+}> {
+  let cancelledRows: any[] = [];
+  let page = 0;
+  const pageSize = 1000;
+  while (true) {
+    const { data, error } = await supabase
+      .from('sales_kot_items')
+      .select('kot_id, item_name, qty, price, server_name, item_status')
+      .gte('business_date', startDate)
+      .lte('business_date', endDate)
+      .eq('item_status', 'Cancelled')
+      .range(page * pageSize, (page + 1) * pageSize - 1);
+
+    if (error) {
+      throw error;
+    }
+    if (!data || data.length === 0) break;
+    cancelledRows = cancelledRows.concat(data);
+    if (data.length < pageSize) break;
+    page++;
+  }
+
+  if (cancelledRows.length === 0) {
+    const emptySummary: CancelledKotLeakageSummary = {
+      total_cancelled_lines: 0,
+      total_cancelled_qty: 0,
+      total_menu_value: 0,
+      ...(canViewCosts ? { total_estimated_bom_cost: 0 } : {}),
+      dishes: [],
+      raw_materials: [],
+    };
+    return {
+      summary: emptySummary,
+      rawDemands: new Map<string, number>(),
+      invItemMap: new Map<string, any>(),
+    };
+  }
+
+  const menuLookup = existingMenuLookup || (await loadCanonicalMenuLookup(supabase));
+  const dishAggMap = new Map<
+    string,
+    {
+      raw_item_name: string;
+      canonical_item_name: string;
+      cancelled_qty: number;
+      menu_value: number;
+      kots: Set<string>;
+      servers: Set<string>;
+    }
+  >();
+  const canonicalQtyMap = new Map<string, number>();
+
+  let totalCancelledQty = 0;
+  let totalMenuValue = 0;
+
+  for (const row of cancelledRows) {
+    const rawName = String(row.item_name || '').trim();
+    if (!rawName || isNonFoodOrTestDishName(rawName, EXCLUDED_NON_RESTAURANT_ITEMS)) continue;
+    const canonicalName = resolveCanonicalDishName(rawName, menuLookup) || rawName;
+    if (isNonFoodOrTestDishName(canonicalName, EXCLUDED_NON_RESTAURANT_ITEMS)) continue;
+
+    const qty = Math.max(0, Number(row.qty || 0));
+    const price = Math.max(0, Number(row.price || 0));
+    const lineValue = qty * price;
+    totalCancelledQty += qty;
+    totalMenuValue += lineValue;
+
+    const dishKey = `${rawName}__${canonicalName}`;
+    const existing = dishAggMap.get(dishKey) || {
+      raw_item_name: rawName,
+      canonical_item_name: canonicalName,
+      cancelled_qty: 0,
+      menu_value: 0,
+      kots: new Set<string>(),
+      servers: new Set<string>(),
+    };
+    existing.cancelled_qty += qty;
+    existing.menu_value += lineValue;
+    if (row.kot_id) existing.kots.add(String(row.kot_id));
+    if (row.server_name && String(row.server_name).trim()) {
+      existing.servers.add(String(row.server_name).trim());
+    }
+    dishAggMap.set(dishKey, existing);
+
+    canonicalQtyMap.set(canonicalName, (canonicalQtyMap.get(canonicalName) || 0) + qty);
+  }
+
+  const cancelledDishDemands = Array.from(canonicalQtyMap.entries()).map(
+    ([dish_name, predicted_quantity]) => ({
+      dish_name,
+      predicted_quantity,
+    })
+  );
+
+  const { rawDemands, invItemMap, mappedDishNames } = await explodeDishDemandsToRawMaterials(
+    supabase,
+    cancelledDishDemands
+  );
+
+  const dishes: CancelledKotDishLeakage[] = Array.from(dishAggMap.values())
+    .map((d) => ({
+      raw_item_name: d.raw_item_name,
+      canonical_item_name: d.canonical_item_name,
+      cancelled_qty: round(d.cancelled_qty, 2),
+      menu_value: round(d.menu_value, 2),
+      kot_count: d.kots.size,
+      servers: Array.from(d.servers).sort(),
+      is_bom_mapped: mappedDishNames.has(d.canonical_item_name),
+    }))
+    .sort((a, b) => b.menu_value - a.menu_value || b.cancelled_qty - a.cancelled_qty);
+
+  let totalEstimatedBomCost = 0;
+  const rawMaterials: CancelledKotRawMaterialImpact[] = [];
+  for (const [itemId, wastedQty] of rawDemands.entries()) {
+    const inv = invItemMap.get(itemId);
+    if (!inv || wastedQty <= 0) continue;
+    const roundedQty = round(wastedQty, 2);
+    const wac = Number(inv.current_weighted_average_cost || 0);
+    const estCost = round(roundedQty * wac, 2);
+    totalEstimatedBomCost += estCost;
+
+    const rm: CancelledKotRawMaterialImpact = {
+      item_id: inv.id,
+      item_code: inv.item_code || '',
+      item_name: inv.name,
+      unit_symbol: (Array.isArray(inv.unit) ? inv.unit[0]?.symbol : inv.unit?.symbol) || 'pcs',
+      wasted_qty: roundedQty,
+    };
+    if (canViewCosts) {
+      rm.estimated_cost = estCost;
+    }
+    rawMaterials.push(rm);
+  }
+  rawMaterials.sort((a, b) => (b.estimated_cost ?? b.wasted_qty) - (a.estimated_cost ?? a.wasted_qty));
+
+  const summary: CancelledKotLeakageSummary = {
+    total_cancelled_lines: cancelledRows.length,
+    total_cancelled_qty: round(totalCancelledQty, 2),
+    total_menu_value: round(totalMenuValue, 2),
+    ...(canViewCosts ? { total_estimated_bom_cost: round(totalEstimatedBomCost, 2) } : {}),
+    dishes,
+    raw_materials: rawMaterials,
+  };
+
+  return { summary, rawDemands, invItemMap };
 }
 
 /**
@@ -90,10 +278,10 @@ export async function calculateInventoryVariance(
   }));
 
   // 2. Explode Dish Quantities through shared 4-tier DAG engine
-  const { rawDemands: theoreticalDemandMap, invItemMap } = await explodeDishDemandsToRawMaterials(
-    supabase,
-    dishDemands
-  );
+  const [{ rawDemands: theoreticalDemandMap, invItemMap }, cancelledLeakage] = await Promise.all([
+    explodeDishDemandsToRawMaterials(supabase, dishDemands),
+    computeCancelledKotLeakage(supabase, startDate, endDate, canViewCosts, menuLookup),
+  ]);
 
   // 3. Fetch logged issues & wastage (used in movement_based AND as honest fallback when count_bounded lacks closing count)
   const loggedUsageMap = new Map<string, number>();
@@ -286,6 +474,7 @@ export async function calculateInventoryVariance(
     const varCost = round(varQty * wac, 2);
     totalVarianceCost += varCost;
 
+    const cancelledQty = cancelledLeakage.rawDemands.get(itemId);
     const item: VarianceItem = {
       item_id: inv.id,
       item_code: inv.item_code || '',
@@ -299,6 +488,9 @@ export async function calculateInventoryVariance(
       variance_pct: varPct,
       status,
       count_status: countStatus,
+      ...(cancelledQty !== undefined && cancelledQty > 0
+        ? { cancelled_kot_qty: round(cancelledQty, 2) }
+        : {}),
     };
 
     if (canViewCosts) {
@@ -321,6 +513,7 @@ export async function calculateInventoryVariance(
     favorable_count: favorableCount,
     aligned_count: alignedCount,
     count_pending_count: countPendingCount,
+    cancelled_kot_leakage: cancelledLeakage.summary,
     items,
   };
 

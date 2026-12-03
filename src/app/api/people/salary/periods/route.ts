@@ -1,45 +1,82 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
+import { hasPermission } from '@/lib/rbac';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { getTodayBusinessDate } from '@/lib/utils';
 import {
+  fetchAllRows,
   syncMonthAttendanceToPeriods,
-  getNextMonthString,
-  getDaysInSalaryMonth,
   calculateEmployeeSalaryPeriod,
 } from '@/lib/salary-engine';
 
 export async function GET(request: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
+    const caller = await resolveFinanceCallerAuth(request);
+    if (!caller) {
+      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    }
+    if (
+      !hasPermission(caller.roleName, caller.permissionCodes, 'people.financials') &&
+      !hasPermission(caller.roleName, caller.permissionCodes, 'people.employees')
+    ) {
+      return NextResponse.json({ error: 'Forbidden: people.financials permission required.' }, { status: 403 });
+    }
+
+    const admin = createAdminClient();
     const searchParams = request.nextUrl.searchParams;
-    const salaryMonth = searchParams.get('salary_month') || new Date().toISOString().substring(0, 7);
+    const rawSalaryMonth = searchParams.get('salary_month');
     const employeeId = searchParams.get('employee_id');
+    const salaryMonth =
+      rawSalaryMonth || (!employeeId ? getTodayBusinessDate().slice(0, 7) : null);
 
-    let query = supabase
-      .from('employee_salary_summary')
-      .select('*')
-      .eq('salary_month', salaryMonth)
-      .order('employee_name');
+    const data = await fetchAllRows<any>(() => {
+      let query = admin
+        .from('employee_salary_summary')
+        .select('*')
+        .or('is_attendance_exempt.eq.false,is_contractor_aggregate.eq.true');
 
-    if (employeeId) {
-      query = query.eq('employee_id', employeeId);
-    }
+      if (salaryMonth) {
+        query = query
+          .eq('salary_month', salaryMonth)
+          .order('employee_name', { ascending: true })
+          .order('period_id', { ascending: true });
+      } else {
+        query = query
+          .order('salary_month', { ascending: false })
+          .order('employee_name', { ascending: true })
+          .order('period_id', { ascending: true });
+      }
 
-    const { data, error } = await query;
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
+      if (employeeId) {
+        query = query.eq('employee_id', employeeId);
+      }
 
-    const summaryRows = data || [];
+      return query;
+    });
 
-    // Compute executive KPI aggregates for the month
-    const totalDue = summaryRows.reduce((sum, r) => sum + (Number(r.total_salary_due) || 0), 0);
-    const totalGiven = summaryRows.reduce((sum, r) => sum + (Number(r.total_salary_given) || 0), 0);
-    const pendingBalance = summaryRows.reduce((sum, r) => sum + (Number(r.pending_salary_balance) || 0), 0);
+    const summaryRows = (data || []).map((r: any) => {
+      const pendingBal = Number(r.pending_balance ?? r.pending_salary_balance ?? 0);
+      return {
+        ...r,
+        paid_amount: Number(r.paid_amount ?? r.total_salary_given ?? 0),
+        pending_balance: pendingBal,
+        pending_clearance: r.employment_status !== 'Active' && pendingBal > 0,
+      };
+    });
+
+    const totalDue = summaryRows.reduce((sum, r) => sum + (Number(r.net_earned_salary) || 0), 0);
+    const totalGiven = summaryRows.reduce((sum, r) => sum + (Number(r.paid_amount ?? r.total_salary_given) || 0), 0);
+    const pendingBalance = summaryRows.reduce(
+      (sum, r) => sum + (Number(r.pending_balance ?? r.pending_salary_balance) || 0),
+      0
+    );
     const netEarned = summaryRows.reduce((sum, r) => sum + (Number(r.net_earned_salary) || 0), 0);
     const totalDeductions = summaryRows.reduce((sum, r) => sum + (Number(r.total_deductions) || 0), 0);
 
     return NextResponse.json({
       salaryMonth,
+      callerRole: caller.roleName,
+      isAdmin: caller.isAdmin,
       summary: {
         totalDue: Math.round(totalDue * 100) / 100,
         totalGiven: Math.round(totalGiven * 100) / 100,
@@ -57,31 +94,38 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const caller = await resolveFinanceCallerAuth(request);
+    if (!caller) {
+      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    }
+    if (!hasPermission(caller.roleName, caller.permissionCodes, 'people.financials')) {
+      return NextResponse.json({ error: 'Forbidden: people.financials permission required.' }, { status: 403 });
+    }
 
-    const body = await request.json();
-    const { action, salary_month, period_id, employee_id, manual_deductions, notes, allotted_weekly_off } = body;
+    const admin = createAdminClient();
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    }
 
-    // Action 1: Sync attendance and allotments for a month
+    const { action, salary_month, period_id, manual_deductions, notes, allotted_weekly_off } = body;
+
+    // Action 1: Sync attendance and allotments for a month + FIFO reallocation
     if (action === 'sync') {
       if (!salary_month) {
         return NextResponse.json({ error: 'salary_month is required for sync.' }, { status: 400 });
       }
-      const syncResult = await syncMonthAttendanceToPeriods(supabase, salary_month);
-      return NextResponse.json(syncResult);
+      const syncResult = await syncMonthAttendanceToPeriods(admin, salary_month);
+      return NextResponse.json(syncResult, { status: syncResult.success ? 200 : 400 });
     }
 
-    // Action 2: Update manual deductions/notes/allotted_weekly_off for a draft period
+    // Action 2: Update manual deductions/notes/allotted_weekly_off for a draft period + FIFO reallocation
     if (action === 'update') {
       if (!period_id) {
         return NextResponse.json({ error: 'period_id is required for update.' }, { status: 400 });
       }
 
-      // Fetch existing period
-      const { data: period, error: pErr } = await supabase
+      const { data: period, error: pErr } = await admin
         .from('employee_salary_periods')
         .select('*')
         .eq('id', period_id)
@@ -95,10 +139,16 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Cannot edit a closed period. Historical record is locked.' }, { status: 400 });
       }
 
-      const updatedManualDeductions = manual_deductions !== undefined ? Number(manual_deductions) : Number(period.manual_deductions);
-      const updatedAllottedWeeklyOff = allotted_weekly_off !== undefined
-        ? (allotted_weekly_off === null ? null : Number(allotted_weekly_off))
-        : (period.allotted_weekly_off !== null && period.allotted_weekly_off !== undefined ? Number(period.allotted_weekly_off) : null);
+      const updatedManualDeductions =
+        manual_deductions !== undefined ? Number(manual_deductions) : Number(period.manual_deductions);
+      const updatedAllottedWeeklyOff =
+        allotted_weekly_off !== undefined
+          ? allotted_weekly_off === null
+            ? null
+            : Number(allotted_weekly_off)
+          : period.allotted_weekly_off !== null && period.allotted_weekly_off !== undefined
+          ? Number(period.allotted_weekly_off)
+          : null;
       const updatedNotes = notes !== undefined ? notes : period.notes;
 
       const calc = calculateEmployeeSalaryPeriod({
@@ -108,10 +158,10 @@ export async function POST(request: NextRequest) {
         allottedWeeklyOff: updatedAllottedWeeklyOff,
         attendancePenalties: Number(period.attendance_penalties),
         manualDeductions: updatedManualDeductions,
-        previousPendingSalary: Number(period.previous_pending_salary),
+        previousPendingSalary: 0,
       });
 
-      const { data: updated, error: uErr } = await supabase
+      const { data: updated, error: uErr } = await admin
         .from('employee_salary_periods')
         .update({
           allotted_weekly_off: calc.allottedWeeklyOff,
@@ -120,7 +170,8 @@ export async function POST(request: NextRequest) {
           manual_deductions: calc.manualDeductions,
           total_deductions: calc.totalDeductions,
           net_earned_salary: calc.netEarnedSalary,
-          total_salary_due: calc.totalSalaryDue,
+          previous_pending_salary: 0,
+          total_salary_due: calc.netEarnedSalary,
           notes: updatedNotes,
           updated_at: new Date().toISOString(),
         })
@@ -132,43 +183,52 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: uErr.message }, { status: 500 });
       }
 
-      return NextResponse.json({ success: true, period: updated });
+      // Re-run FIFO reallocation for the employee
+      await admin.rpc('fn_reallocate_employee_salary_fifo', {
+        p_employee_id: period.employee_id,
+      });
+
+      const { data: refreshed } = await admin
+        .from('employee_salary_periods')
+        .select('*')
+        .eq('id', period_id)
+        .single();
+
+      return NextResponse.json({ success: true, period: refreshed || updated });
     }
 
-    // Action 3: Close period (Lock historical period and initialize next month's opening balance)
+    // Action 3: Close period (lock historical period & refresh FIFO closing balance)
     if (action === 'close') {
       if (!period_id && !salary_month) {
         return NextResponse.json({ error: 'period_id or salary_month is required to close.' }, { status: 400 });
       }
 
-      let periodsToCloseQuery = supabase.from('employee_salary_periods').select('*');
-      if (period_id) {
-        periodsToCloseQuery = periodsToCloseQuery.eq('id', period_id);
-      } else if (salary_month) {
-        periodsToCloseQuery = periodsToCloseQuery.eq('salary_month', salary_month);
-      }
-
-      const { data: periodsToClose, error: listErr } = await periodsToCloseQuery;
-      if (listErr || !periodsToClose || periodsToClose.length === 0) {
-        return NextResponse.json({ error: 'No matching open periods found.' }, { status: 404 });
+      const periodsToClose = await fetchAllRows<any>(() => {
+        let periodsToCloseQuery = admin
+          .from('employee_salary_periods')
+          .select('*')
+          .order('id', { ascending: true });
+        if (period_id) {
+          periodsToCloseQuery = periodsToCloseQuery.eq('id', period_id);
+        } else if (salary_month) {
+          periodsToCloseQuery = periodsToCloseQuery.eq('salary_month', salary_month);
+        }
+        return periodsToCloseQuery;
+      });
+      if (periodsToClose.length === 0) {
+        return NextResponse.json({ error: 'No matching periods found.' }, { status: 404 });
       }
 
       let closedCount = 0;
+      const empIds = new Set<string>();
 
       for (const p of periodsToClose) {
         if (p.status === 'closed') continue;
+        empIds.add(p.employee_id);
 
-        // Sum payments for this period
-        const { data: payments } = await supabase
-          .from('employee_salary_payments')
-          .select('amount')
-          .eq('salary_period_id', p.id);
+        const closingPending = Math.round((Number(p.net_earned_salary || 0) - Number(p.paid_amount || 0)) * 100) / 100;
 
-        const totalPaid = (payments || []).reduce((sum, item) => sum + Number(item.amount), 0);
-        const closingPending = Math.round((Number(p.total_salary_due) - totalPaid) * 100) / 100;
-
-        // 1. Lock period
-        await supabase
+        await admin
           .from('employee_salary_periods')
           .update({
             status: 'closed',
@@ -177,96 +237,62 @@ export async function POST(request: NextRequest) {
           })
           .eq('id', p.id);
 
-        // 2. Roll forward into next month
-        const nextMonth = getNextMonthString(p.salary_month);
-        const nextDaysInMonth = getDaysInSalaryMonth(nextMonth);
-
-        // Check if next month period exists
-        const { data: nextPeriod } = await supabase
-          .from('employee_salary_periods')
-          .select('id, status, monthly_salary, present_days, allotted_weekly_off, attendance_penalties, manual_deductions')
-          .eq('employee_id', p.employee_id)
-          .eq('salary_month', nextMonth)
-          .maybeSingle();
-
-        if (nextPeriod && nextPeriod.status === 'draft') {
-          // Update previous_pending_salary on existing draft period
-          const calc = calculateEmployeeSalaryPeriod({
-            monthlySalary: Number(nextPeriod.monthly_salary),
-            daysInMonth: nextDaysInMonth,
-            presentDays: Number(nextPeriod.present_days),
-            allottedWeeklyOff:
-              nextPeriod.allotted_weekly_off !== null && nextPeriod.allotted_weekly_off !== undefined
-                ? Number(nextPeriod.allotted_weekly_off)
-                : null,
-            attendancePenalties: Number(nextPeriod.attendance_penalties),
-            manualDeductions: Number(nextPeriod.manual_deductions),
-            previousPendingSalary: closingPending,
-          });
-
-          await supabase
-            .from('employee_salary_periods')
-            .update({
-              previous_pending_salary: closingPending,
-              total_salary_due: calc.totalSalaryDue,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', nextPeriod.id);
-        } else if (!nextPeriod) {
-          // Initialize next month's draft period - weekly off is unconfirmed (null) until manager enters it for that new month
-          const calc = calculateEmployeeSalaryPeriod({
-            monthlySalary: Number(p.monthly_salary),
-            daysInMonth: nextDaysInMonth,
-            presentDays: 0,
-            allottedWeeklyOff: null,
-            attendancePenalties: 0,
-            manualDeductions: 0,
-            previousPendingSalary: closingPending,
-          });
-
-          await supabase.from('employee_salary_periods').insert({
-            employee_id: p.employee_id,
-            salary_month: nextMonth,
-            monthly_salary: Number(p.monthly_salary),
-            days_in_month: nextDaysInMonth,
-            present_days: 0,
-            allotted_weekly_off: null,
-            pay_days: calc.payDays,
-            per_day_salary: calc.perDaySalary,
-            gross_earned_salary: calc.grossEarnedSalary,
-            attendance_penalties: 0,
-            manual_deductions: 0,
-            total_deductions: 0,
-            net_earned_salary: calc.netEarnedSalary,
-            previous_pending_salary: closingPending,
-            total_salary_due: calc.totalSalaryDue,
-            status: 'draft',
-          });
-        }
-
         closedCount++;
       }
 
-      // Log audit
+      for (const empId of empIds) {
+        await admin.rpc('fn_reallocate_employee_salary_fifo', { p_employee_id: empId });
+      }
+
       try {
-        await supabase.from('audit_logs').insert({
-          user_id: user?.id || null,
+        await admin.from('audit_logs').insert({
+          user_id: caller.user.id,
           action: 'STATUS_CHANGE',
           entity_type: 'Salary Period',
           details: {
+            action: 'close',
             salary_month,
             period_id,
             closedCount,
           },
         });
       } catch {
-        // Continue
+        // Non-blocking audit log
       }
 
       return NextResponse.json({
         success: true,
         closedCount,
-        message: `Successfully closed ${closedCount} salary period(s). Pending balances rolled forward.`,
+        message: `Successfully closed ${closedCount} salary period(s).`,
+      });
+    }
+
+    // Action 4: Reopen closed period (Admin only)
+    if (action === 'reopen') {
+      if (!caller.isAdmin) {
+        return NextResponse.json({ error: 'Forbidden: Admin role required to reopen a closed period.' }, { status: 403 });
+      }
+      if (!period_id && !salary_month) {
+        return NextResponse.json({ error: 'period_id or salary_month is required to reopen.' }, { status: 400 });
+      }
+
+      let q = admin.from('employee_salary_periods').update({
+        status: 'draft',
+        closing_pending_salary: null,
+        updated_at: new Date().toISOString(),
+      });
+      if (period_id) q = q.eq('id', period_id);
+      else q = q.eq('salary_month', salary_month);
+
+      const { data: reopened, error: reErr } = await q.select('id');
+      if (reErr) {
+        return NextResponse.json({ error: reErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({
+        success: true,
+        reopenedCount: (reopened || []).length,
+        message: `Reopened ${(reopened || []).length} salary period(s).`,
       });
     }
 

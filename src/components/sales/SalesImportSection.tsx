@@ -21,6 +21,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { MonthlyReportCalendar } from '@/components/sales/MonthlyReportCalendar';
+import { MultidayImportPanel } from '@/components/sales/MultidayImportPanel';
 
 interface SalesImportSectionProps {
   onImportSuccess?: () => void;
@@ -95,6 +96,8 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
         return t('finance.sales.import.reportTypes.menuMaster');
       case 'ITEM_ORDER_DETAILS':
         return t('finance.sales.import.reportTypes.itemOrderDetails');
+      case 'KOT_ITEMWISE':
+        return t('finance.sales.import.reportTypes.kotItemwise');
       default:
         return type;
     }
@@ -318,6 +321,9 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
       {/* 2. Primary Monthly Petpooja Report Status Calendar */}
       <MonthlyReportCalendar refreshKey={calendarRefreshKey} />
 
+      {/* 2b. Flexible-Date Multi-Day Petpooja Reports (Diff & Selective Apply) */}
+      <MultidayImportPanel onImportSuccess={onImportSuccess} />
+
       {/* 3. Secondary Action: View Import History */}
       <div className="flex items-center justify-between pt-1">
         <Button
@@ -395,7 +401,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                                 ? 'default'
                                 : b.report_type === 'ORDERS_MASTER'
                                 ? 'info'
-                                : b.report_type === 'HOURLY_ITEM_SALES'
+                                : b.report_type === 'HOURLY_ITEM_SALES' || b.report_type === 'KOT_ITEMWISE'
                                 ? 'warning'
                                 : 'outline'
                             }

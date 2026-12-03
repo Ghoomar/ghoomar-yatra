@@ -3,47 +3,122 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
-import { createClient } from '@/lib/supabase/client';
 import { Department, Team, EmployeeRole, EmploymentStatus } from '@/lib/types/database';
-import { X, User, Plus, AlertCircle, Phone, Calendar, IndianRupee } from 'lucide-react';
+import {
+  X,
+  User,
+  AlertCircle,
+  Briefcase,
+  Landmark,
+  PhoneCall,
+  FileCheck2,
+  ShieldAlert,
+} from 'lucide-react';
 import { OrgHierarchyModal } from '@/components/admin/OrgHierarchyModal';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 
+interface ShiftOption {
+  id: string;
+  name: string;
+  name_hi?: string | null;
+  start_time: string;
+  end_time: string;
+  crosses_midnight?: boolean;
+  is_active?: boolean;
+}
+
 interface EmployeeModalProps {
   isOpen: boolean;
   onClose: () => void;
-  employee?: any | null; // existing employee if edit mode
+  employee?: any | null;
   onSaved?: (emp: any) => void;
+  departments?: Department[];
+  teams?: Team[];
+  roles?: EmployeeRole[];
+  shifts?: ShiftOption[];
 }
 
-const EMPLOYMENT_STATUSES: EmploymentStatus[] = ['Active', 'Inactive', 'Left', 'On Leave', 'Resigned', 'Terminated'];
+const EMPLOYMENT_STATUSES: EmploymentStatus[] = [
+  'Active',
+  'Inactive',
+  'Left',
+  'On Leave',
+  'Resigned',
+  'Terminated',
+];
 
-export function EmployeeModal({ isOpen, onClose, employee, onSaved }: EmployeeModalProps) {
-  const supabase = createClient();
+const EMPLOYMENT_TYPES = ['Full-Time', 'Part-Time', 'Contract', 'Daily'] as const;
+const GENDERS = ['Male', 'Female', 'Other'] as const;
+
+type ModalTab = 'personal' | 'employment' | 'bank' | 'emergencyRef' | 'documents';
+
+export function EmployeeModal({
+  isOpen,
+  onClose,
+  employee,
+  onSaved,
+  departments: propDepartments,
+  teams: propTeams,
+  roles: propRoles,
+  shifts: propShifts,
+}: EmployeeModalProps) {
   const { t, locale } = useI18n();
   const isEdit = Boolean(employee?.id);
 
+  const [activeTab, setActiveTab] = useState<ModalTab>('personal');
+
+  // Personal & Contact
   const [employeeCode, setEmployeeCode] = useState('');
   const [petpoojaEmpId, setPetpoojaEmpId] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [gender, setGender] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [permanentAddress, setPermanentAddress] = useState('');
+
+  // Employment & Shift
   const [joiningDate, setJoiningDate] = useState(getTodayBusinessDate());
+  const [leavingDate, setLeavingDate] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [teamId, setTeamId] = useState('');
   const [roleId, setRoleId] = useState('');
+  const [designation, setDesignation] = useState('');
+  const [employmentType, setEmploymentType] = useState<string>('Full-Time');
+  const [employmentStatus, setEmploymentStatus] = useState<EmploymentStatus>('Active');
   const [salary, setSalary] = useState<number>(18000);
   const [allottedWeeklyOff, setAllottedWeeklyOff] = useState<number>(4);
-  const [contractorName, setContractorName] = useState<string>('');
-  const [employmentStatus, setEmploymentStatus] = useState('Active');
-  const [bankAccount, setBankAccount] = useState('');
-  const [bankIfsc, setBankIfsc] = useState('');
-  const [bankName, setBankName] = useState('');
+  const [assignedShiftId, setAssignedShiftId] = useState('');
+  const [contractorName, setContractorName] = useState('');
+  const [isAttendanceExempt, setIsAttendanceExempt] = useState(false);
 
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [roles, setRoles] = useState<EmployeeRole[]>([]);
+  // Bank Details (JSONB)
+  const [bankName, setBankName] = useState('');
+  const [bankIfsc, setBankIfsc] = useState('');
+  const [bankBranch, setBankBranch] = useState('');
+  const [bankAccount, setBankAccount] = useState('');
+
+  // Emergency & Reference
+  const [emergencyContactName, setEmergencyContactName] = useState('');
+  const [emergencyMobile, setEmergencyMobile] = useState('');
+  const [emergencyContactRelation, setEmergencyContactRelation] = useState('');
+  const [emergencyContactAddress, setEmergencyContactAddress] = useState('');
+  const [referenceName, setReferenceName] = useState('');
+  const [referenceNumber, setReferenceNumber] = useState('');
+
+  // Documents & Verification
+  const [aadhaarUploaded, setAadhaarUploaded] = useState(false);
+  const [photoUploaded, setPhotoUploaded] = useState(false);
+  const [panUploaded, setPanUploaded] = useState(false);
+  const [fingerprintAdded, setFingerprintAdded] = useState(false);
+
+  // Lookup lists
+  const [departments, setDepartments] = useState<Department[]>(propDepartments || []);
+  const [teams, setTeams] = useState<Team[]>(propTeams || []);
+  const [roles, setRoles] = useState<EmployeeRole[]>(propRoles || []);
+  const [shifts, setShifts] = useState<ShiftOption[]>(propShifts || []);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -51,96 +126,159 @@ export function EmployeeModal({ isOpen, onClose, employee, onSaved }: EmployeeMo
   const [orgModalOpen, setOrgModalOpen] = useState(false);
   const [orgModalTab, setOrgModalTab] = useState<'departments' | 'teams' | 'roles'>('departments');
 
-  const loadOrgData = async () => {
-    try {
-      const [{ data: dData }, { data: tData }, { data: rData }] = await Promise.all([
-        supabase.from('departments').select('*').order('name'),
-        supabase.from('teams').select('*').order('name'),
-        supabase.from('employee_roles').select('*').order('name'),
-      ]);
-      setDepartments(dData || []);
-      setTeams(tData || []);
-      setRoles(rData || []);
-    } catch (err) {
-      console.error(err);
+  const computeNextEmployeeCode = (empList: any[]) => {
+    let maxNum = 100;
+    for (const row of empList || []) {
+      if (!row?.employee_code) continue;
+      const match = String(row.employee_code).match(/(\d+)/);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > maxNum) maxNum = num;
+      }
     }
+    return `GY-EMP-${maxNum + 1}`;
   };
 
-  useEffect(() => {
-    if (isOpen) {
-      loadOrgData();
+  const loadMasterData = async (computeCode = false) => {
+    try {
+      const res = await fetch('/api/people/employees');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.departments)) setDepartments(data.departments);
+      if (Array.isArray(data.teams)) setTeams(data.teams);
+      if (Array.isArray(data.roles)) setRoles(data.roles);
+      if (Array.isArray(data.shifts)) {
+        setShifts(data.shifts);
+      } else {
+        const sRes = await fetch('/api/people/shifts');
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          if (Array.isArray(sData.shifts)) setShifts(sData.shifts);
+        }
+      }
+      if (computeCode && Array.isArray(data.employees)) {
+        setEmployeeCode(computeNextEmployeeCode(data.employees));
+      }
+    } catch (err) {
+      console.error('Failed to load master data for employee modal:', err);
     }
-  }, [isOpen]);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
     setErrorMessage(null);
+    setActiveTab('personal');
+
+    if (propDepartments) setDepartments(propDepartments);
+    if (propTeams) setTeams(propTeams);
+    if (propRoles) setRoles(propRoles);
+    if (propShifts) setShifts(propShifts);
+
+    loadMasterData(!employee);
 
     if (employee) {
       setEmployeeCode(employee.employee_code || '');
-      setPetpoojaEmpId(employee.petpooja_emp_id !== null && employee.petpooja_emp_id !== undefined ? String(employee.petpooja_emp_id) : '');
+      setPetpoojaEmpId(
+        employee.petpooja_emp_id !== null && employee.petpooja_emp_id !== undefined
+          ? String(employee.petpooja_emp_id)
+          : ''
+      );
       setName(employee.name || '');
       setPhone(employee.phone || '');
+      setEmail(employee.email || '');
+      setGender(employee.gender || '');
+      setDateOfBirth(employee.date_of_birth || '');
+      setPermanentAddress(employee.permanent_address || '');
+
       setJoiningDate(employee.joining_date || getTodayBusinessDate());
+      setLeavingDate(employee.leaving_date || '');
       setDepartmentId(employee.department_id || '');
       setTeamId(employee.team_id || '');
       setRoleId(employee.role_id || '');
+      setDesignation(employee.designation || '');
+      setEmploymentType(employee.employment_type || 'Full-Time');
+      setEmploymentStatus((employee.employment_status as EmploymentStatus) || 'Active');
       setSalary(Number(employee.monthly_salary) || 0);
-      setAllottedWeeklyOff(employee.allotted_weekly_off !== undefined && employee.allotted_weekly_off !== null ? Number(employee.allotted_weekly_off) : 4);
+      setAllottedWeeklyOff(
+        employee.allotted_weekly_off !== undefined && employee.allotted_weekly_off !== null
+          ? Number(employee.allotted_weekly_off)
+          : 4
+      );
+      setAssignedShiftId(employee.assigned_shift_id || '');
       setContractorName(employee.contractor_name || '');
-      setEmploymentStatus(employee.employment_status || 'Active');
+      setIsAttendanceExempt(Boolean(employee.is_attendance_exempt));
 
       const bank = employee.bank_details || {};
-      setBankAccount(bank.account_number || '');
-      setBankIfsc(bank.ifsc_code || '');
       setBankName(bank.bank_name || '');
+      setBankIfsc(bank.ifsc_code || '');
+      setBankBranch(bank.bank_branch || '');
+      setBankAccount(bank.account_number || '');
+
+      setEmergencyContactName(employee.emergency_contact_name || '');
+      setEmergencyMobile(employee.emergency_mobile || '');
+      setEmergencyContactRelation(employee.emergency_contact_relation || '');
+      setEmergencyContactAddress(employee.emergency_contact_address || '');
+      setReferenceName(employee.reference_name || '');
+      setReferenceNumber(employee.reference_number || '');
+
+      setAadhaarUploaded(Boolean(employee.aadhaar_uploaded));
+      setPhotoUploaded(Boolean(employee.photo_uploaded));
+      setPanUploaded(Boolean(employee.pan_uploaded));
+      setFingerprintAdded(Boolean(employee.fingerprint_added));
     } else {
+      setEmployeeCode(`GY-EMP-${Date.now().toString().slice(-4)}`);
       setPetpoojaEmpId('');
       setName('');
       setPhone('');
+      setEmail('');
+      setGender('');
+      setDateOfBirth('');
+      setPermanentAddress('');
+
       setJoiningDate(getTodayBusinessDate());
+      setLeavingDate('');
       setDepartmentId('');
       setTeamId('');
       setRoleId('');
+      setDesignation('');
+      setEmploymentType('Full-Time');
+      setEmploymentStatus('Active');
       setSalary(18000);
       setAllottedWeeklyOff(4);
+      setAssignedShiftId('');
       setContractorName('');
-      setEmploymentStatus('Active');
-      setBankAccount('');
-      setBankIfsc('');
-      setBankName('');
+      setIsAttendanceExempt(false);
 
-      generateNextEmployeeCode();
+      setBankName('');
+      setBankIfsc('');
+      setBankBranch('');
+      setBankAccount('');
+
+      setEmergencyContactName('');
+      setEmergencyMobile('');
+      setEmergencyContactRelation('');
+      setEmergencyContactAddress('');
+      setReferenceName('');
+      setReferenceNumber('');
+
+      setAadhaarUploaded(false);
+      setPhotoUploaded(false);
+      setPanUploaded(false);
+      setFingerprintAdded(false);
     }
   }, [isOpen, employee]);
 
-  const generateNextEmployeeCode = async () => {
-    try {
-      const { data } = await supabase.from('employees').select('employee_code');
-      let maxNum = 100;
-      if (data) {
-        for (const row of data) {
-          if (!row.employee_code) continue;
-          const match = row.employee_code.match(/(\d+)/);
-          if (match) {
-            const num = parseInt(match[1], 10);
-            if (num > maxNum) maxNum = num;
-          }
-        }
-      }
-      setEmployeeCode(`GY-EMP-${maxNum + 1}`);
-    } catch {
-      setEmployeeCode(`GY-EMP-${Date.now().toString().slice(-4)}`);
-    }
-  };
-
-  // Filter teams by department and roles by team
-  const filteredTeams = teams.filter((t) => t.is_active && (!departmentId || t.department_id === departmentId));
-  const filteredRoles = roles.filter((r) => r.is_active && (!teamId || r.team_id === teamId));
+  const filteredTeams = teams.filter(
+    (tm) => (tm.is_active || tm.id === teamId) && (!departmentId || tm.department_id === departmentId)
+  );
+  const filteredRoles = roles.filter(
+    (r) => (r.is_active || r.id === roleId) && (!teamId || r.team_id === teamId)
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
+      setActiveTab('personal');
       setErrorMessage(t('people.modal.nameRequired'));
       return;
     }
@@ -149,52 +287,62 @@ export function EmployeeModal({ isOpen, onClose, employee, onSaved }: EmployeeMo
     setErrorMessage(null);
 
     try {
-      const payload = {
+      const hasBankDetails =
+        bankAccount.trim() || bankIfsc.trim() || bankName.trim() || bankBranch.trim();
+
+      const payload: Record<string, any> = {
         employee_code: employeeCode.trim() || null,
         petpooja_emp_id: petpoojaEmpId.trim() ? parseInt(petpoojaEmpId.trim(), 10) : null,
         name: name.trim(),
         phone: phone.trim() || null,
+        email: email.trim() || null,
+        gender: gender || null,
+        date_of_birth: dateOfBirth || null,
+        permanent_address: permanentAddress.trim() || null,
         joining_date: joiningDate,
         department_id: departmentId || null,
         team_id: teamId || null,
         role_id: roleId || null,
-        monthly_salary: salary,
+        designation: designation.trim() || null,
+        employment_type: employmentType || 'Full-Time',
+        employment_status: employmentStatus,
+        monthly_salary: Number(salary) || 0,
         allotted_weekly_off: Number(allottedWeeklyOff) || 0,
+        assigned_shift_id: assignedShiftId || null,
         contractor_name: contractorName.trim() || null,
-        bank_details: (bankAccount.trim() || bankIfsc.trim() || bankName.trim())
+        is_attendance_exempt: isAttendanceExempt,
+        bank_details: hasBankDetails
           ? {
               account_number: bankAccount.trim() || null,
               ifsc_code: bankIfsc.trim() || null,
               bank_name: bankName.trim() || null,
+              bank_branch: bankBranch.trim() || null,
             }
           : null,
-        updated_at: new Date().toISOString(),
+        emergency_contact_name: emergencyContactName.trim() || null,
+        emergency_mobile: emergencyMobile.trim() || null,
+        emergency_contact_relation: emergencyContactRelation.trim() || null,
+        emergency_contact_address: emergencyContactAddress.trim() || null,
+        reference_name: referenceName.trim() || null,
+        reference_number: referenceNumber.trim() || null,
+        aadhaar_uploaded: aadhaarUploaded,
+        photo_uploaded: photoUploaded,
+        pan_uploaded: panUploaded,
+        fingerprint_added: fingerprintAdded,
       };
 
-      let result;
-      if (isEdit && employee?.id) {
-        const { data, error } = await supabase
-          .from('employees')
-          .update(payload)
-          .eq('id', employee.id)
-          .select()
-          .single();
-        if (error) throw error;
-        result = data;
-      } else {
-        const { data, error } = await supabase
-          .from('employees')
-          .insert({
-            ...payload,
-            created_at: new Date().toISOString(),
-          })
-          .select()
-          .single();
-        if (error) throw error;
-        result = data;
+      const res = await fetch('/api/people/employees', {
+        method: isEdit ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(isEdit ? { id: employee.id, ...payload } : payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || data.message || 'Request failed');
       }
 
-      if (onSaved) onSaved(result);
+      if (onSaved) onSaved(data.employee || data);
       onClose();
     } catch (err: any) {
       setErrorMessage(t('people.modal.saveFailed', { error: err.message || '' }));
@@ -203,34 +351,85 @@ export function EmployeeModal({ isOpen, onClose, employee, onSaved }: EmployeeMo
     }
   };
 
+  useEffect(() => {
+    if (!isOpen || orgModalOpen) return;
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, orgModalOpen, onClose]);
+
   if (!isOpen) return null;
+
+  const tabs: { id: ModalTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'personal', label: t('people.modal.tabs.personal'), icon: <User className="h-3.5 w-3.5" /> },
+    { id: 'employment', label: t('people.modal.tabs.employment'), icon: <Briefcase className="h-3.5 w-3.5" /> },
+    { id: 'bank', label: t('people.modal.tabs.bank'), icon: <Landmark className="h-3.5 w-3.5" /> },
+    { id: 'emergencyRef', label: t('people.modal.tabs.emergencyRef'), icon: <PhoneCall className="h-3.5 w-3.5" /> },
+    { id: 'documents', label: t('people.modal.tabs.documents'), icon: <FileCheck2 className="h-3.5 w-3.5" /> },
+  ];
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto">
-        <div className="bg-white rounded-xl max-w-2xl w-full my-8 shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[90vh]">
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="employee-modal-title"
+      >
+        <div className="bg-white rounded-xl max-w-3xl w-full my-4 sm:my-8 shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[92vh]">
           {/* Header */}
-          <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-amber-100 text-amber-800 rounded-lg">
+          <div className="px-4 sm:px-6 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 bg-amber-100 text-amber-800 rounded-lg shrink-0">
                 <User className="h-5 w-5" />
               </div>
-              <div>
-                <h2 className="text-base font-bold text-stone-900">
+              <div className="min-w-0">
+                <h2 id="employee-modal-title" className="text-base font-bold text-stone-900 truncate">
                   {isEdit ? t('people.modal.editTitle', { name: employee?.name }) : t('people.modal.addTitle')}
                 </h2>
               </div>
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-200/60"
+              aria-label={t('people.modal.cancel')}
+              className="p-1.5 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-200/60"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
 
+          {/* Tabs */}
+          <div
+            role="tablist"
+            aria-label={t('people.modal.addTitle')}
+            className="flex items-center gap-1 px-4 sm:px-6 pt-2 border-b border-stone-200 bg-stone-50/50 overflow-x-auto scrollbar-none"
+          >
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                  activeTab === tab.id
+                    ? 'border-amber-600 text-amber-800 bg-white rounded-t-lg'
+                    : 'border-transparent text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
+
           {/* Form */}
-          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 text-xs">
             {errorMessage && (
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -238,294 +437,630 @@ export function EmployeeModal({ isOpen, onClose, employee, onSaved }: EmployeeMo
               </div>
             )}
 
-            {/* Basic Info */}
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block font-medium text-stone-700 mb-1">
-                    {t('people.modal.fullName')} <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t('people.modal.fullNamePlaceholder')}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-medium text-stone-700 mb-1">{t('people.modal.empCode')}</label>
-                  <input
-                    type="text"
-                    value={employeeCode}
-                    onChange={(e) => setEmployeeCode(e.target.value)}
-                    className="w-full rounded-md border border-stone-300 bg-stone-50 p-2 font-mono text-stone-900 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium text-stone-700 mb-1">{t('people.modal.phone')}</label>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder={t('people.modal.phonePlaceholder')}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-medium text-stone-700 mb-1">{t('people.modal.joiningDate')}</label>
-                  <DatePicker
-                    required
-                    value={joiningDate}
-                    onChange={(val) => setJoiningDate(val)}
-                    clearable={false}
-                    className="w-full"
-                    triggerClassName="w-full rounded-md border border-stone-300 p-0.5 text-stone-900"
-                  />
-                </div>
-              </div>
-
-              {/* Petpooja Biometric Identity Bridge */}
-              <div className="rounded-lg border border-stone-200 bg-stone-50/70 p-3">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-stone-800">
-                    {t('people.modal.petpoojaId')}
-                  </label>
-                  {petpoojaEmpId ? (
-                    <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-bold border border-emerald-200">
-                      ● {t('people.employees.connected')}
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-stone-500 bg-stone-100 px-2 py-0.5 rounded-full font-medium">
-                      ○ {t('people.employees.notConnected')}
-                    </span>
-                  )}
-                </div>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={petpoojaEmpId}
-                  onChange={(e) => setPetpoojaEmpId(e.target.value)}
-                  placeholder={t('people.modal.petpoojaIdPlaceholder')}
-                  className="w-full rounded-md border border-stone-300 bg-white p-2 text-xs font-mono text-stone-900 focus:outline-none focus:border-amber-500"
-                />
-                <p className="text-[11px] text-stone-500 mt-1">
-                  {t('people.modal.petpoojaIdHelp')}
-                </p>
-              </div>
-            </div>
-
-            {/* Org Structure with Quick-Add */}
-            <div className="space-y-3 pt-2 border-t border-stone-100">
-              <h3 className="font-semibold text-stone-800">{t('people.modal.deptAndRole')}</h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-medium text-stone-700">{t('people.modal.department')}</label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrgModalTab('departments');
-                        setOrgModalOpen(true);
-                      }}
-                      className="text-[10px] text-amber-600 hover:text-amber-800 font-semibold"
-                    >
-                      {t('people.modal.quickAddDept')}
-                    </button>
+            {/* TAB 1: PERSONAL & CONTACT */}
+            {activeTab === 'personal' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block font-medium text-stone-700 mb-1">
+                      {t('people.modal.fullName')} <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={t('people.modal.fullNamePlaceholder')}
+                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                    />
                   </div>
-                  <select
-                    value={departmentId}
-                    onChange={(e) => {
-                      setDepartmentId(e.target.value);
-                      setTeamId('');
-                      setRoleId('');
-                    }}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                  >
-                    <option value="">{t('people.modal.selectDepartment')}</option>
-                    {departments
-                      .filter((d) => d.is_active || d.id === departmentId)
-                      .map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {getLocalizedMasterName(d, locale)}
+
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">{t('people.modal.empCode')}</label>
+                    <input
+                      type="text"
+                      value={employeeCode}
+                      onChange={(e) => setEmployeeCode(e.target.value)}
+                      placeholder={t('people.modal.empCodePlaceholder')}
+                      className="w-full rounded-md border border-stone-300 bg-stone-50 p-2 font-mono text-stone-900 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Petpooja Biometric Identity Bridge */}
+                <div className="rounded-lg border border-stone-200 bg-stone-50/70 p-3">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-stone-800">
+                      {t('people.modal.petpoojaId')}
+                    </label>
+                    {petpoojaEmpId ? (
+                      <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-bold border border-emerald-200">
+                        ● {t('people.employees.connected')}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-stone-500 bg-stone-100 px-2 py-0.5 rounded-full font-medium">
+                        ○ {t('people.employees.notConnected')}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={petpoojaEmpId}
+                    onChange={(e) => setPetpoojaEmpId(e.target.value)}
+                    placeholder={t('people.modal.petpoojaIdPlaceholder')}
+                    className="w-full rounded-md border border-stone-300 bg-white p-2 text-xs font-mono text-stone-900 focus:outline-none focus:border-amber-500"
+                  />
+                  <p className="text-[11px] text-stone-500 mt-1">{t('people.modal.petpoojaIdHelp')}</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">{t('people.modal.phone')}</label>
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder={t('people.modal.phonePlaceholder')}
+                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">{t('people.modal.email')}</label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder={t('people.modal.emailPlaceholder')}
+                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">{t('people.modal.gender')}</label>
+                    <select
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value)}
+                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                    >
+                      <option value="">{t('people.modal.selectGender')}</option>
+                      {GENDERS.map((g) => (
+                        <option key={g} value={g}>
+                          {t(`people.modal.genders.${g}`)}
                         </option>
                       ))}
-                  </select>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-medium text-stone-700">{t('people.modal.team')}</label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrgModalTab('teams');
-                        setOrgModalOpen(true);
-                      }}
-                      className="text-[10px] text-amber-600 hover:text-amber-800 font-semibold"
-                    >
-                      {t('people.modal.quickAddTeam')}
-                    </button>
+                    </select>
                   </div>
-                  <select
-                    value={teamId}
-                    onChange={(e) => {
-                      setTeamId(e.target.value);
-                      setRoleId('');
-                    }}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                  >
-                    <option value="">{t('people.modal.selectTeam')}</option>
-                    {filteredTeams.map((tItem) => (
-                      <option key={tItem.id} value={tItem.id}>
-                        {getLocalizedMasterName(tItem, locale)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-medium text-stone-700">{t('people.modal.role')}</label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrgModalTab('roles');
-                        setOrgModalOpen(true);
-                      }}
-                      className="text-[10px] text-amber-600 hover:text-amber-800 font-semibold"
-                    >
-                      {t('people.modal.quickAddRole')}
-                    </button>
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">{t('people.modal.dateOfBirth')}</label>
+                    <DatePicker
+                      value={dateOfBirth}
+                      onChange={(val) => setDateOfBirth(val)}
+                      clearable
+                      className="w-full"
+                      triggerClassName="w-full rounded-md border border-stone-300 p-0.5 text-stone-900"
+                    />
                   </div>
-                  <select
-                    value={roleId}
-                    onChange={(e) => setRoleId(e.target.value)}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                  >
-                    <option value="">{t('people.modal.selectRole')}</option>
-                    {filteredRoles.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {getLocalizedMasterName(r, locale)}{r.can_receive_store_issues ? t('people.modal.issueReceiver') : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* Compensation & Status */}
-            <div className="space-y-3 pt-2 border-t border-stone-100">
-              <h3 className="font-semibold text-stone-800">{t('people.modal.employmentAndPay')}</h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium text-stone-700 mb-1">{t('people.modal.monthlySalary')}</label>
-                  <input
-                    type="number"
-                    step="500"
-                    value={salary || ''}
-                    onChange={(e) => setSalary(parseFloat(e.target.value) || 0)}
-                    placeholder="18000"
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 font-bold focus:outline-none focus:border-amber-500"
-                  />
                 </div>
 
                 <div>
-                  <label className="block font-medium text-stone-700 mb-1">{t('people.modal.employmentStatus')}</label>
-                  <select
-                    value={employmentStatus}
-                    onChange={(e) => setEmploymentStatus(e.target.value)}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                  >
-                    {EMPLOYMENT_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {t(`people.employees.statuses.${s}` as any)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-medium text-stone-700 mb-1">
-                    {t('people.modal.allottedWeeklyOff')} <span className="text-xs text-stone-400 font-normal">{t('people.modal.daysPerMonth')}</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="10"
-                    value={allottedWeeklyOff}
-                    onChange={(e) => setAllottedWeeklyOff(parseInt(e.target.value, 10) || 0)}
-                    placeholder="4"
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-medium text-stone-700 mb-1">
-                    {t('people.modal.contractor')} <span className="text-xs text-stone-400 font-normal">{t('people.modal.optional')}</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={contractorName}
-                    onChange={(e) => setContractorName(e.target.value)}
-                    placeholder={t('people.modal.contractorPlaceholder')}
+                  <label className="block font-medium text-stone-700 mb-1">{t('people.modal.permanentAddress')}</label>
+                  <textarea
+                    rows={2}
+                    value={permanentAddress}
+                    onChange={(e) => setPermanentAddress(e.target.value)}
+                    placeholder={t('people.modal.permanentAddressPlaceholder')}
                     className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
                   />
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* Bank Details */}
-            <div className="space-y-3 pt-2 border-t border-stone-100">
-              <div className="flex items-center gap-2">
+            {/* TAB 2: EMPLOYMENT & SHIFT */}
+            {activeTab === 'employment' && (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  <h3 className="font-semibold text-stone-800">{t('people.modal.deptAndRole')}</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-medium text-stone-700">{t('people.modal.department')}</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOrgModalTab('departments');
+                            setOrgModalOpen(true);
+                          }}
+                          className="text-[10px] text-amber-600 hover:text-amber-800 font-semibold"
+                        >
+                          {t('people.modal.quickAddDept')}
+                        </button>
+                      </div>
+                      <select
+                        value={departmentId}
+                        onChange={(e) => {
+                          setDepartmentId(e.target.value);
+                          setTeamId('');
+                          setRoleId('');
+                        }}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      >
+                        <option value="">{t('people.modal.selectDepartment')}</option>
+                        {departments
+                          .filter((d) => d.is_active || d.id === departmentId)
+                          .map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {getLocalizedMasterName(d, locale)}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-medium text-stone-700">{t('people.modal.team')}</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOrgModalTab('teams');
+                            setOrgModalOpen(true);
+                          }}
+                          className="text-[10px] text-amber-600 hover:text-amber-800 font-semibold"
+                        >
+                          {t('people.modal.quickAddTeam')}
+                        </button>
+                      </div>
+                      <select
+                        value={teamId}
+                        onChange={(e) => {
+                          setTeamId(e.target.value);
+                          setRoleId('');
+                        }}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      >
+                        <option value="">{t('people.modal.selectTeam')}</option>
+                        {filteredTeams.map((tItem) => (
+                          <option key={tItem.id} value={tItem.id}>
+                            {getLocalizedMasterName(tItem, locale)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-medium text-stone-700">{t('people.modal.role')}</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOrgModalTab('roles');
+                            setOrgModalOpen(true);
+                          }}
+                          className="text-[10px] text-amber-600 hover:text-amber-800 font-semibold"
+                        >
+                          {t('people.modal.quickAddRole')}
+                        </button>
+                      </div>
+                      <select
+                        value={roleId}
+                        onChange={(e) => setRoleId(e.target.value)}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      >
+                        <option value="">{t('people.modal.selectRole')}</option>
+                        {filteredRoles.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {getLocalizedMasterName(r, locale)}
+                            {r.can_receive_store_issues ? t('people.modal.issueReceiver') : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3 pt-2 border-t border-stone-100">
+                  <h3 className="font-semibold text-stone-800">{t('people.modal.employmentAndPay')}</h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.designation')}</label>
+                      <input
+                        type="text"
+                        value={designation}
+                        onChange={(e) => setDesignation(e.target.value)}
+                        placeholder={t('people.modal.designationPlaceholder')}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.employmentType')}</label>
+                      <select
+                        value={employmentType}
+                        onChange={(e) => setEmploymentType(e.target.value)}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      >
+                        {EMPLOYMENT_TYPES.map((tp) => (
+                          <option key={tp} value={tp}>
+                            {t(`people.employees.employmentTypes.${tp}`)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.employmentStatus')}</label>
+                      <select
+                        value={employmentStatus}
+                        onChange={(e) => setEmploymentStatus(e.target.value as EmploymentStatus)}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      >
+                        {EMPLOYMENT_STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {t(`people.employees.statuses.${s}`)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.monthlySalary')}</label>
+                      <input
+                        type="number"
+                        step="100"
+                        min="0"
+                        value={salary || ''}
+                        onChange={(e) => setSalary(parseFloat(e.target.value) || 0)}
+                        placeholder="18000"
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 font-bold focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">
+                        {t('people.modal.allottedWeeklyOff')}{' '}
+                        <span className="text-[10px] text-stone-400 font-normal">{t('people.modal.daysPerMonth')}</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="10"
+                        value={allottedWeeklyOff}
+                        onChange={(e) => setAllottedWeeklyOff(parseInt(e.target.value, 10) || 0)}
+                        placeholder="4"
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.assignedShift')}</label>
+                      <select
+                        value={assignedShiftId}
+                        onChange={(e) => setAssignedShiftId(e.target.value)}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      >
+                        <option value="">{t('people.modal.selectShift')}</option>
+                        {shifts
+                          .filter((sh) => sh.is_active !== false || sh.id === assignedShiftId)
+                          .map((sh) => (
+                            <option key={sh.id} value={sh.id}>
+                              {getLocalizedMasterName(sh, locale)} ({sh.start_time.slice(0, 5)} – {sh.end_time.slice(0, 5)})
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.joiningDate')}</label>
+                      <DatePicker
+                        required
+                        value={joiningDate}
+                        onChange={(val) => setJoiningDate(val)}
+                        clearable={false}
+                        className="w-full"
+                        triggerClassName="w-full rounded-md border border-stone-300 p-0.5 text-stone-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.leavingDate')}</label>
+                      <input
+                        type="text"
+                        readOnly
+                        value={leavingDate || '—'}
+                        className="w-full rounded-md border border-stone-200 bg-stone-50 p-2 font-mono text-stone-600"
+                      />
+                      <p className="text-[10px] text-stone-400 mt-1">{t('people.modal.leavingDateAutoHint')}</p>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">
+                        {t('people.modal.contractor')}{' '}
+                        <span className="text-[10px] text-stone-400 font-normal">{t('people.modal.optional')}</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={contractorName}
+                        onChange={(e) => setContractorName(e.target.value)}
+                        placeholder={t('people.modal.contractorPlaceholder')}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-amber-200/80 bg-amber-50/40 p-3 flex items-start gap-2.5">
+                    <input
+                      id="emp-exempt-checkbox"
+                      type="checkbox"
+                      checked={isAttendanceExempt}
+                      onChange={(e) => setIsAttendanceExempt(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
+                    />
+                    <label htmlFor="emp-exempt-checkbox" className="cursor-pointer">
+                      <span className="font-semibold text-stone-800 flex items-center gap-1.5">
+                        <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
+                        {t('people.modal.isAttendanceExempt')}
+                      </span>
+                      <span className="block text-[11px] text-stone-500 mt-0.5">
+                        {t('people.modal.exemptHint')}
+                      </span>
+                    </label>
+                  </div>
+
+                  {isEdit && employee?.employment_status !== 'Active' && employmentStatus === 'Active' && (
+                    <div
+                      role="status"
+                      className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-[11px] text-emerald-900"
+                    >
+                      {t('people.modal.rejoinNotice')}
+                    </div>
+                  )}
+
+                  {isEdit &&
+                    employee?.employment_status === 'Active' &&
+                    ['Inactive', 'Left', 'Resigned', 'Terminated'].includes(employmentStatus) && (
+                      <div
+                        role="status"
+                        className="rounded-lg border border-rose-200 bg-rose-50/70 p-3 text-[11px] text-rose-900"
+                      >
+                        {t('people.modal.exitNotice')}
+                      </div>
+                    )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: BANK DETAILS */}
+            {activeTab === 'bank' && (
+              <div className="space-y-4">
                 <h3 className="font-semibold text-stone-800">{t('people.modal.bankDetails')}</h3>
-              </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">
+                      {t('people.modal.bankName')}{' '}
+                      <span className="text-stone-400 font-normal">{t('people.modal.optional')}</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="HDFC / SBI / ICICI"
+                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block font-medium text-stone-700 mb-1">
-                    {t('people.modal.accountNumber')} <span className="text-stone-400 font-normal">{t('people.modal.optional')}</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={bankAccount}
-                    onChange={(e) => setBankAccount(e.target.value)}
-                    placeholder={t('people.modal.accountNumberPlaceholder')}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 font-mono focus:outline-none focus:border-amber-500"
-                  />
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">
+                      {t('people.modal.bankBranch')}{' '}
+                      <span className="text-stone-400 font-normal">{t('people.modal.optional')}</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={bankBranch}
+                      onChange={(e) => setBankBranch(e.target.value)}
+                      placeholder={t('people.modal.bankBranchPlaceholder')}
+                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">
+                      {t('people.modal.accountNumber')}{' '}
+                      <span className="text-stone-400 font-normal">{t('people.modal.optional')}</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={bankAccount}
+                      onChange={(e) => setBankAccount(e.target.value)}
+                      placeholder={t('people.modal.accountNumberPlaceholder')}
+                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 font-mono focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">
+                      {t('people.modal.ifscCode')}{' '}
+                      <span className="text-stone-400 font-normal">{t('people.modal.optional')}</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={bankIfsc}
+                      onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
+                      placeholder={t('people.modal.ifscCodePlaceholder')}
+                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 font-mono uppercase focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: EMERGENCY & REFERENCE */}
+            {activeTab === 'emergencyRef' && (
+              <div className="space-y-5">
+                <div className="space-y-3">
+                  <h3 className="font-semibold text-stone-800">{t('people.modal.emergencyTitle')}</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.emergencyName')}</label>
+                      <input
+                        type="text"
+                        value={emergencyContactName}
+                        onChange={(e) => setEmergencyContactName(e.target.value)}
+                        placeholder={t('people.modal.emergencyNamePlaceholder')}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.emergencyMobile')}</label>
+                      <input
+                        type="tel"
+                        value={emergencyMobile}
+                        onChange={(e) => setEmergencyMobile(e.target.value)}
+                        placeholder={t('people.modal.emergencyMobilePlaceholder')}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.emergencyRelation')}</label>
+                      <input
+                        type="text"
+                        value={emergencyContactRelation}
+                        onChange={(e) => setEmergencyContactRelation(e.target.value)}
+                        placeholder={t('people.modal.emergencyRelationPlaceholder')}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-stone-700 mb-1">{t('people.modal.emergencyAddress')}</label>
+                    <textarea
+                      rows={2}
+                      value={emergencyContactAddress}
+                      onChange={(e) => setEmergencyContactAddress(e.target.value)}
+                      placeholder={t('people.modal.emergencyAddressPlaceholder')}
+                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
                 </div>
 
+                <div className="space-y-3 pt-3 border-t border-stone-100">
+                  <h3 className="font-semibold text-stone-800">{t('people.modal.referenceTitle')}</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.referenceName')}</label>
+                      <input
+                        type="text"
+                        value={referenceName}
+                        onChange={(e) => setReferenceName(e.target.value)}
+                        placeholder={t('people.modal.referenceNamePlaceholder')}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('people.modal.referenceNumber')}</label>
+                      <input
+                        type="tel"
+                        value={referenceNumber}
+                        onChange={(e) => setReferenceNumber(e.target.value)}
+                        placeholder={t('people.modal.referenceNumberPlaceholder')}
+                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: DOCUMENTS & VERIFICATION */}
+            {activeTab === 'documents' && (
+              <div className="space-y-4">
                 <div>
-                  <label className="block font-medium text-stone-700 mb-1">
-                    {t('people.modal.ifscCode')} <span className="text-stone-400 font-normal">{t('people.modal.optional')}</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={bankIfsc}
-                    onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
-                    placeholder={t('people.modal.ifscCodePlaceholder')}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 font-mono uppercase focus:outline-none focus:border-amber-500"
-                  />
+                  <h3 className="font-semibold text-stone-800">{t('people.modal.documentsTitle')}</h3>
+                  <p className="text-[11px] text-stone-500 mt-0.5">{t('people.modal.documentsSubtitle')}</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    {
+                      id: 'doc-aadhaar',
+                      checked: aadhaarUploaded,
+                      setChecked: setAadhaarUploaded,
+                      label: t('people.modal.aadhaarUploaded'),
+                    },
+                    {
+                      id: 'doc-photo',
+                      checked: photoUploaded,
+                      setChecked: setPhotoUploaded,
+                      label: t('people.modal.photoUploaded'),
+                    },
+                    {
+                      id: 'doc-pan',
+                      checked: panUploaded,
+                      setChecked: setPanUploaded,
+                      label: t('people.modal.panUploaded'),
+                    },
+                    {
+                      id: 'doc-fingerprint',
+                      checked: fingerprintAdded,
+                      setChecked: setFingerprintAdded,
+                      label: t('people.modal.fingerprintAdded'),
+                    },
+                  ].map((doc) => (
+                    <label
+                      key={doc.id}
+                      htmlFor={doc.id}
+                      className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-colors ${
+                        doc.checked
+                          ? 'border-emerald-300 bg-emerald-50/50'
+                          : 'border-stone-200 bg-stone-50/40 hover:bg-stone-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          id={doc.id}
+                          type="checkbox"
+                          checked={doc.checked}
+                          onChange={(e) => doc.setChecked(e.target.checked)}
+                          className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
+                        />
+                        <span className="font-medium text-stone-800">{doc.label}</span>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          doc.checked
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-stone-200 text-stone-600'
+                        }`}
+                      >
+                        {doc.checked ? t('people.modal.verified') : t('people.modal.pending')}
+                      </span>
+                    </label>
+                  ))}
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* Actions */}
+            {/* Actions Footer */}
             <div className="flex justify-end gap-2 pt-3 border-t border-stone-200">
               <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
                 {t('people.modal.cancel')}
               </Button>
               <Button type="submit" variant="amber" disabled={saving}>
-                {saving ? t('people.modal.saving') : isEdit ? t('people.modal.saveChanges') : t('people.modal.save')}
+                {saving
+                  ? t('people.modal.saving')
+                  : isEdit
+                  ? t('people.modal.saveChanges')
+                  : t('people.modal.save')}
               </Button>
             </div>
           </form>
@@ -537,9 +1072,9 @@ export function EmployeeModal({ isOpen, onClose, employee, onSaved }: EmployeeMo
         isOpen={orgModalOpen}
         onClose={() => {
           setOrgModalOpen(false);
-          loadOrgData();
+          loadMasterData(false);
         }}
-        onUpdated={loadOrgData}
+        onUpdated={() => loadMasterData(false)}
         defaultTab={orgModalTab}
       />
     </>

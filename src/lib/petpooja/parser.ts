@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import { PetpoojaReportType } from '@/lib/types/sales';
 import { normalizeItemName, resolveParentCategory } from './matcher';
 import { normalizeOrderTimestamp, assertSingleReportDay } from './order-timestamp';
+import { parseKotItemwiseSheetRows } from './kot-parser';
+import { resolveBusinessDateFromIstTimestamp } from './business-date';
 
 export interface ParseResult {
   reportType: PetpoojaReportType;
@@ -112,15 +114,19 @@ export function parseHourString(hourStr: string): { hourOfDay: number; hourLabel
 
 /**
  * Normalizes Petpooja POS order types to canonical application types
- * (Snacks Stall, Takeaway, Dine In)
+ * (Snacks Stall, Takeaway, Dine In, Lancho).
+ * Per AGENTS.md, Lancho is NEVER Snacks Stall.
  */
 export function normalizeOrderType(rawType: any): string {
   const clean = String(rawType || '').trim();
   const lower = clean.toLowerCase();
-  if (lower === 'delivery(parcel)' || lower === 'snacks stall' || lower === 'lancho') {
+  if (lower === 'lancho') {
+    return 'Lancho';
+  }
+  if (lower === 'delivery(parcel)' || lower === 'delivery (parcel)' || lower === 'snacks stall') {
     return 'Snacks Stall';
   }
-  if (lower === 'pick up' || lower === 'takeaway') {
+  if (lower === 'pick up' || lower === 'pickup' || lower === 'takeaway') {
     return 'Takeaway';
   }
   if (lower === 'dine in' || lower === 'dine-in') {
@@ -167,6 +173,8 @@ export function parsePetpoojaBuffer(buffer: Buffer, fileName: string): ParseResu
 
     if (/Item Sale Report:\s*Hourly Wise/i.test(rowText) || /Hourly Wise/i.test(rowText)) {
       detectedType = 'HOURLY_ITEM_SALES';
+    } else if (/KOT Itemwise Process Time Report/i.test(rowText) || /KOT Itemwise/i.test(rowText)) {
+      detectedType = 'KOT_ITEMWISE';
     } else if (/Orders:\s*Master Report/i.test(rowText) || /Orders Master/i.test(rowText)) {
       detectedType = 'ORDERS_MASTER';
     } else if (
@@ -190,6 +198,15 @@ export function parsePetpoojaBuffer(buffer: Buffer, fileName: string): ParseResu
   if (!detectedType) {
     for (let i = 0; i < Math.min(20, sheetRows.length); i++) {
       const row = sheetRows[i].map((c) => String(c || '').trim().toLowerCase());
+      if (
+        row.includes('kot id') &&
+        (row.includes('item name') || row.includes('item')) &&
+        row.includes('punch time')
+      ) {
+        detectedType = 'KOT_ITEMWISE';
+        headerRowIndex = i;
+        break;
+      }
       if (
         (row.includes('item name') || row.includes('item')) &&
         row.includes('invoice no.') &&
@@ -228,7 +245,7 @@ export function parsePetpoojaBuffer(buffer: Buffer, fileName: string): ParseResu
 
   if (!detectedType) {
     throw new Error(
-      'Unsupported Petpooja report format. Supported formats: Hourly Item Sales, Orders Master, Executive Sales Summary, Menu Master, or Item Report With Customer/Order Details.'
+      'Unsupported Petpooja report format. Supported formats: Hourly Item Sales, Orders Master, Executive Sales Summary, Menu Master, Item Report With Customer/Order Details, or KOT Itemwise Process Time Report.'
     );
   }
 
@@ -244,6 +261,8 @@ export function parsePetpoojaBuffer(buffer: Buffer, fileName: string): ParseResu
       return parseMenuMasterReport(sheetRows, fileName, fileChecksum, headerRowIndex);
     case 'ITEM_ORDER_DETAILS':
       return parseItemOrderDetailsReport(sheetRows, fileName, fileChecksum);
+    case 'KOT_ITEMWISE':
+      return parseKotItemwiseSheetRows(sheetRows, fileName, fileChecksum);
   }
 }
 
@@ -439,6 +458,9 @@ function parseOrdersMasterReport(sheetRows: any[][], fileName: string, fileCheck
     if (clean.includes('round off')) col.roundOff = idx;
     if (clean.includes('waived off')) col.waivedOff = idx;
     if (clean.includes('grand total') || clean.includes('total (') || clean === 'total') col.grandTotal = idx;
+    if (clean === 'tip' || clean.startsWith('tip (') || clean.includes('tip amount')) col.tipAmount = idx;
+    if (clean.includes('cancel reason') || clean === 'order cancel reason') col.cancelReason = idx;
+    if (clean === 'sub order type' || clean.includes('sub order type')) col.subOrderType = idx;
   });
 
   const hasExplicitBusinessDate = Boolean(businessDate);
@@ -457,7 +479,13 @@ function parseOrdersMasterReport(sheetRows: any[][], fileName: string, fileCheck
     }
 
     const timestampStr = String(row[col.timestamp] || '').trim();
-    if (!businessDate && timestampStr) businessDate = normalizeDateStringToIso(timestampStr);
+    if (!businessDate && timestampStr) {
+      try {
+        businessDate = resolveBusinessDateFromIstTimestamp(timestampStr);
+      } catch {
+        businessDate = normalizeDateStringToIso(timestampStr);
+      }
+    }
     const orderTimestamp = normalizeOrderTimestamp(timestampStr);
     const istTimestamp = new Date(new Date(orderTimestamp).getTime() + 330 * 60000);
 
@@ -472,6 +500,11 @@ function parseOrdersMasterReport(sheetRows: any[][], fileName: string, fileCheck
     const roundOff = cleanNumericValue(row[col.roundOff]);
     const waivedOff = cleanNumericValue(row[col.waivedOff]);
     const grandTotal = cleanNumericValue(row[col.grandTotal]);
+    const tipAmount = col.tipAmount !== undefined ? cleanNumericValue(row[col.tipAmount]) : 0;
+    const cancelReason =
+      col.cancelReason !== undefined ? String(row[col.cancelReason] ?? '').trim() || null : null;
+    const subOrderType =
+      col.subOrderType !== undefined ? String(row[col.subOrderType] ?? '').trim() || null : null;
     const covers = parseInt(String(row[col.covers] || '0').replace(/,/g, ''), 10) || 0;
 
     totalNetSales += netSales;
@@ -499,18 +532,23 @@ function parseOrdersMasterReport(sheetRows: any[][], fileName: string, fileCheck
       round_off: Math.round(roundOff * 100) / 100,
       waived_off: Math.round(waivedOff * 100) / 100,
       grand_total: Math.round(grandTotal * 100) / 100,
+      tip_amount: Math.round(tipAmount * 100) / 100,
+      cancel_reason: cancelReason,
+      sub_order_type: subOrderType,
     });
   }
 
   if (!businessDate && data.length > 0 && data[0].order_timestamp) {
-    businessDate = normalizeDateStringToIso(data[0].order_timestamp);
+    businessDate = resolveBusinessDateFromIstTimestamp(data[0].order_timestamp);
   }
 
   if (!businessDate) {
     throw new Error(`Unable to extract report/business date from inside Orders Master report (${fileName}).`);
   }
 
-  if (!hasExplicitBusinessDate && new Set(data.map(d => new Date(new Date(d.order_timestamp).getTime() + 330 * 60000).toISOString().slice(0,10))).size > 1) throw new Error('MULTI_DAY_ORDERS_UNSUPPORTED');
+  if (!hasExplicitBusinessDate && new Set(data.map((d) => resolveBusinessDateFromIstTimestamp(d.order_timestamp))).size > 1) {
+    throw new Error('MULTI_DAY_ORDERS_UNSUPPORTED');
+  }
 
   // Synchronize business_date across data rows
   data.forEach((d) => {

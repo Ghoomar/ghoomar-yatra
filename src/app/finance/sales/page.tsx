@@ -1,10 +1,11 @@
 'use client';
 
-import React, { Suspense } from 'react';
+import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { useI18n } from '@/lib/i18n/context';
+import { getTodayBusinessDate } from '@/lib/utils';
 import {
   Receipt,
   TrendingUp,
@@ -12,12 +13,20 @@ import {
   Sparkles,
   History,
   UploadCloud,
+  ShieldAlert,
 } from 'lucide-react';
 import { SalesImportSection } from '@/components/sales/SalesImportSection';
 import { SalesForecastView } from '@/components/sales/SalesForecastView';
 import { ForecastHistoryView } from '@/components/sales/ForecastHistoryView';
+import { CrossReportInsightsPanel } from '@/components/sales/CrossReportInsightsPanel';
 
-type SalesTab = 'forecast' | 'history' | 'import';
+type SalesTab = 'forecast' | 'history' | 'insights' | 'import';
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
 
 function SalesPageContent() {
   const { t } = useI18n();
@@ -25,7 +34,20 @@ function SalesPageContent() {
   const router = useRouter();
 
   const rawTab = searchParams.get('view') || searchParams.get('tab');
-  const activeTab: SalesTab = rawTab === 'history' ? 'history' : rawTab === 'import' ? 'import' : 'forecast';
+  const activeTab: SalesTab =
+    rawTab === 'history'
+      ? 'history'
+      : rawTab === 'insights'
+      ? 'insights'
+      : rawTab === 'import'
+      ? 'import'
+      : 'forecast';
+
+  const todayIst = getTodayBusinessDate();
+  const [insightsStartDate, setInsightsStartDate] = useState<string>(() =>
+    shiftIsoDate(todayIst, -30)
+  );
+  const [insightsEndDate, setInsightsEndDate] = useState<string>(todayIst);
 
   const setTab = (tab: SalesTab) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -59,11 +81,11 @@ function SalesPageContent() {
       </div>
 
       {/* Tabs Switcher */}
-      <div className="flex items-center gap-1 border-b border-stone-200">
+      <div className="flex items-center gap-1 border-b border-stone-200 overflow-x-auto">
         <button
           type="button"
           onClick={() => setTab('forecast')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'forecast'
               ? 'border-amber-600 text-amber-800 bg-amber-50/50'
               : 'border-transparent text-stone-500 hover:text-stone-800 hover:border-stone-300'
@@ -76,7 +98,7 @@ function SalesPageContent() {
         <button
           type="button"
           onClick={() => setTab('history')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'history'
               ? 'border-amber-600 text-amber-800 bg-amber-50/50'
               : 'border-transparent text-stone-500 hover:text-stone-800 hover:border-stone-300'
@@ -88,8 +110,21 @@ function SalesPageContent() {
 
         <button
           type="button"
+          onClick={() => setTab('insights')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'insights'
+              ? 'border-amber-600 text-amber-800 bg-amber-50/50'
+              : 'border-transparent text-stone-500 hover:text-stone-800 hover:border-stone-300'
+          }`}
+        >
+          <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
+          <span>{t('finance.sales.tabs.insights')}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setTab('import')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'import'
               ? 'border-amber-600 text-amber-800 bg-amber-50/50'
               : 'border-transparent text-stone-500 hover:text-stone-800 hover:border-stone-300'
@@ -103,6 +138,67 @@ function SalesPageContent() {
       {/* Active Tab View */}
       {activeTab === 'forecast' && <SalesForecastView />}
       {activeTab === 'history' && <ForecastHistoryView />}
+      {activeTab === 'insights' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-stone-200 rounded-xl p-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="font-semibold text-stone-600">
+                {t('finance.sales.insights.fromLabel')}:
+                <input
+                  type="date"
+                  value={insightsStartDate}
+                  max={insightsEndDate}
+                  onChange={(e) => setInsightsStartDate(e.target.value)}
+                  className="ml-1.5 px-2 py-1 border border-stone-200 rounded-lg font-semibold text-stone-800"
+                />
+              </label>
+              <label className="font-semibold text-stone-600">
+                {t('finance.sales.insights.toLabel')}:
+                <input
+                  type="date"
+                  value={insightsEndDate}
+                  min={insightsStartDate}
+                  onChange={(e) => setInsightsEndDate(e.target.value)}
+                  className="ml-1.5 px-2 py-1 border border-stone-200 rounded-lg font-semibold text-stone-800"
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setInsightsStartDate(shiftIsoDate(todayIst, -6));
+                  setInsightsEndDate(todayIst);
+                }}
+                className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 font-semibold text-stone-700 cursor-pointer"
+              >
+                {t('finance.sales.insights.preset7d')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInsightsStartDate(`${todayIst.slice(0, 7)}-01`);
+                  setInsightsEndDate(todayIst);
+                }}
+                className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 font-semibold text-stone-700 cursor-pointer"
+              >
+                {t('finance.sales.insights.presetMtd')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInsightsStartDate(shiftIsoDate(todayIst, -30));
+                  setInsightsEndDate(todayIst);
+                }}
+                className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 font-semibold text-stone-700 cursor-pointer"
+              >
+                {t('finance.sales.insights.preset30d')}
+              </button>
+            </div>
+          </div>
+          <CrossReportInsightsPanel startDate={insightsStartDate} endDate={insightsEndDate} />
+        </div>
+      )}
       {activeTab === 'import' && <SalesImportSection />}
     </div>
   );

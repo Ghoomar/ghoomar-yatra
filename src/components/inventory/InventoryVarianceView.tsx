@@ -14,9 +14,11 @@ import {
   ShieldAlert,
   AlertCircle,
   Clock,
+  Ban,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { VarianceReport } from '@/lib/inventory/variance';
+import type { CancelledKotLeakageSummary } from '@/components/sales/CrossReportInsightsPanel';
 import { formatINR } from '@/lib/utils';
 
 function getIstDateOffset(daysOffset: number = 0): string {
@@ -242,6 +244,130 @@ export function InventoryVarianceView() {
               <span className="text-[10px] text-stone-400">{t('inventory.variance.valuedAtWac')}</span>
             </div>
           </div>
+
+          {/* Cancelled KOT Kitchen Leakage Section */}
+          {(() => {
+            const kotLeakage = (
+              report as VarianceReport & { cancelled_kot_leakage?: CancelledKotLeakageSummary }
+            ).cancelled_kot_leakage;
+            if (!kotLeakage) return null;
+
+            return (
+              <div className="bg-white border border-rose-200 rounded-2xl shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-rose-100 bg-rose-50/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                      <Ban className="h-4 w-4 text-rose-600 shrink-0" />
+                      <span>{t('inventory.variance.cancelledKotLeakageTitle')}</span>
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      {t('inventory.variance.cancelledKotLeakageSubtitle')}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 font-semibold text-stone-800">
+                      {t('inventory.variance.cancelledLines')}: {kotLeakage.total_cancelled_lines}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 font-semibold text-rose-800">
+                      {t('inventory.variance.cancelledQty')}: {kotLeakage.total_cancelled_qty}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-rose-100 border border-rose-200 font-bold text-rose-900">
+                      {t('inventory.variance.menuValueLost')}: {formatINR(kotLeakage.total_menu_value)}
+                    </span>
+                    {kotLeakage.total_estimated_bom_cost != null && (
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-200 font-bold text-amber-900">
+                        {t('inventory.variance.estimatedBomWaste')}: {formatINR(kotLeakage.total_estimated_bom_cost)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {kotLeakage.dishes.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-stone-400">
+                    {t('inventory.variance.noCancelledKots')}
+                  </div>
+                ) : (
+                  <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="overflow-x-auto border border-stone-200 rounded-xl">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-stone-50 text-stone-500 border-b border-stone-200 font-medium">
+                          <tr>
+                            <th className="py-2 px-3">{t('inventory.variance.dishCol')}</th>
+                            <th className="py-2 px-3 text-center">{t('inventory.variance.cancelledQty')}</th>
+                            <th className="py-2 px-3 text-right">{t('inventory.variance.menuValueLost')}</th>
+                            <th className="py-2 px-3">{t('inventory.variance.serversCol')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100">
+                          {kotLeakage.dishes.map((dish) => (
+                            <tr key={dish.raw_item_name} className="hover:bg-stone-50/50">
+                              <td className="py-2 px-3">
+                                <div className="font-semibold text-stone-900">
+                                  {dish.canonical_item_name || dish.raw_item_name}
+                                </div>
+                                <span
+                                  className={`inline-block text-[10px] px-1.5 py-0.2 rounded font-medium ${
+                                    dish.is_bom_mapped
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : 'bg-stone-100 text-stone-500'
+                                  }`}
+                                >
+                                  {dish.is_bom_mapped
+                                    ? t('inventory.variance.bomMapped')
+                                    : t('inventory.variance.bomUnmapped')}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 text-center font-bold text-rose-700">
+                                {dish.cancelled_qty}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono font-bold text-stone-900">
+                                {formatINR(dish.menu_value)}
+                              </td>
+                              <td className="py-2 px-3 text-stone-600">
+                                {dish.servers.length > 0 ? dish.servers.join(', ') : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {kotLeakage.raw_materials.length > 0 && (
+                      <div className="overflow-x-auto border border-stone-200 rounded-xl">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-stone-50 text-stone-500 border-b border-stone-200 font-medium">
+                            <tr>
+                              <th className="py-2 px-3">{t('inventory.variance.rawMaterialImpact')}</th>
+                              <th className="py-2 px-3 text-right">{t('inventory.variance.wastedQtyCol')}</th>
+                              <th className="py-2 px-3 text-right">{t('inventory.variance.estimatedBomWaste')}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-stone-100">
+                            {kotLeakage.raw_materials.map((rm) => (
+                              <tr key={rm.item_id} className="hover:bg-stone-50/50">
+                                <td className="py-2 px-3 font-semibold text-stone-900">
+                                  {rm.item_name}
+                                  <span className="ml-1 text-[10px] font-mono text-stone-400">
+                                    ({rm.item_code})
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-bold text-rose-700">
+                                  {formatQuantity(rm.wasted_qty, rm.unit_symbol, locale)}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-bold text-stone-900">
+                                  {rm.estimated_cost != null ? formatINR(rm.estimated_cost) : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Variance Items Table */}
           <div className="bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden">

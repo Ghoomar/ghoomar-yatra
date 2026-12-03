@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
@@ -14,7 +14,6 @@ import {
   RefreshCw,
   X,
   History,
-  Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
   Search,
@@ -22,38 +21,82 @@ import {
   Info,
   Clock,
   ShieldCheck,
+  Edit2,
+  SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { AttendanceImportBatch } from '@/lib/types/database';
+import { useAppRole } from '@/components/layout/AppShell';
+import {
+  AttendanceOverrideModal,
+  AttendanceRowForOverride,
+} from '@/components/people/AttendanceOverrideModal';
+import { ShiftConfigDrawer } from '@/components/people/ShiftConfigDrawer';
 
-interface AttendanceReviewRow {
-  employee_id: string;
-  petpooja_emp_id?: number | null;
-  employee_code?: string | null;
-  name: string;
+interface AttendanceReviewRow extends AttendanceRowForOverride {
   department?: any;
   role?: any;
-  status: 'FD' | 'HD' | 'Absent' | 'Present' | 'Half Day' | 'Weekly Off' | 'Leave';
+  designation?: string | null;
   shift_multiplier: number;
-  punch_in: string | null;
-  punch_out: string | null;
-  working_hours: string | null;
   break_hours: string | null;
   overtime_hours: number;
   source: string;
   notes: string | null;
+  shift_id?: string | null;
+  assigned_shift_id?: string | null;
+  shift_name?: string | null;
+  shift_name_hi?: string | null;
+  scheduled_start_time?: string | null;
+  arrival_delta_minutes?: number | null;
+  is_attendance_exempt?: boolean;
+}
+
+interface ShiftMonitoringDailyRow {
+  business_date: string;
+  status: string;
+  shift_multiplier?: number | null;
+  scheduled_start_time?: string | null;
+  punch_in?: string | null;
+  punch_out?: string | null;
+  arrival_delta_minutes?: number | null;
+  is_admin_override?: boolean;
+}
+
+interface ShiftMonitoringEmployeeRow {
+  employee_id: string;
+  employee_name: string;
+  name?: string;
+  petpooja_emp_id?: number | null;
+  department_name?: string | null;
+  department_name_hi?: string | null;
+  shift_name?: string | null;
+  shift_name_hi?: string | null;
+  scheduled_start_time?: string | null;
+  days_tracked: number;
+  avg_delta_minutes: number | null;
+  early_count: number;
+  on_time_count: number;
+  late_count: number;
+  history?: ShiftMonitoringDailyRow[];
+  logs?: ShiftMonitoringDailyRow[];
+  daily_logs?: ShiftMonitoringDailyRow[];
 }
 
 export default function BiometricAttendancePage() {
-  const { t, locale, formatDate } = useI18n();
+  const { t, locale } = useI18n();
+  const { role } = useAppRole();
+  const isAdmin = role === 'Admin';
+
+  const [activeView, setActiveView] = useState<'daily' | 'monitoring'>('daily');
   const [businessDate, setBusinessDate] = useState<string>(() => getTodayBusinessDate());
 
-  // Data states
+  // Daily Attendance states
   const [rows, setRows] = useState<AttendanceReviewRow[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [isReported, setIsReported] = useState<boolean>(false);
   const [currentBatch, setCurrentBatch] = useState<AttendanceImportBatch | null>(null);
   const [stats, setStats] = useState({
     totalEmployees: 0,
@@ -70,6 +113,22 @@ export default function BiometricAttendancePage() {
   const [showHistory, setShowHistory] = useState<boolean>(false);
   const [historyBatches, setHistoryBatches] = useState<AttendanceImportBatch[]>([]);
   const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
+  const [expandedOriginalId, setExpandedOriginalId] = useState<string | null>(null);
+
+  // Admin Override & Shift Config states
+  const [overrideRow, setOverrideRow] = useState<AttendanceReviewRow | null>(null);
+  const [shiftDrawerOpen, setShiftDrawerOpen] = useState<boolean>(false);
+
+  // Shift Monitoring states
+  const [monFromDate, setMonFromDate] = useState<string>(() => {
+    const today = getTodayBusinessDate();
+    return `${today.slice(0, 7)}-01`;
+  });
+  const [monToDate, setMonToDate] = useState<string>(() => getTodayBusinessDate());
+  const [monRows, setMonRows] = useState<ShiftMonitoringEmployeeRow[]>([]);
+  const [monLoading, setMonLoading] = useState<boolean>(false);
+  const [monSearch, setMonSearch] = useState<string>('');
+  const [expandedMonEmpId, setExpandedMonEmpId] = useState<string | null>(null);
 
   // Upload states
   const [file, setFile] = useState<File | null>(null);
@@ -91,15 +150,18 @@ export default function BiometricAttendancePage() {
   }>({ isOpen: false, unmapped: [], message: '' });
 
   // 1. Fetch attendance review data for selected date
-  const loadDailyAttendance = async () => {
+  const loadDailyAttendance = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/people/attendance?business_date=${businessDate}`);
+      const res = await fetch(
+        `/api/people/attendance?business_date=${encodeURIComponent(businessDate)}&date=${encodeURIComponent(businessDate)}`,
+        { cache: 'no-store' }
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load attendance.');
 
-      setRows(data.rows || []);
-      setIsReported(Boolean(data.isReported));
+      const visibleRows = (data.rows || []).filter((r: AttendanceReviewRow) => !r.is_attendance_exempt);
+      setRows(visibleRows);
       setCurrentBatch(data.batch || null);
       if (data.stats) {
         setStats(data.stats);
@@ -110,13 +172,13 @@ export default function BiometricAttendancePage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [businessDate, t]);
 
   // 2. Fetch import history batches
-  const loadHistory = async () => {
+  const loadHistory = useCallback(async () => {
     setLoadingHistory(true);
     try {
-      const res = await fetch('/api/people/attendance/import?limit=50');
+      const res = await fetch('/api/people/attendance/import?limit=50', { cache: 'no-store' });
       const data = await res.json();
       if (res.ok) {
         setHistoryBatches(data.batches || []);
@@ -126,29 +188,68 @@ export default function BiometricAttendancePage() {
     } finally {
       setLoadingHistory(false);
     }
-  };
+  }, []);
+
+  // 3. Fetch shift monitoring report
+  const loadShiftMonitoring = useCallback(async () => {
+    setMonLoading(true);
+    try {
+      const params = new URLSearchParams({
+        from: monFromDate,
+        to: monToDate,
+        start_date: monFromDate,
+        end_date: monToDate,
+      });
+      const res = await fetch(`/api/people/attendance/shift-monitoring?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || data.message || 'Failed to load shift monitoring.');
+
+      const list: ShiftMonitoringEmployeeRow[] = Array.isArray(data.employees)
+        ? data.employees
+        : Array.isArray(data.rows)
+        ? data.rows
+        : [];
+      setMonRows(list);
+    } catch (err: any) {
+      console.error(err);
+      setMessage({
+        type: 'error',
+        text: t('people.attendance.shiftMonitoring.loadFailed', { error: err.message || '' }),
+      });
+    } finally {
+      setMonLoading(false);
+    }
+  }, [monFromDate, monToDate, t]);
 
   useEffect(() => {
     loadDailyAttendance();
-  }, [businessDate]);
+  }, [loadDailyAttendance]);
 
   useEffect(() => {
     if (showHistory) {
       loadHistory();
     }
-  }, [showHistory]);
+  }, [showHistory, loadHistory]);
+
+  useEffect(() => {
+    if (activeView === 'monitoring') {
+      loadShiftMonitoring();
+    }
+  }, [activeView, loadShiftMonitoring]);
 
   // Date navigation helpers
   const handlePrevDay = () => {
-    const d = new Date(businessDate);
-    d.setDate(d.getDate() - 1);
-    setBusinessDate(d.toISOString().substring(0, 10));
+    const [y, m, d] = businessDate.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d - 1));
+    setBusinessDate(dt.toISOString().substring(0, 10));
   };
 
   const handleNextDay = () => {
-    const d = new Date(businessDate);
-    d.setDate(d.getDate() + 1);
-    setBusinessDate(d.toISOString().substring(0, 10));
+    const [y, m, d] = businessDate.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + 1));
+    setBusinessDate(dt.toISOString().substring(0, 10));
   };
 
   // Drag & drop handlers
@@ -206,21 +307,22 @@ export default function BiometricAttendancePage() {
         throw new Error(data.error || data.message || 'Import failed.');
       }
 
-      // Success
       setMessage({
         type: 'success',
-        text: t('attendance.messages.importSuccess', { date: data.businessDate, count: data.mappedCount }),
+        text: t('attendance.messages.importSuccess', {
+          date: data.businessDate,
+          count: data.mappedCount,
+        }),
       });
 
       setFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       setDuplicateModal({ isOpen: false, message: '' });
 
-      // Automatically jump to imported business date
-      if (data.businessDate) {
+      if (data.businessDate && data.businessDate !== businessDate) {
         setBusinessDate(data.businessDate);
       } else {
-        loadDailyAttendance();
+        await loadDailyAttendance();
       }
 
       if (showHistory) {
@@ -237,27 +339,155 @@ export default function BiometricAttendancePage() {
     }
   };
 
+  const renderDeltaBadge = (delta: number | null | undefined) => {
+    if (delta === null || delta === undefined || Number.isNaN(Number(delta))) {
+      return <span className="text-[11px] text-stone-400">—</span>;
+    }
+    const mins = Math.round(Number(delta));
+    if (mins < 0) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+          {t('people.attendance.earlyLabel', { mins: Math.abs(mins) })}
+        </span>
+      );
+    }
+    if (mins > 0) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+          {t('people.attendance.lateLabel', { mins })}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-700 border border-stone-200 whitespace-nowrap">
+        {t('people.attendance.onTimeLabel')}
+      </span>
+    );
+  };
+
+  const renderStatusBadge = (statusVal: string, shiftMultiplier?: number | null) => {
+    const isDoubleShift =
+      statusVal === '2P' ||
+      ((statusVal === 'FD' || statusVal === 'Present') && Number(shiftMultiplier) >= 2);
+    const isFD = statusVal === 'FD' || statusVal === 'Present' || isDoubleShift;
+    const isHD = statusVal === 'HD' || statusVal === 'Half Day';
+    if (isDoubleShift) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+          2P
+        </span>
+      );
+    }
+    if (isFD) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+          FD
+        </span>
+      );
+    }
+    if (isHD) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+          HD
+        </span>
+      );
+    }
+    if (statusVal === 'Weekly Off') {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+          {t('people.attendance.overrideModal.statuses.Weekly Off')}
+        </span>
+      );
+    }
+    if (statusVal === 'Leave') {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 text-stone-700 border border-stone-200">
+          {t('people.attendance.overrideModal.statuses.Leave')}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+        {t('attendance.statusOptions.absent')}
+      </span>
+    );
+  };
+
   // Filtered rows for daily review
   const filteredRows = rows.filter((r) => {
+    const deptName = getLocalizedMasterName(r.department, locale).toLowerCase();
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      r.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (r.employee_code && r.employee_code.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (r.department && (r.department.name || '').toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (r.petpooja_emp_id && String(r.petpooja_emp_id).includes(searchQuery));
+      !q ||
+      r.name.toLowerCase().includes(q) ||
+      (r.employee_code && r.employee_code.toLowerCase().includes(q)) ||
+      deptName.includes(q) ||
+      (r.petpooja_emp_id && String(r.petpooja_emp_id).includes(q));
 
     if (statusFilter === 'ALL') return matchesSearch;
-    if (statusFilter === 'FD') return matchesSearch && (r.status === 'FD' || r.status === 'Present');
+    if (statusFilter === 'FD') return matchesSearch && (r.status === 'FD' || r.status === 'Present' || r.status === '2P');
     if (statusFilter === 'HD') return matchesSearch && (r.status === 'HD' || r.status === 'Half Day');
-    if (statusFilter === 'Absent') return matchesSearch && (r.status === 'Absent' || r.status === 'Weekly Off' || r.status === 'Leave');
+    if (statusFilter === 'Absent') {
+      return (
+        matchesSearch &&
+        (r.status === 'Absent' || r.status === 'Weekly Off' || r.status === 'Leave')
+      );
+    }
     return matchesSearch;
   });
 
+  // Filtered rows for Shift Monitoring
+  const filteredMonRows = monRows.filter((m) => {
+    const q = monSearch.trim().toLowerCase();
+    if (!q) return true;
+    const empName = (m.employee_name || m.name || '').toLowerCase();
+    const dept = (locale === 'hi' ? m.department_name_hi || m.department_name || '' : m.department_name || '').toLowerCase();
+    const shift = (locale === 'hi' ? m.shift_name_hi || m.shift_name || '' : m.shift_name || '').toLowerCase();
+    return (
+      empName.includes(q) ||
+      dept.includes(q) ||
+      shift.includes(q) ||
+      (m.petpooja_emp_id && String(m.petpooja_emp_id).includes(q))
+    );
+  });
+
+  const monSummary = (() => {
+    let early = 0;
+    let late = 0;
+    let onTime = 0;
+    let tracked = 0;
+    let weightedDelta = 0;
+    let deltaCount = 0;
+
+    for (const r of filteredMonRows) {
+      early += Number(r.early_count || 0);
+      late += Number(r.late_count || 0);
+      onTime += Number(r.on_time_count || 0);
+      const dTracked = Number(r.days_tracked || 0);
+      tracked += dTracked;
+      if (r.avg_delta_minutes !== null && r.avg_delta_minutes !== undefined && dTracked > 0) {
+        weightedDelta += Number(r.avg_delta_minutes) * dTracked;
+        deltaCount += dTracked;
+      }
+    }
+
+    return {
+      early,
+      late,
+      onTime,
+      tracked,
+      avgDelta: deltaCount > 0 ? Math.round(weightedDelta / deltaCount) : null,
+    };
+  })();
+
+  const tableColSpan = isAdmin ? 12 : 11;
+
   return (
-    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 py-6">
+    <div className="space-y-6 max-w-full overflow-x-hidden">
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-stone-200 pb-5">
-        <div>
-          <div className="flex items-center gap-2.5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight text-stone-900">
               {t('attendance.title')}
             </h1>
@@ -266,67 +496,129 @@ export default function BiometricAttendancePage() {
               {t('attendance.biometric.sourceBadge')}
             </Badge>
           </div>
-          <p className="text-sm text-stone-500 mt-1 flex items-center gap-1.5">
-            <Info className="h-4 w-4 text-amber-600 shrink-0" />
-            <span>{t('attendance.biometric.sourceNotice')}</span>
+          <p className="text-xs sm:text-sm text-stone-500 mt-1 flex items-start gap-1.5">
+            <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>{t('people.attendance.trustNotice')}</span>
           </p>
         </div>
 
-        {/* Date Selector & History Button */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowHistory(!showHistory)}
-            className="flex items-center gap-1.5 text-xs text-stone-700 border-stone-300"
-          >
-            <History className="h-3.5 w-3.5 text-stone-500" />
-            {showHistory ? t('attendance.import.hideHistory') : t('attendance.import.viewHistory')}
-          </Button>
-
-          <div className="flex items-center bg-white border border-stone-300 rounded-lg p-0.5 shadow-2xs">
+        {/* Date Selector, History & Shift Config */}
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
             <Button
+              type="button"
               variant="outline"
               size="sm"
-              onClick={handlePrevDay}
-              className="h-8 w-8 p-0 border-0 hover:bg-stone-100"
-              title="Previous Day"
+              onClick={() => setShiftDrawerOpen(true)}
+              className="flex items-center gap-1.5 text-xs border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              {t('people.attendance.shiftConfigBtn')}
             </Button>
+          )}
 
-            <DatePicker
-              value={businessDate}
-              onChange={(val) => setBusinessDate(val)}
-              clearable={false}
-              triggerClassName="border-0 shadow-none bg-transparent p-0 text-xs font-semibold text-stone-900"
-            />
+          {activeView === 'daily' && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowHistory(!showHistory)}
+                className="flex items-center gap-1.5 text-xs text-stone-700 border-stone-300"
+              >
+                <History className="h-3.5 w-3.5 text-stone-500" />
+                {showHistory ? t('attendance.import.hideHistory') : t('attendance.import.viewHistory')}
+              </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleNextDay}
-              className="h-8 w-8 p-0 border-0 hover:bg-stone-100"
-              title="Next Day"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
+              <div className="flex items-center bg-white border border-stone-300 rounded-lg p-0.5 shadow-2xs">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handlePrevDay}
+                  className="h-8 w-8 p-0 border-0 hover:bg-stone-100"
+                  title={t('people.attendance.prevDay')}
+                  aria-label={t('people.attendance.prevDay')}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setBusinessDate(getTodayBusinessDate())}
-            className="text-xs"
-          >
-            Today
-          </Button>
+                <DatePicker
+                  value={businessDate}
+                  onChange={(val) => setBusinessDate(val)}
+                  clearable={false}
+                  triggerClassName="border-0 shadow-none bg-transparent p-0 text-xs font-semibold text-stone-900"
+                />
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleNextDay}
+                  className="h-8 w-8 p-0 border-0 hover:bg-stone-100"
+                  title={t('people.attendance.nextDay')}
+                  aria-label={t('people.attendance.nextDay')}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setBusinessDate(getTodayBusinessDate())}
+                className="text-xs"
+              >
+                {t('people.attendance.today')}
+              </Button>
+            </>
+          )}
         </div>
+      </div>
+
+      {/* View Switcher Tabs */}
+      <div
+        role="tablist"
+        aria-label={t('attendance.title')}
+        className="flex items-center gap-1 border-b border-stone-200 overflow-x-auto scrollbar-none"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === 'daily'}
+          onClick={() => setActiveView('daily')}
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1.5 transition-colors ${
+            activeView === 'daily'
+              ? 'border-amber-600 text-amber-800 bg-white rounded-t-lg'
+              : 'border-transparent text-stone-500 hover:text-stone-800'
+          }`}
+        >
+          <Fingerprint className="h-3.5 w-3.5" />
+          {t('people.attendance.tabs.dailyReview')}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === 'monitoring'}
+          onClick={() => setActiveView('monitoring')}
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1.5 transition-colors ${
+            activeView === 'monitoring'
+              ? 'border-amber-600 text-amber-800 bg-white rounded-t-lg'
+              : 'border-transparent text-stone-500 hover:text-stone-800'
+          }`}
+        >
+          <Clock className="h-3.5 w-3.5" />
+          {t('people.attendance.tabs.shiftMonitoring')}
+        </button>
       </div>
 
       {/* Message Banner */}
       {message && (
         <div
+          role="status"
+          aria-live="polite"
           className={`flex items-center justify-between p-3.5 rounded-xl border text-xs font-medium ${
             message.type === 'success'
               ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -346,7 +638,9 @@ export default function BiometricAttendancePage() {
             <span>{message.text}</span>
           </div>
           <button
+            type="button"
             onClick={() => setMessage(null)}
+            aria-label={t('people.attendance.close')}
             className="p-1 hover:bg-black/5 rounded-md text-stone-500"
           >
             <X className="h-3.5 w-3.5" />
@@ -354,408 +648,913 @@ export default function BiometricAttendancePage() {
         </div>
       )}
 
-      {/* SECTION 1: Petpooja Biometric File Import */}
-      <Card className="border-stone-200 shadow-xs">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <UploadCloud className="h-5 w-5 text-amber-600" />
-              <div>
-                <CardTitle className="text-base text-stone-900">
-                  {t('attendance.import.title')}
-                </CardTitle>
-                <CardDescription className="text-xs text-stone-500">
-                  {t('attendance.import.subtitle')}
-                </CardDescription>
+      {/* TAB 1: DAILY ATTENDANCE */}
+      {activeView === 'daily' && (
+        <div role="tabpanel" className="space-y-6">
+          {/* SECTION 1: Petpooja Biometric File Import */}
+          <Card className="border-stone-200 shadow-xs">
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UploadCloud className="h-5 w-5 text-amber-600 shrink-0" />
+                  <div>
+                    <CardTitle className="text-base text-stone-900">
+                      {t('attendance.import.title')}
+                    </CardTitle>
+                    <CardDescription className="text-xs text-stone-500">
+                      {t('attendance.import.subtitle')}
+                    </CardDescription>
+                  </div>
+                </div>
+                <span className="text-[11px] font-mono font-medium text-stone-500 bg-stone-100 px-2 py-0.5 rounded border border-stone-200">
+                  .xlsx, .xls, .csv
+                </span>
               </div>
-            </div>
-            <span className="text-[11px] font-mono font-medium text-stone-500 bg-stone-100 px-2 py-0.5 rounded border border-stone-200">
-              .xlsx, .xls, .csv
-            </span>
-          </div>
-        </CardHeader>
-        <CardContent className="pt-0">
-          <div
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={handleFileDrop}
-            className={`border-2 border-dashed rounded-xl p-6 text-center transition-all ${
-              file
-                ? 'border-amber-400 bg-amber-50/30'
-                : 'border-stone-300 hover:border-amber-400 bg-stone-50/50 hover:bg-stone-50'
-            }`}
-          >
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileChange}
-              accept=".xlsx,.xls,.csv"
-              className="hidden"
-              id="attendance-file-input"
-            />
-
-            {!file ? (
-              <label
-                htmlFor="attendance-file-input"
-                className="cursor-pointer flex flex-col items-center justify-center gap-2"
+            </CardHeader>
+            <CardContent className="pt-0">
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={handleFileDrop}
+                className={`border-2 border-dashed rounded-xl p-6 text-center transition-all ${
+                  file
+                    ? 'border-amber-400 bg-amber-50/30'
+                    : 'border-stone-300 hover:border-amber-400 bg-stone-50/50 hover:bg-stone-50'
+                }`}
               >
-                <div className="h-10 w-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center">
-                  <FileSpreadsheet className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-stone-800">
-                    {t('attendance.import.dropzoneText')}
-                  </p>
-                  <p className="text-[11px] text-stone-400 mt-0.5">
-                    {t('attendance.import.dropzoneHint')}
-                  </p>
-                </div>
-              </label>
-            ) : (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
-                    <FileSpreadsheet className="h-5 w-5" />
-                  </div>
-                  <div className="text-left">
-                    <p className="text-xs font-bold text-stone-900 truncate max-w-xs sm:max-w-md">
-                      {file.name}
-                    </p>
-                    <p className="text-[11px] text-stone-400 font-mono">
-                      {(file.size / 1024).toFixed(1)} KB
-                    </p>
-                  </div>
-                </div>
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileChange}
+                  accept=".xlsx,.xls,.csv"
+                  className="hidden"
+                  id="attendance-file-input"
+                />
 
-                <div className="flex items-center gap-2 shrink-0">
+                {!file ? (
+                  <label
+                    htmlFor="attendance-file-input"
+                    className="cursor-pointer flex flex-col items-center justify-center gap-2"
+                  >
+                    <div className="h-10 w-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center">
+                      <FileSpreadsheet className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-stone-800">
+                        {t('attendance.import.dropzoneText')}
+                      </p>
+                      <p className="text-[11px] text-stone-400 mt-0.5">
+                        {t('attendance.import.dropzoneHint')}
+                      </p>
+                    </div>
+                  </label>
+                ) : (
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="h-10 w-10 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+                        <FileSpreadsheet className="h-5 w-5" />
+                      </div>
+                      <div className="text-left min-w-0">
+                        <p className="text-xs font-bold text-stone-900 truncate max-w-xs sm:max-w-md">
+                          {file.name}
+                        </p>
+                        <p className="text-[11px] text-stone-400 font-mono">
+                          {(file.size / 1024).toFixed(1)} KB
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setFile(null);
+                          if (fileInputRef.current) fileInputRef.current.value = '';
+                        }}
+                        disabled={uploading}
+                        className="text-xs"
+                      >
+                        {t('attendance.import.cancel')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => executeUpload(file, false)}
+                        disabled={uploading}
+                        className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium flex items-center gap-1.5"
+                      >
+                        {uploading ? (
+                          <>
+                            <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                            {t('attendance.import.uploading')}
+                          </>
+                        ) : (
+                          <>
+                            <UploadCloud className="h-3.5 w-3.5" />
+                            {t('attendance.import.uploadButton')}
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* SECTION 2: Import History Section (Collapsible) */}
+          {showHistory && (
+            <Card className="border-stone-200 shadow-xs">
+              <CardHeader className="pb-3 border-b border-stone-100">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <History className="h-4 w-4 text-stone-600" />
+                    <CardTitle className="text-sm font-bold text-stone-900">
+                      {t('attendance.import.history.title')}
+                    </CardTitle>
+                  </div>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      setFile(null);
-                      if (fileInputRef.current) fileInputRef.current.value = '';
-                    }}
-                    disabled={uploading}
-                    className="text-xs"
+                    onClick={loadHistory}
+                    disabled={loadingHistory}
+                    className="h-7 text-[11px]"
                   >
-                    {t('attendance.import.cancel')}
+                    <RefreshCw className={`h-3 w-3 mr-1 ${loadingHistory ? 'animate-spin' : ''}`} />
+                    {t('people.attendance.refresh')}
                   </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-3">
+                {loadingHistory ? (
+                  <div className="py-8 text-center text-xs text-stone-400">
+                    {t('people.attendance.loadingHistory')}
+                  </div>
+                ) : historyBatches.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-stone-400">
+                    {t('people.attendance.noImportHistory')}
+                  </div>
+                ) : (
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label={t('attendance.import.history.title')}
+                    className="overflow-x-auto"
+                  >
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
+                          <th scope="col" className="py-2 px-3">{t('attendance.import.history.date')}</th>
+                          <th scope="col" className="py-2 px-3">{t('attendance.import.history.fileName')}</th>
+                          <th scope="col" className="py-2 px-3 text-center">{t('attendance.import.history.records')}</th>
+                          <th scope="col" className="py-2 px-3 text-center">{t('attendance.import.history.breakdown')}</th>
+                          <th scope="col" className="py-2 px-3">{t('attendance.import.history.importedAt')}</th>
+                          <th scope="col" className="py-2 px-3 font-mono">{t('attendance.import.history.checksum')}</th>
+                          <th scope="col" className="py-2 px-3 text-right">{t('people.attendance.historyAction')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {historyBatches.map((b) => (
+                          <tr key={b.id} className="hover:bg-stone-50/80">
+                            <td className="py-2 px-3 font-bold text-stone-900 whitespace-nowrap">
+                              {b.business_date ? String(b.business_date).substring(0, 10) : '—'}
+                            </td>
+                            <td className="py-2 px-3 text-stone-700">{b.file_name}</td>
+                            <td className="py-2 px-3 text-center font-semibold text-stone-800">{b.record_count}</td>
+                            <td className="py-2 px-3 text-center whitespace-nowrap">
+                              <span className="text-emerald-700 font-semibold">{b.fd_count} FD</span>
+                              {' / '}
+                              <span className="text-amber-700 font-semibold">{b.hd_count} HD</span>
+                              {' / '}
+                              <span className="text-rose-700 font-semibold">{b.absent_count} Abs</span>
+                            </td>
+                            <td className="py-2 px-3 text-stone-500 text-[11px] whitespace-nowrap">
+                              {new Date(b.created_at).toLocaleString()}
+                            </td>
+                            <td className="py-2 px-3 font-mono text-[10px] text-stone-400">
+                              {b.file_checksum.substring(0, 12)}...
+                            </td>
+                            <td className="py-2 px-3 text-right whitespace-nowrap">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  const dStr = b.business_date
+                                    ? String(b.business_date).substring(0, 10)
+                                    : '';
+                                  if (dStr) setBusinessDate(dStr);
+                                }}
+                                className="h-6 px-2 text-[10px]"
+                              >
+                                {t('people.attendance.viewDay')}
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* SECTION 3: Daily Attendance Review & Admin Override */}
+          <Card className="border-stone-200 shadow-xs">
+            <CardHeader className="pb-3 border-b border-stone-100">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="text-base font-bold text-stone-900">
+                      {t('people.attendance.reviewTitle', { date: businessDate })}
+                    </CardTitle>
+                    {currentBatch ? (
+                      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] font-semibold flex items-center gap-1">
+                        <ShieldCheck className="h-3 w-3" />
+                        {t('people.attendance.biometricVerified', { file: currentBatch.file_name })}
+                      </Badge>
+                    ) : (
+                      <Badge className="bg-stone-100 text-stone-500 border-stone-200 text-[11px] font-normal">
+                        {t('attendance.biometric.unrecorded')}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-stone-500 mt-1">
+                    {t('people.attendance.markedBreakdown', {
+                      marked: stats.reportedCount,
+                      unmarked: Math.max(0, stats.totalEmployees - stats.reportedCount),
+                    })}
+                  </p>
+                </div>
+
+                {/* Status filters & search */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1 bg-stone-100 p-0.5 rounded-lg border border-stone-200 overflow-x-auto max-w-full scrollbar-none">
+                    {(['ALL', 'FD', 'HD', 'Absent'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setStatusFilter(st)}
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                          statusFilter === st
+                            ? 'bg-white text-stone-900 shadow-xs'
+                            : 'text-stone-500 hover:text-stone-800'
+                        }`}
+                      >
+                        {st === 'ALL'
+                          ? t('people.attendance.allStaffFilter')
+                          : st === 'FD'
+                          ? t('people.attendance.fdFilter')
+                          : st === 'HD'
+                          ? t('people.attendance.hdFilter')
+                          : t('people.attendance.absentFilter')}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="relative w-full sm:w-56">
+                    <Search className="h-3.5 w-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder={t('attendance.messages.searchPlaceholder')}
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="rounded-lg border border-stone-300 pl-8 pr-3 py-1.5 text-xs text-stone-900 focus:outline-none focus:border-amber-500 w-full"
+                    />
+                  </div>
+                </div>
+              </div>
+            </CardHeader>
+
+            {/* Daily KPI Badges */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 bg-stone-50/50 border-b border-stone-100">
+              <div className="bg-white p-3 rounded-xl border border-stone-200 shadow-2xs">
+                <span className="text-[11px] font-medium text-stone-500 block">
+                  {t('attendance.stats.totalStaff')}
+                </span>
+                <span className="text-lg font-bold text-stone-900">{stats.totalEmployees}</span>
+              </div>
+              <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[11px] font-medium text-emerald-700 block">
+                  {t('attendance.stats.fullDay')}
+                </span>
+                <span className="text-lg font-bold text-emerald-800">{stats.fdCount}</span>
+              </div>
+              <div className="bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
+                <span className="text-[11px] font-medium text-amber-700 block">
+                  {t('attendance.stats.halfDay')}
+                </span>
+                <span className="text-lg font-bold text-amber-800">{stats.hdCount}</span>
+              </div>
+              <div className="bg-white p-3 rounded-xl border border-rose-200 shadow-2xs">
+                <span className="text-[11px] font-medium text-rose-700 block">
+                  {t('attendance.stats.absent')}
+                </span>
+                <span className="text-lg font-bold text-rose-800">{stats.absentCount}</span>
+              </div>
+              <div className="bg-white p-3 rounded-xl border border-purple-200 shadow-2xs col-span-2 sm:col-span-1">
+                <span className="text-[11px] font-medium text-purple-700 block">
+                  {t('attendance.stats.totalDays')}
+                </span>
+                <span className="text-lg font-bold text-purple-900 font-mono">
+                  {stats.totalMultiplier}
+                </span>
+              </div>
+            </div>
+
+            <CardContent className="pt-0">
+              {loading ? (
+                <div className="py-16 text-center text-xs text-stone-400 flex items-center justify-center gap-2">
+                  <RefreshCw className="h-4 w-4 animate-spin text-amber-600" />
+                  {t('people.attendance.loadingDaily')}
+                </div>
+              ) : filteredRows.length === 0 ? (
+                <div className="py-16 text-center text-xs text-stone-400">
+                  {t('attendance.messages.notReported', { date: businessDate })}
+                </div>
+              ) : (
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label={t('people.attendance.reviewTitle', { date: businessDate })}
+                  className="overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                >
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
+                        <th scope="col" className="py-2.5 px-3">{t('attendance.table.petpoojaId')}</th>
+                        <th scope="col" className="py-2.5 px-3">{t('attendance.table.staffMember')}</th>
+                        <th scope="col" className="py-2.5 px-3">{t('attendance.table.deptRole')}</th>
+                        <th scope="col" className="py-2.5 px-3">{t('people.attendance.shiftCol')}</th>
+                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.status')}</th>
+                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.punchIn')}</th>
+                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.punchOut')}</th>
+                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.workingHours')}</th>
+                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.breakHours')}</th>
+                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.attendance')}</th>
+                        <th scope="col" className="py-2.5 px-3 text-right">{t('attendance.table.source')}</th>
+                        {isAdmin && (
+                          <th scope="col" className="py-2.5 px-3 text-right">
+                            {t('people.attendance.actionsCol')}
+                          </th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {filteredRows.map((r) => {
+                        const isOverridden = Boolean(r.is_admin_override);
+                        const isExpandedOriginal = expandedOriginalId === r.employee_id;
+                        const shiftDisplay =
+                          locale === 'hi'
+                            ? r.shift_name_hi || r.shift_name
+                            : r.shift_name;
+
+                        return (
+                          <React.Fragment key={r.employee_id}>
+                            <tr className="hover:bg-stone-50/80 transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-stone-700 whitespace-nowrap">
+                                {r.petpooja_emp_id ? `#${r.petpooja_emp_id}` : '—'}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-stone-900">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>{r.name}</span>
+                                  {isOverridden && (
+                                    <button
+                                      type="button"
+                                      aria-expanded={isExpandedOriginal}
+                                      onClick={() =>
+                                        setExpandedOriginalId(
+                                          isExpandedOriginal ? null : r.employee_id
+                                        )
+                                      }
+                                      title={t('people.attendance.inspectOriginal')}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold hover:bg-amber-200 cursor-pointer"
+                                    >
+                                      <span>{t('people.attendance.editedByAdmin')}</span>
+                                      {isExpandedOriginal ? (
+                                        <ChevronUp className="h-2.5 w-2.5" />
+                                      ) : (
+                                        <ChevronDown className="h-2.5 w-2.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                                {r.employee_code && (
+                                  <span className="text-[10px] text-stone-400 font-mono font-normal block">
+                                    {r.employee_code}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-stone-600">
+                                <div>
+                                  {getLocalizedMasterName(r.department, locale) ||
+                                    t('people.employees.unassigned')}
+                                </div>
+                                <span className="text-[11px] text-stone-400">
+                                  {getLocalizedMasterName(r.role, locale) ||
+                                    r.designation ||
+                                    t('people.employees.staff')}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {shiftDisplay ? (
+                                  <div className="space-y-0.5">
+                                    <div className="font-medium text-stone-800 whitespace-nowrap">
+                                      {shiftDisplay}
+                                      {r.scheduled_start_time && (
+                                        <span className="text-[10px] text-stone-400 font-mono ml-1">
+                                          ({String(r.scheduled_start_time).slice(0, 5)})
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div>{renderDeltaBadge(r.arrival_delta_minutes)}</div>
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] text-stone-400">
+                                    {t('people.attendance.noShiftLabel')}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                {renderStatusBadge(r.status, r.shift_multiplier)}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-stone-700 text-[11px] whitespace-nowrap">
+                                {r.punch_in || '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-stone-700 text-[11px] whitespace-nowrap">
+                                {r.punch_out || '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono font-medium text-stone-800 text-[11px] whitespace-nowrap">
+                                {r.working_hours || '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-stone-500 text-[11px] whitespace-nowrap">
+                                {r.break_hours || '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono font-bold text-stone-900 text-xs">
+                                {Number(r.shift_multiplier || 0).toFixed(1)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                <span
+                                  className={`text-[10px] font-medium px-2 py-0.5 rounded border whitespace-nowrap ${
+                                    isOverridden
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-stone-100 text-stone-500 border-stone-200'
+                                  }`}
+                                >
+                                  {isOverridden
+                                    ? t('people.attendance.sourceManualOverride')
+                                    : r.source === 'petpooja_biometric'
+                                    ? t('people.attendance.sourceBiometric')
+                                    : r.source === 'unrecorded'
+                                    ? t('people.attendance.sourceUnrecorded')
+                                    : t('people.attendance.sourceLegacyManual')}
+                                </span>
+                              </td>
+                              {isAdmin && (
+                                <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setOverrideRow(r)}
+                                    className="h-7 px-2 text-[11px] gap-1"
+                                  >
+                                    <Edit2 className="h-3 w-3" />
+                                    {t('people.attendance.editBtn')}
+                                  </Button>
+                                </td>
+                              )}
+                            </tr>
+
+                            {isOverridden && isExpandedOriginal && (
+                              <tr className="bg-amber-50/40">
+                                <td colSpan={tableColSpan} className="px-4 py-3">
+                                  <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2 text-[11px]">
+                                    <div className="font-bold text-amber-900 flex items-center gap-1.5">
+                                      <History className="h-3.5 w-3.5 text-amber-700" />
+                                      {t('people.attendance.originalAttendoValues')}
+                                    </div>
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                      <div>
+                                        <span className="text-stone-400 block">
+                                          {t('people.attendance.origStatus')}
+                                        </span>
+                                        <span className="font-semibold text-stone-800">
+                                          {r.original_status || '—'}
+                                        </span>
+                                      </div>
+                                      <div>
+                                        <span className="text-stone-400 block">
+                                          {t('people.attendance.origPunchIn')}
+                                        </span>
+                                        <span className="font-mono text-stone-800">
+                                          {r.original_punch_in || '—'}
+                                        </span>
+                                      </div>
+                                      <div>
+                                        <span className="text-stone-400 block">
+                                          {t('people.attendance.origPunchOut')}
+                                        </span>
+                                        <span className="font-mono text-stone-800">
+                                          {r.original_punch_out || '—'}
+                                        </span>
+                                      </div>
+                                      <div>
+                                        <span className="text-stone-400 block">
+                                          {t('people.attendance.origHours')}
+                                        </span>
+                                        <span className="font-mono text-stone-800">
+                                          {r.original_working_hours || '—'}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    {(r.override_reason || r.overridden_at) && (
+                                      <div className="pt-2 border-t border-stone-100 flex flex-wrap gap-x-6 gap-y-1 text-stone-600">
+                                        {r.override_reason && (
+                                          <span>
+                                            <strong>{t('people.attendance.overrideReasonLabel')}:</strong>{' '}
+                                            {r.override_reason}
+                                          </span>
+                                        )}
+                                        {r.overridden_at && (
+                                          <span>
+                                            <strong>{t('people.attendance.overriddenAtLabel')}:</strong>{' '}
+                                            {new Date(r.overridden_at).toLocaleString()}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 2: SHIFT & TIMING MONITORING */}
+      {activeView === 'monitoring' && (
+        <div role="tabpanel" className="space-y-5">
+          {/* Zero Pay Impact Banner */}
+          <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5 text-xs text-sky-900 flex items-start gap-2.5">
+            <Info className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
+            <span>{t('people.attendance.shiftMonitoring.monitoringOnlyBanner')}</span>
+          </div>
+
+          <Card className="border-stone-200 shadow-xs">
+            <CardHeader className="pb-3 border-b border-stone-100">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-base font-bold text-stone-900">
+                    {t('people.attendance.shiftMonitoring.title')}
+                  </CardTitle>
+                  <CardDescription className="text-xs text-stone-500">
+                    {t('people.attendance.shiftMonitoring.subtitle')}
+                  </CardDescription>
+                </div>
+
+                {/* Date Range & Search */}
+                <div className="flex flex-wrap items-end gap-2 text-xs">
+                  <div className="w-36">
+                    <span className="block text-[11px] font-semibold text-stone-600 mb-1">
+                      {t('people.attendance.shiftMonitoring.fromDate')}
+                    </span>
+                    <DatePicker
+                      value={monFromDate}
+                      onChange={(val) => setMonFromDate(val)}
+                      clearable={false}
+                      triggerClassName="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="w-36">
+                    <span className="block text-[11px] font-semibold text-stone-600 mb-1">
+                      {t('people.attendance.shiftMonitoring.toDate')}
+                    </span>
+                    <DatePicker
+                      value={monToDate}
+                      onChange={(val) => setMonToDate(val)}
+                      clearable={false}
+                      triggerClassName="h-8 text-xs"
+                    />
+                  </div>
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => executeUpload(file, false)}
-                    disabled={uploading}
-                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium flex items-center gap-1.5"
+                    variant="amber"
+                    onClick={loadShiftMonitoring}
+                    disabled={monLoading}
+                    className="h-8 text-xs"
                   >
-                    {uploading ? (
-                      <>
-                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                        {t('attendance.import.uploading')}
-                      </>
-                    ) : (
-                      <>
-                        <UploadCloud className="h-3.5 w-3.5" />
-                        {t('attendance.import.uploadButton')}
-                      </>
-                    )}
+                    <RefreshCw className={`h-3.5 w-3.5 mr-1 ${monLoading ? 'animate-spin' : ''}`} />
+                    {t('people.attendance.shiftMonitoring.apply')}
                   </Button>
+                  <div className="relative w-full sm:w-52">
+                    <Search className="h-3.5 w-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={monSearch}
+                      onChange={(e) => setMonSearch(e.target.value)}
+                      placeholder={t('people.attendance.shiftMonitoring.searchPlaceholder')}
+                      className="w-full h-8 rounded-lg border border-stone-300 pl-8 pr-3 text-xs text-stone-900 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
                 </div>
               </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+            </CardHeader>
 
-      {/* SECTION 2: Import History Section (Collapsible) */}
-      {showHistory && (
-        <Card className="border-stone-200 shadow-xs">
-          <CardHeader className="pb-3 border-b border-stone-100">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <History className="h-4 w-4 text-stone-600" />
-                <CardTitle className="text-sm font-bold text-stone-900">
-                  {t('attendance.import.history.title')}
-                </CardTitle>
+            {/* Monitoring KPI Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 bg-stone-50/50 border-b border-stone-100">
+              <div className="bg-white p-3 rounded-xl border border-stone-200 shadow-2xs">
+                <span className="text-[11px] font-medium text-stone-500 block">
+                  {t('people.attendance.shiftMonitoring.kpi.avgDelta')}
+                </span>
+                <div className="mt-1">{renderDeltaBadge(monSummary.avgDelta)}</div>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={loadHistory}
-                disabled={loadingHistory}
-                className="h-7 text-[11px]"
-              >
-                <RefreshCw className={`h-3 w-3 mr-1 ${loadingHistory ? 'animate-spin' : ''}`} />
-                Refresh
-              </Button>
+              <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[11px] font-medium text-emerald-700 block">
+                  {t('people.attendance.shiftMonitoring.kpi.earlyArrivals')}
+                </span>
+                <span className="text-lg font-bold text-emerald-800">{monSummary.early}</span>
+              </div>
+              <div className="bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
+                <span className="text-[11px] font-medium text-amber-700 block">
+                  {t('people.attendance.shiftMonitoring.kpi.lateArrivals')}
+                </span>
+                <span className="text-lg font-bold text-amber-800">{monSummary.late}</span>
+              </div>
+              <div className="bg-white p-3 rounded-xl border border-stone-200 shadow-2xs">
+                <span className="text-[11px] font-medium text-stone-600 block">
+                  {t('people.attendance.shiftMonitoring.kpi.onTime')}
+                </span>
+                <span className="text-lg font-bold text-stone-800">{monSummary.onTime}</span>
+              </div>
+              <div className="bg-white p-3 rounded-xl border border-purple-200 shadow-2xs col-span-2 sm:col-span-1">
+                <span className="text-[11px] font-medium text-purple-700 block">
+                  {t('people.attendance.shiftMonitoring.kpi.trackedRecords')}
+                </span>
+                <span className="text-lg font-bold text-purple-900 font-mono">
+                  {monSummary.tracked}
+                </span>
+              </div>
             </div>
-          </CardHeader>
-          <CardContent className="pt-3">
-            {loadingHistory ? (
-              <div className="py-8 text-center text-xs text-stone-400">Loading history...</div>
-            ) : historyBatches.length === 0 ? (
-              <div className="py-8 text-center text-xs text-stone-400">
-                No attendance imports found.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                      <th className="py-2 px-3">{t('attendance.import.history.date')}</th>
-                      <th className="py-2 px-3">{t('attendance.import.history.fileName')}</th>
-                      <th className="py-2 px-3 text-center">{t('attendance.import.history.records')}</th>
-                      <th className="py-2 px-3 text-center">{t('attendance.import.history.breakdown')}</th>
-                      <th className="py-2 px-3">{t('attendance.import.history.importedAt')}</th>
-                      <th className="py-2 px-3 font-mono">{t('attendance.import.history.checksum')}</th>
-                      <th className="py-2 px-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {historyBatches.map((b) => (
-                      <tr key={b.id} className="hover:bg-stone-50/80">
-                        <td className="py-2 px-3 font-bold text-stone-900">
-                          {b.business_date ? String(b.business_date).substring(0, 10) : '—'}
-                        </td>
-                        <td className="py-2 px-3 text-stone-700">{b.file_name}</td>
-                        <td className="py-2 px-3 text-center font-semibold text-stone-800">{b.record_count}</td>
-                        <td className="py-2 px-3 text-center">
-                          <span className="text-emerald-700 font-semibold">{b.fd_count} FD</span>
-                          {' / '}
-                          <span className="text-amber-700 font-semibold">{b.hd_count} HD</span>
-                          {' / '}
-                          <span className="text-rose-700 font-semibold">{b.absent_count} Abs</span>
-                        </td>
-                        <td className="py-2 px-3 text-stone-500 text-[11px]">
-                          {new Date(b.created_at).toLocaleString()}
-                        </td>
-                        <td className="py-2 px-3 font-mono text-[10px] text-stone-400">
-                          {b.file_checksum.substring(0, 12)}...
-                        </td>
-                        <td className="py-2 px-3 text-right">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              const dStr = b.business_date ? String(b.business_date).substring(0, 10) : '';
-                              if (dStr) setBusinessDate(dStr);
-                            }}
-                            className="h-6 px-2 text-[10px]"
-                          >
-                            View Day
-                          </Button>
-                        </td>
+
+            <CardContent className="p-0">
+              {monLoading ? (
+                <div className="py-16 text-center text-xs text-stone-400 flex items-center justify-center gap-2">
+                  <RefreshCw className="h-4 w-4 animate-spin text-amber-600" />
+                  {t('people.attendance.shiftMonitoring.loading')}
+                </div>
+              ) : filteredMonRows.length === 0 ? (
+                <div className="py-16 text-center text-xs text-stone-400">
+                  {t('people.attendance.shiftMonitoring.noRecords')}
+                </div>
+              ) : (
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label={t('people.attendance.shiftMonitoring.title')}
+                  className="overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                >
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
+                        <th scope="col" className="py-2.5 px-3">
+                          {t('people.attendance.shiftMonitoring.table.employee')}
+                        </th>
+                        <th scope="col" className="py-2.5 px-3">
+                          {t('people.attendance.shiftMonitoring.table.assignedShift')}
+                        </th>
+                        <th scope="col" className="py-2.5 px-3 text-center">
+                          {t('people.attendance.shiftMonitoring.table.scheduledStart')}
+                        </th>
+                        <th scope="col" className="py-2.5 px-3 text-center">
+                          {t('people.attendance.shiftMonitoring.table.trackedDays')}
+                        </th>
+                        <th scope="col" className="py-2.5 px-3 text-center">
+                          {t('people.attendance.shiftMonitoring.table.early')}
+                        </th>
+                        <th scope="col" className="py-2.5 px-3 text-center">
+                          {t('people.attendance.shiftMonitoring.table.late')}
+                        </th>
+                        <th scope="col" className="py-2.5 px-3 text-center">
+                          {t('people.attendance.shiftMonitoring.table.onTime')}
+                        </th>
+                        <th scope="col" className="py-2.5 px-3 text-center">
+                          {t('people.attendance.shiftMonitoring.table.avgDelta')}
+                        </th>
+                        <th scope="col" className="py-2.5 px-3 text-right">
+                          {t('people.attendance.shiftMonitoring.table.history')}
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {filteredMonRows.map((m) => {
+                        const empLabel = m.employee_name || m.name || '—';
+                        const deptLabel =
+                          locale === 'hi'
+                            ? m.department_name_hi || m.department_name
+                            : m.department_name;
+                        const shiftLabel =
+                          locale === 'hi'
+                            ? m.shift_name_hi || m.shift_name
+                            : m.shift_name;
+                        const isOpen = expandedMonEmpId === m.employee_id;
+                        const dailyList = m.daily_logs || m.history || m.logs || [];
 
-      {/* SECTION 3: Read-Only Biometric Attendance Review */}
-      <Card className="border-stone-200 shadow-xs">
-        <CardHeader className="pb-3 border-b border-stone-100">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <CardTitle className="text-base font-bold text-stone-900">
-                  Attendance Review: {businessDate}
-                </CardTitle>
-                {currentBatch ? (
-                  <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] font-semibold flex items-center gap-1">
-                    <ShieldCheck className="h-3 w-3" />
-                    Biometric Verified ({currentBatch.file_name})
-                  </Badge>
-                ) : (
-                  <Badge className="bg-stone-100 text-stone-500 border-stone-200 text-[11px] font-normal">
-                    {t('attendance.biometric.unrecorded')}
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-stone-500 mt-1">
-                {t('attendance.biometric.readOnlyBanner')}
-              </p>
-            </div>
+                        return (
+                          <React.Fragment key={m.employee_id}>
+                            <tr className="hover:bg-stone-50/80 transition-colors">
+                              <td className="py-2.5 px-3 font-semibold text-stone-900">
+                                <div className="flex items-center gap-1.5">
+                                  <span>{empLabel}</span>
+                                  {m.petpooja_emp_id && (
+                                    <span className="font-mono text-[10px] text-stone-500">
+                                      #{m.petpooja_emp_id}
+                                    </span>
+                                  )}
+                                </div>
+                                {deptLabel && (
+                                  <span className="text-[11px] text-stone-400 font-normal block">
+                                    {deptLabel}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {shiftLabel ? (
+                                  <span className="font-medium text-stone-800">{shiftLabel}</span>
+                                ) : (
+                                  <span className="text-stone-400">
+                                    {t('people.attendance.shiftMonitoring.noShiftAssigned')}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-stone-700">
+                                {m.scheduled_start_time
+                                  ? String(m.scheduled_start_time).slice(0, 5)
+                                  : '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono font-bold text-stone-800">
+                                {m.days_tracked}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-emerald-700 font-semibold">
+                                {m.early_count}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-amber-700 font-semibold">
+                                {m.late_count}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-stone-700">
+                                {m.on_time_count}
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                {renderDeltaBadge(m.avg_delta_minutes)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  aria-expanded={isOpen}
+                                  onClick={() =>
+                                    setExpandedMonEmpId(isOpen ? null : m.employee_id)
+                                  }
+                                  className="h-7 px-2 text-[11px] gap-1"
+                                >
+                                  {isOpen
+                                    ? t('people.attendance.shiftMonitoring.hideHistory')
+                                    : t('people.attendance.shiftMonitoring.viewHistory')}
+                                  {isOpen ? (
+                                    <ChevronUp className="h-3 w-3" />
+                                  ) : (
+                                    <ChevronDown className="h-3 w-3" />
+                                  )}
+                                </Button>
+                              </td>
+                            </tr>
 
-            {/* Status filters & search */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-stone-100 p-0.5 rounded-lg border border-stone-200">
-                {(['ALL', 'FD', 'HD', 'Absent'] as const).map((st) => (
-                  <button
-                    key={st}
-                    onClick={() => setStatusFilter(st)}
-                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
-                      statusFilter === st
-                        ? 'bg-white text-stone-900 shadow-xs'
-                        : 'text-stone-500 hover:text-stone-800'
-                    }`}
-                  >
-                    {st === 'ALL' ? 'All Staff' : st === 'FD' ? 'FD (1.0)' : st === 'HD' ? 'HD (0.5)' : 'Absent (0)'}
-                  </button>
-                ))}
-              </div>
-
-              <div className="relative">
-                <Search className="h-3.5 w-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder={t('attendance.messages.searchPlaceholder')}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="rounded-lg border border-stone-300 pl-8 pr-3 py-1.5 text-xs text-stone-900 focus:outline-none focus:border-amber-500 w-44 sm:w-56"
-                />
-              </div>
-            </div>
-          </div>
-        </CardHeader>
-
-        {/* Daily KPI Badges */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 bg-stone-50/50 border-b border-stone-100">
-          <div className="bg-white p-3 rounded-xl border border-stone-200 shadow-2xs">
-            <span className="text-[11px] font-medium text-stone-500 block">{t('attendance.stats.totalStaff')}</span>
-            <span className="text-lg font-bold text-stone-900">{stats.totalEmployees}</span>
-          </div>
-          <div className="bg-white p-3 rounded-xl border border-emerald-200 shadow-2xs">
-            <span className="text-[11px] font-medium text-emerald-700 block">{t('attendance.stats.fullDay')}</span>
-            <span className="text-lg font-bold text-emerald-800">{stats.fdCount}</span>
-          </div>
-          <div className="bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
-            <span className="text-[11px] font-medium text-amber-700 block">{t('attendance.stats.halfDay')}</span>
-            <span className="text-lg font-bold text-amber-800">{stats.hdCount}</span>
-          </div>
-          <div className="bg-white p-3 rounded-xl border border-rose-200 shadow-2xs">
-            <span className="text-[11px] font-medium text-rose-700 block">{t('attendance.stats.absent')}</span>
-            <span className="text-lg font-bold text-rose-800">{stats.absentCount}</span>
-          </div>
-          <div className="bg-white p-3 rounded-xl border border-purple-200 shadow-2xs col-span-2 sm:col-span-1">
-            <span className="text-[11px] font-medium text-purple-700 block">{t('attendance.stats.totalDays')}</span>
-            <span className="text-lg font-bold text-purple-900 font-mono">{stats.totalMultiplier}</span>
-          </div>
+                            {isOpen && (
+                              <tr className="bg-stone-50/70">
+                                <td colSpan={9} className="p-3 sm:px-6">
+                                  {dailyList.length === 0 ? (
+                                    <div className="text-center py-4 text-[11px] text-stone-400">
+                                      {t('people.attendance.shiftMonitoring.noLogRows')}
+                                    </div>
+                                  ) : (
+                                    <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
+                                      <table className="w-full text-left text-[11px]">
+                                        <thead className="bg-stone-50 border-b border-stone-200 text-stone-500">
+                                          <tr>
+                                            <th scope="col" className="py-2 px-3">
+                                              {t('people.attendance.shiftMonitoring.dailyLog.date')}
+                                            </th>
+                                            <th scope="col" className="py-2 px-3 text-center">
+                                              {t('people.attendance.shiftMonitoring.dailyLog.status')}
+                                            </th>
+                                            <th scope="col" className="py-2 px-3 text-center">
+                                              {t('people.attendance.shiftMonitoring.dailyLog.scheduled')}
+                                            </th>
+                                            <th scope="col" className="py-2 px-3 text-center">
+                                              {t('people.attendance.shiftMonitoring.dailyLog.punchIn')}
+                                            </th>
+                                            <th scope="col" className="py-2 px-3 text-center">
+                                              {t('people.attendance.shiftMonitoring.dailyLog.punchOut')}
+                                            </th>
+                                            <th scope="col" className="py-2 px-3 text-center">
+                                              {t('people.attendance.shiftMonitoring.dailyLog.delta')}
+                                            </th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-stone-100">
+                                          {dailyList.map((dl) => (
+                                            <tr key={dl.business_date}>
+                                              <td className="py-1.5 px-3 font-mono font-semibold text-stone-800 whitespace-nowrap">
+                                                {dl.business_date}
+                                                {dl.is_admin_override && (
+                                                  <span className="ml-1.5 text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-sans">
+                                                    {t('people.attendance.shiftMonitoring.dailyLog.adminEdited')}
+                                                  </span>
+                                                )}
+                                              </td>
+                                              <td className="py-1.5 px-3 text-center">
+                                                {renderStatusBadge(dl.status, dl.shift_multiplier)}
+                                              </td>
+                                              <td className="py-1.5 px-3 text-center font-mono text-stone-600">
+                                                {dl.scheduled_start_time
+                                                  ? String(dl.scheduled_start_time).slice(0, 5)
+                                                  : m.scheduled_start_time
+                                                  ? String(m.scheduled_start_time).slice(0, 5)
+                                                  : '—'}
+                                              </td>
+                                              <td className="py-1.5 px-3 text-center font-mono text-stone-800">
+                                                {dl.punch_in || '—'}
+                                              </td>
+                                              <td className="py-1.5 px-3 text-center font-mono text-stone-800">
+                                                {dl.punch_out || '—'}
+                                              </td>
+                                              <td className="py-1.5 px-3 text-center">
+                                                {renderDeltaBadge(dl.arrival_delta_minutes)}
+                                              </td>
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
-
-        <CardContent className="pt-0">
-          {loading ? (
-            <div className="py-16 text-center text-xs text-stone-400 flex items-center justify-center gap-2">
-              <RefreshCw className="h-4 w-4 animate-spin text-amber-600" />
-              Loading daily attendance...
-            </div>
-          ) : filteredRows.length === 0 ? (
-            <div className="py-16 text-center text-xs text-stone-400">
-              {t('attendance.messages.notReported', { date: businessDate })}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                    <th className="py-2.5 px-3">{t('attendance.table.petpoojaId')}</th>
-                    <th className="py-2.5 px-3">{t('attendance.table.staffMember')}</th>
-                    <th className="py-2.5 px-3">{t('attendance.table.deptRole')}</th>
-                    <th className="py-2.5 px-3 text-center">{t('attendance.table.status')}</th>
-                    <th className="py-2.5 px-3 text-center">{t('attendance.table.punchIn')}</th>
-                    <th className="py-2.5 px-3 text-center">{t('attendance.table.punchOut')}</th>
-                    <th className="py-2.5 px-3 text-center">{t('attendance.table.workingHours')}</th>
-                    <th className="py-2.5 px-3 text-center">{t('attendance.table.breakHours')}</th>
-                    <th className="py-2.5 px-3 text-center">{t('attendance.table.attendance')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('attendance.table.source')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {filteredRows.map((r) => {
-                    const isFD = r.status === 'FD' || r.status === 'Present';
-                    const isHD = r.status === 'HD' || r.status === 'Half Day';
-                    const isAbsent = !isFD && !isHD;
-
-                    return (
-                      <tr key={r.employee_id} className="hover:bg-stone-50/80 transition-colors">
-                        <td className="py-2.5 px-3 font-mono font-bold text-stone-700">
-                          {r.petpooja_emp_id ? `#${r.petpooja_emp_id}` : '—'}
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold text-stone-900">
-                          <div>{r.name}</div>
-                          {r.employee_code && (
-                            <span className="text-[10px] text-stone-400 font-mono font-normal">
-                              {r.employee_code}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-stone-600">
-                          <div>{getLocalizedMasterName(r.department, locale) || 'General'}</div>
-                          <span className="text-[11px] text-stone-400">
-                            {getLocalizedMasterName(r.role, locale) || 'Staff'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          {isFD ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                              FD
-                            </span>
-                          ) : isHD ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                              HD
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                              Absent
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono text-stone-700 text-[11px]">
-                          {r.punch_in || '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono text-stone-700 text-[11px]">
-                          {r.punch_out || '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-medium text-stone-800 text-[11px]">
-                          {r.working_hours || '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono text-stone-500 text-[11px]">
-                          {r.break_hours || '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-stone-900 text-xs">
-                          {r.shift_multiplier.toFixed(1)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <span className="text-[10px] font-medium text-stone-500 bg-stone-100 px-2 py-0.5 rounded border border-stone-200 whitespace-nowrap">
-                            {r.source === 'petpooja_biometric' ? 'Petpooja Biometric' : 'Legacy / Manual'}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      )}
 
       {/* MODAL 1: Overwrite Confirmation for Duplicate Import */}
       {duplicateModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dup-modal-title"
+        >
           <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-stone-200 overflow-hidden">
             <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4 bg-amber-50">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="h-5 w-5 text-amber-600" />
-                <h3 className="text-base font-bold text-amber-950">
+                <h3 id="dup-modal-title" className="text-base font-bold text-amber-950">
                   {t('attendance.import.overwriteTitle')}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setDuplicateModal({ isOpen: false, message: '' })}
+                aria-label={t('people.attendance.close')}
                 className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <div className="p-6 space-y-4">
-              <p className="text-xs text-stone-600 leading-relaxed">
-                {duplicateModal.message}
-              </p>
+              <p className="text-xs text-stone-600 leading-relaxed">{duplicateModal.message}</p>
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-stone-100">
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setDuplicateModal({ isOpen: false, message: '' })}
@@ -764,6 +1563,7 @@ export default function BiometricAttendancePage() {
                   {t('attendance.import.cancel')}
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
                   onClick={() => {
                     if (file) executeUpload(file, true);
@@ -781,17 +1581,24 @@ export default function BiometricAttendancePage() {
 
       {/* MODAL 2: Unmapped Employees Block Modal */}
       {unmappedModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unmapped-modal-title"
+        >
           <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-rose-200 overflow-hidden">
             <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4 bg-rose-50">
               <div className="flex items-center gap-2">
                 <AlertCircle className="h-5 w-5 text-rose-600" />
-                <h3 className="text-base font-bold text-rose-950">
+                <h3 id="unmapped-modal-title" className="text-base font-bold text-rose-950">
                   {t('attendance.import.unmappedTitle')}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setUnmappedModal({ isOpen: false, unmapped: [], message: '' })}
+                aria-label={t('people.attendance.close')}
                 className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200"
               >
                 <X className="h-5 w-5" />
@@ -806,9 +1613,9 @@ export default function BiometricAttendancePage() {
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="bg-stone-100 text-stone-600 font-semibold border-b border-stone-200">
-                      <th className="py-2 px-3">Petpooja ID</th>
-                      <th className="py-2 px-3">Name in File</th>
-                      <th className="py-2 px-3">Dept / Desig</th>
+                      <th scope="col" className="py-2 px-3">{t('people.attendance.petpoojaIdCol')}</th>
+                      <th scope="col" className="py-2 px-3">{t('people.attendance.nameInFileCol')}</th>
+                      <th scope="col" className="py-2 px-3">{t('people.attendance.deptDesigCol')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
@@ -827,17 +1634,40 @@ export default function BiometricAttendancePage() {
 
               <div className="flex items-center justify-end pt-3 border-t border-stone-100">
                 <Button
+                  type="button"
                   size="sm"
                   onClick={() => setUnmappedModal({ isOpen: false, unmapped: [], message: '' })}
                   className="bg-stone-800 hover:bg-stone-900 text-white"
                 >
-                  Close
+                  {t('people.attendance.close')}
                 </Button>
               </div>
             </div>
           </div>
         </div>
       )}
+
+      {/* Admin Attendance Override Modal */}
+      <AttendanceOverrideModal
+        isOpen={Boolean(overrideRow)}
+        onClose={() => setOverrideRow(null)}
+        businessDate={businessDate}
+        row={overrideRow}
+        onSaved={() => {
+          setMessage({ type: 'success', text: t('people.attendance.overrideSaved') });
+          loadDailyAttendance();
+        }}
+      />
+
+      {/* Admin Shift Configuration & Assignment Drawer */}
+      <ShiftConfigDrawer
+        isOpen={shiftDrawerOpen}
+        onClose={() => setShiftDrawerOpen(false)}
+        onUpdated={() => {
+          loadDailyAttendance();
+          if (activeView === 'monitoring') loadShiftMonitoring();
+        }}
+      />
     </div>
   );
 }

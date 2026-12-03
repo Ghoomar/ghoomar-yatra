@@ -1,7 +1,7 @@
 import { getTodayBusinessDate } from '@/lib/utils';
 
 /**
- * Authoritative Canonical List of the 3 Petpooja Daily Sales Report Types.
+ * Authoritative Canonical List of the 4 Petpooja Daily Sales Report Types.
  * HOURLY_ITEM_SALES has been streamlined out (derived on-the-fly from ITEM_ORDER_DETAILS).
  * MENU_MASTER is master configuration data and is NOT part of daily sales completeness.
  */
@@ -9,6 +9,7 @@ export const REQUIRED_PETPOOJA_DAILY_REPORTS = [
   'ITEM_ORDER_DETAILS',
   'ORDERS_MASTER',
   'EXECUTIVE_SUMMARY',
+  'KOT_ITEMWISE',
 ] as const;
 
 export type PetpoojaDailyReportType = (typeof REQUIRED_PETPOOJA_DAILY_REPORTS)[number];
@@ -39,6 +40,11 @@ export const DAILY_REPORT_CONFIG: readonly PetpoojaReportConfigItem[] = [
     key: 'EXECUTIVE_SUMMARY',
     labelKey: 'shortReportLabels.executive',
     fullTitleKey: 'reportTypes.executiveSummary',
+  },
+  {
+    key: 'KOT_ITEMWISE',
+    labelKey: 'shortReportLabels.kot',
+    fullTitleKey: 'reportTypes.kotItemwise',
   },
 ] as const;
 

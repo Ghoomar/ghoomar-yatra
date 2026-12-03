@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
+import { hasPermission } from '@/lib/rbac';
 import { parsePetpoojaBuffer } from '@/lib/petpooja/parser';
 import { loadMenuMasterLookupFromDb, resolveItemCategory, normalizeItemName, isOpenItemDescription } from '@/lib/petpooja/matcher';
 import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
@@ -7,12 +10,59 @@ import { marketingError } from '@/lib/marketing/http';
 import { runAutoGradingForDate } from '@/lib/forecasting/auto-grade';
 import { reapplyManualBillEditsForDate } from '@/lib/sales/manual-bill-edits';
 
+async function backfillKotOrderLinksForDate(businessDate: string): Promise<void> {
+  const admin = createAdminClient();
+  const [{ data: orders }, { data: kotRows }] = await Promise.all([
+    admin
+      .from('sales_orders')
+      .select('id, kot_numbers')
+      .eq('business_date', businessDate),
+    admin
+      .from('sales_kot_items')
+      .select('id, kot_id, sales_order_id')
+      .eq('business_date', businessDate),
+  ]);
+
+  if (!kotRows || kotRows.length === 0) return;
+
+  const kotOrderMap = new Map<string, string>();
+  for (const o of orders || []) {
+    if (!o.kot_numbers) continue;
+    for (const token of String(o.kot_numbers).split(',')) {
+      const k = token.trim();
+      if (k && !kotOrderMap.has(k)) {
+        kotOrderMap.set(k, o.id);
+      }
+    }
+  }
+
+  const idsByTargetOrder = new Map<string | null, string[]>();
+  for (const k of kotRows) {
+    const target = kotOrderMap.get(String(k.kot_id || '').trim()) || null;
+    if ((k.sales_order_id || null) !== target) {
+      const list = idsByTargetOrder.get(target) || [];
+      list.push(k.id);
+      idsByTargetOrder.set(target, list);
+    }
+  }
+
+  for (const [targetOrderId, ids] of idsByTargetOrder.entries()) {
+    for (let i = 0; i < ids.length; i += 200) {
+      await admin
+        .from('sales_kot_items')
+        .update({ sales_order_id: targetOrderId })
+        .in('id', ids.slice(i, i + 200));
+    }
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const [{ data: { user } }, callerAuth] = await Promise.all([
+      supabase.auth.getUser(),
+      resolveFinanceCallerAuth(request),
+    ]);
 
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
@@ -51,15 +101,36 @@ export async function POST(request: NextRequest) {
       if (error) return marketingError(error);
 
       // Re-apply Admin manual bill overrides (so re-importing CSV never erases manual fixes) before auto-grading
-      try {
-        await reapplyManualBillEditsForDate(businessDate);
-        await runAutoGradingForDate(supabase, businessDate);
-      } catch (gradeErr) {
-        console.error('Auto-grading on ORDERS_MASTER import error:', gradeErr);
+      if (!result?.code) {
+        try {
+          await reapplyManualBillEditsForDate(businessDate);
+          await backfillKotOrderLinksForDate(businessDate);
+          await runAutoGradingForDate(supabase, businessDate);
+        } catch (gradeErr) {
+          console.error('Auto-grading on ORDERS_MASTER import error:', gradeErr);
+        }
       }
 
       return NextResponse.json(result, {status: result?.code ? 409 : 200});
     }
+
+    // Enforce auth/RBAC finance.sales for KOT_ITEMWISE
+    if (reportType === 'KOT_ITEMWISE') {
+      if (!callerAuth) {
+        return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
+      }
+      if (
+        !callerAuth.isAdmin &&
+        !hasPermission(callerAuth.roleName, callerAuth.permissionCodes, 'finance.sales')
+      ) {
+        return NextResponse.json(
+          { error: 'Forbidden: finance.sales permission required.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const db = reportType === 'KOT_ITEMWISE' ? createAdminClient() : supabase;
 
     // 1b. Discontinue manual HOURLY_ITEM_SALES import
     if (reportType === 'HOURLY_ITEM_SALES') {
@@ -73,7 +144,7 @@ export async function POST(request: NextRequest) {
 
     // 2. Duplicate Detection Check
     if (reportType !== 'MENU_MASTER') {
-      const { data: existingBatch } = await supabase
+      const { data: existingBatch } = await db
         .from('sales_import_batches')
         .select('id, file_name, file_checksum, business_date, report_type, created_at, total_net_sales')
         .eq('business_date', businessDate)
@@ -94,13 +165,20 @@ export async function POST(request: NextRequest) {
       }
 
       if (existingBatch && overwrite) {
-        // Delete old batch (cascades to orders, hourly items, executive summaries)
-        await supabase.from('sales_import_batches').delete().eq('id', existingBatch.id);
+        if (reportType === 'KOT_ITEMWISE') {
+          await db.from('sales_kot_items').delete().eq('batch_id', existingBatch.id);
+        }
+        // Delete old batch (cascades to orders, hourly items, executive summaries, kot items)
+        await db.from('sales_import_batches').delete().eq('id', existingBatch.id);
+      }
+
+      if (reportType === 'KOT_ITEMWISE' && overwrite) {
+        await db.from('sales_kot_items').delete().eq('business_date', businessDate);
       }
     }
 
     // 3. Create new batch record
-    const { data: newBatch, error: batchErr } = await supabase
+    const { data: newBatch, error: batchErr } = await db
       .from('sales_import_batches')
       .insert({
         report_type: reportType,
@@ -111,7 +189,7 @@ export async function POST(request: NextRequest) {
         total_net_sales: totalNetSales,
         total_gross_sales: totalGrossSales,
         raw_metadata: metadata,
-        imported_by: user?.id || null,
+        imported_by: callerAuth?.user?.id || user?.id || null,
       })
       .select()
       .single();
@@ -391,12 +469,62 @@ export async function POST(request: NextRequest) {
           throw new Error(`Failed to upsert menu items: ${menuErr.message}`);
         }
       }
+    } else if (reportType === 'KOT_ITEMWISE') {
+      const { data: dayOrders } = await db
+        .from('sales_orders')
+        .select('id, kot_numbers')
+        .eq('business_date', businessDate);
+
+      const kotOrderMap = new Map<string, string>();
+      for (const o of dayOrders || []) {
+        if (!o.kot_numbers) continue;
+        for (const token of String(o.kot_numbers).split(',')) {
+          const k = token.trim();
+          if (k && !kotOrderMap.has(k)) {
+            kotOrderMap.set(k, o.id);
+          }
+        }
+      }
+
+      const kotPayload = data.map((item: any) => ({
+        batch_id: newBatch.id,
+        business_date: businessDate,
+        kot_id: String(item.kot_id).trim(),
+        order_type: item.order_type || null,
+        table_no: item.table_no || null,
+        server_name: item.server_name || null,
+        item_name: item.item_name,
+        qty: Number(item.qty || 1),
+        price: Number(item.price || 0),
+        item_status: item.item_status === 'Cancelled' ? 'Cancelled' : 'Success',
+        punch_time: item.punch_time,
+        prepared_time: item.prepared_time || null,
+        prep_time_mins:
+          item.prep_time_mins !== null && item.prep_time_mins !== undefined
+            ? Number(item.prep_time_mins)
+            : null,
+        line_index: Number(item.line_index ?? 0),
+        sales_order_id: kotOrderMap.get(String(item.kot_id).trim()) || null,
+      }));
+
+      try {
+        for (let i = 0; i < kotPayload.length; i += 200) {
+          const chunk = kotPayload.slice(i, i + 200);
+          const { error: kotErr } = await db.from('sales_kot_items').insert(chunk);
+          if (kotErr) {
+            throw new Error(`Failed to insert KOT items: ${kotErr.message}`);
+          }
+        }
+      } catch (err) {
+        await db.from('sales_import_batches').delete().eq('id', newBatch.id);
+        throw err;
+      }
     }
 
     // 5. Log audit action
     try {
-      await supabase.from('audit_logs').insert({
-        user_id: user?.id || null,
+      await db.from('audit_logs').insert({
+        user_id: callerAuth?.user?.id || user?.id || null,
         action: 'CREATE',
         entity_type: 'Sales Import',
         entity_id: newBatch.id,
@@ -522,6 +650,7 @@ export async function DELETE(request: NextRequest) {
     await supabase.from('sales_hourly_items').delete().eq('batch_id', batchId);
     await supabase.from('sales_executive_summaries').delete().eq('batch_id', batchId);
     await supabase.from('sales_order_items').delete().eq('batch_id', batchId);
+    await supabase.from('sales_kot_items').delete().eq('batch_id', batchId);
 
     const { error: delErr } = await supabase
       .from('sales_import_batches')

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { hydrateBillIndicators } from '@/lib/sales/insights';
 
 async function fetchAllRows<T = any>(queryBuilder: any): Promise<T[]> {
   const PAGE_SIZE = 1000;
@@ -189,9 +190,10 @@ export async function GET(request: NextRequest) {
       totalCovers += Number(r.covers_pax) || 0;
     });
 
-    // Attach active Admin manual edit badges cleanly
+    // Attach active Admin manual edit badges & lightweight BillIndicators cleanly
     const rowIds = (rows || []).map((r: any) => r.id).filter(Boolean);
     const manualEditByOrderId = new Map<string, any>();
+    let indicatorsByOrderId = new Map<string, any>();
     if (rowIds.length > 0) {
       try {
         const admin = createAdminClient();
@@ -203,15 +205,39 @@ export async function GET(request: NextRequest) {
         for (const e of edits || []) {
           manualEditByOrderId.set(e.sales_order_id, e);
         }
+        indicatorsByOrderId = await hydrateBillIndicators(
+          admin,
+          (rows || []).map((r: any) => ({
+            ...r,
+            manual_edit: manualEditByOrderId.get(r.id) || null,
+          }))
+        );
       } catch {
         // Non-blocking badge hydration fallback
       }
     }
 
-    const hydratedRows = (rows || []).map((r: any) => ({
-      ...r,
-      manual_edit: manualEditByOrderId.get(r.id) || null,
-    }));
+    const hydratedRows = (rows || []).map((r: any) => {
+      const manualEdit = manualEditByOrderId.get(r.id) || null;
+      return {
+        ...r,
+        manual_edit: manualEdit,
+        indicators: indicatorsByOrderId.get(r.id) || {
+          hasKot: false,
+          cancelledKotCount: 0,
+          printCount: 0,
+          hasAfterPrintEdit: false,
+          hasAfterSettleEdit: false,
+          dueRemaining: 0,
+          isComplimentary: r.status === 'Complimentary',
+          hasDiscountRecord: false,
+          hasManualEdit: Boolean(manualEdit),
+          tipAmount: Number(r.tip_amount || 0),
+          subOrderType: r.sub_order_type || null,
+          cancelReason: r.cancel_reason || null,
+        },
+      };
+    });
 
     return NextResponse.json({
       rows: hydratedRows,

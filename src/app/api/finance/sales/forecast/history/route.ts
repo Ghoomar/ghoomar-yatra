@@ -5,6 +5,7 @@ import { hasPermission } from '@/lib/rbac';
 import { gradeDaySnapshot, generateDayForecast } from '@/lib/forecasting/engine';
 import { GroupProfile } from '@/lib/forecasting/types';
 import { loadCanonicalMenuLookup } from '@/lib/sales/canonical-menu';
+import { hydrateBillIndicators } from '@/lib/sales/insights';
 
 export async function GET(request: NextRequest) {
   try {
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
           restaurant_food_net, restaurant_food_qty,
           classification_reason, created_at,
           order:sales_orders!sales_bill_classifications_sales_order_id_fkey(
-            invoice_no, order_type, area, payment_type, customer_name, customer_phone, covers_pax, net_sales, gross_amount, hour_of_day, order_timestamp
+            invoice_no, order_type, area, payment_type, customer_name, customer_phone, covers_pax, net_sales, gross_amount, hour_of_day, order_timestamp, biller, kot_numbers, tip_amount, cancel_reason, sub_order_type
           )
         `)
         .eq('business_date', requestedDate)
@@ -72,10 +73,48 @@ export async function GET(request: NextRequest) {
       const manualEditByOrderId = new Map<string, any>(
         (manualEdits || []).map((e: any) => [e.sales_order_id, e])
       );
-      const hydratedBills = (bills || []).map((b: any) => ({
-        ...b,
-        manual_edit: manualEditByOrderId.get(b.sales_order_id) || null,
-      }));
+      const orderInputs = (bills || []).map((b: any) => {
+        const ord = Array.isArray(b.order) ? b.order[0] : b.order;
+        return {
+          id: b.sales_order_id,
+          business_date: b.business_date,
+          invoice_no: ord?.invoice_no || '',
+          status: b.bill_status,
+          kot_numbers: ord?.kot_numbers || null,
+          tip_amount: ord?.tip_amount ?? 0,
+          sub_order_type: ord?.sub_order_type || null,
+          cancel_reason: ord?.cancel_reason || null,
+          manual_edit: manualEditByOrderId.get(b.sales_order_id) || null,
+        };
+      });
+      let indicatorsByOrderId = new Map<string, any>();
+      try {
+        indicatorsByOrderId = await hydrateBillIndicators(admin, orderInputs);
+      } catch {
+        // Non-blocking indicator hydration
+      }
+      const hydratedBills = (bills || []).map((b: any) => {
+        const ord = Array.isArray(b.order) ? b.order[0] : b.order;
+        const manualEdit = manualEditByOrderId.get(b.sales_order_id) || null;
+        return {
+          ...b,
+          manual_edit: manualEdit,
+          indicators: indicatorsByOrderId.get(b.sales_order_id) || {
+            hasKot: false,
+            cancelledKotCount: 0,
+            printCount: 0,
+            hasAfterPrintEdit: false,
+            hasAfterSettleEdit: false,
+            dueRemaining: 0,
+            isComplimentary: b.bill_status === 'Complimentary',
+            hasDiscountRecord: false,
+            hasManualEdit: Boolean(manualEdit),
+            tipAmount: Number(ord?.tip_amount || 0),
+            subOrderType: ord?.sub_order_type || null,
+            cancelReason: ord?.cancel_reason || null,
+          },
+        };
+      });
 
       return NextResponse.json({
         success: true,

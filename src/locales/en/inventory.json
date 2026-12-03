@@ -879,6 +879,19 @@
     "countPendingBadge": "Count Pending",
     "verifiedCountBadge": "Verified Count",
     "movementLoggedBadge": "Movement Logged",
-    "countPendingNotice": "{count} item(s) lack both opening and closing verified counts in this window and show logged movement usage only."
+    "countPendingNotice": "{count} item(s) lack both opening and closing verified counts in this window and show logged movement usage only.",
+    "cancelledKotLeakageTitle": "Cancelled KOT Kitchen Leakage",
+    "cancelledKotLeakageSubtitle": "Items punched to kitchen KOTs and later cancelled — exploded via BOM to surface unbilled raw material waste.",
+    "cancelledLines": "Cancelled KOT Lines",
+    "cancelledQty": "Cancelled Dish Qty",
+    "menuValueLost": "Cancelled Menu Value",
+    "estimatedBomWaste": "Estimated BOM Cost",
+    "dishCol": "Dish",
+    "serversCol": "Servers",
+    "bomMapped": "BOM Mapped",
+    "bomUnmapped": "Unmapped",
+    "rawMaterialImpact": "Raw Material Waste Impact",
+    "wastedQtyCol": "Wasted Qty",
+    "noCancelledKots": "No cancelled KOT items recorded in this date range."
   }
 }

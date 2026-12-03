@@ -111,6 +111,70 @@ function cleanText(val: any): string {
 }
 
 /**
+ * Strips trailing Petpooja status suffixes like "(Inactive)", "(Left)",
+ * "(Resigned)", "(Terminated)" and normalizes whitespace.
+ */
+export function stripEmployeeStatusSuffix(name: string | null | undefined): string {
+  if (!name) return '';
+  return String(name)
+    .replace(/\s*\((?:inactive|left|resigned|terminated)\)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export const normalizeAttendoEmployeeName = stripEmployeeStatusSuffix;
+export const stripAttendoStatusSuffix = stripEmployeeStatusSuffix;
+export const cleanEmployeeName = stripEmployeeStatusSuffix;
+
+/**
+ * Computes signed arrival delta in minutes (negative = early, positive = late; monitoring only).
+ * Mirrors PostgreSQL fn_compute_arrival_delta_minutes including 00:MM AM and PM->AM midnight wrap.
+ */
+export function computeArrivalDeltaMinutes(
+  punchIn: string | null | undefined,
+  shiftStartTime: string | null | undefined
+): number | null {
+  if (!punchIn || !shiftStartTime) return null;
+  const cleanPunch = String(punchIn).trim();
+  if (!cleanPunch || cleanPunch === '-') return null;
+
+  let punchMins: number | null = null;
+  const ampmMatch = cleanPunch.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  if (ampmMatch) {
+    let h = parseInt(ampmMatch[1], 10);
+    const m = parseInt(ampmMatch[2], 10);
+    const mer = ampmMatch[4].toUpperCase();
+    if (h < 0 || h > 12 || m < 0 || m > 59) return null;
+    if (mer === 'AM') {
+      if (h === 12 || h === 0) h = 0;
+    } else {
+      if (h < 12) h += 12;
+    }
+    punchMins = h * 60 + m;
+  } else {
+    const h24Match = cleanPunch.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (!h24Match) return null;
+    const h = parseInt(h24Match[1], 10);
+    const m = parseInt(h24Match[2], 10);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    punchMins = h * 60 + m;
+  }
+
+  const shiftMatch = String(shiftStartTime).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!shiftMatch) return null;
+  const sh = parseInt(shiftMatch[1], 10);
+  const sm = parseInt(shiftMatch[2], 10);
+  if (sh < 0 || sh > 23 || sm < 0 || sm > 59) return null;
+  const shiftMins = sh * 60 + sm;
+
+  let diff = punchMins - shiftMins;
+  if (diff < -720) diff += 1440;
+  else if (diff > 720) diff -= 1440;
+
+  return diff;
+}
+
+/**
  * Parse Petpooja Attendance Excel/CSV buffer
  */
 export function parsePetpoojaAttendanceBuffer(buffer: Buffer, fileName: string): AttendanceParseResult {
@@ -302,7 +366,8 @@ export function parsePetpoojaAttendanceBuffer(buffer: Buffer, fileName: string):
     }
     distinctDates.add(isoDate);
 
-    const name = colMap.name !== undefined ? cleanText(row[colMap.name]) : '';
+    const rawName = colMap.name !== undefined ? cleanText(row[colMap.name]) : '';
+    const name = stripEmployeeStatusSuffix(rawName);
     const dept = colMap.dept !== undefined ? cleanText(row[colMap.dept]) : '';
     const desig = colMap.desig !== undefined ? cleanText(row[colMap.desig]) : '';
     const dayOfWeek = colMap.day !== undefined ? cleanText(row[colMap.day]) : '';
@@ -355,7 +420,7 @@ export function parsePetpoojaAttendanceBuffer(buffer: Buffer, fileName: string):
       shiftMultiplier,
       rawRow: {
         rawEmpId,
-        rawName: name,
+        rawName,
         rawDept: dept,
         rawDesig: desig,
         rawDate,

@@ -268,5 +268,9 @@
     "legendBikes": "Bikes",
     "legendNight": "Night Window ({label})",
     "carsPrefix": "Cars:"
+  },
+  "crossInsights": {
+    "sectionTitle": "Cross-Report Audit, Dues & Productivity Insights",
+    "sectionSubtitle": "Combined intelligence from Petpooja POS, KOT Process Time, Multi-Day Audits, and Attendo Attendance"
   }
 }

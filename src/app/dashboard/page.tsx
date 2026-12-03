@@ -79,10 +79,20 @@ export default function DashboardPage() {
       const low = (items || []).filter((i) => Number(i.current_quantity) <= Number(i.minimum_stock) && Number(i.minimum_stock) > 0);
       setLowStockItems(low);
 
-      // 6. Fetch attendance for date and active employee salaries
+      // 6. Fetch attendance for date and active non-exempt employee salaries
       const [{ data: activeEmps }, { data: attRecords }] = await Promise.all([
-        supabase.from('employees').select('id, monthly_salary').eq('employment_status', 'Active'),
-        supabase.from('attendance').select('status').eq('business_date', businessDate),
+        supabase
+          .from('employees')
+          .select('id, monthly_salary')
+          .eq('employment_status', 'Active')
+          .eq('is_attendance_exempt', false)
+          .eq('is_contractor_aggregate', false),
+        supabase
+          .from('attendance')
+          .select('status, employee:employees!inner(is_attendance_exempt, is_contractor_aggregate)')
+          .eq('business_date', businessDate)
+          .eq('employee.is_attendance_exempt', false)
+          .eq('employee.is_contractor_aggregate', false),
       ]);
 
       const activeList = activeEmps || [];

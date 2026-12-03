@@ -879,6 +879,19 @@
     "countPendingBadge": "गिनती लंबित",
     "verifiedCountBadge": "सत्यापित गिनती",
     "movementLoggedBadge": "स्टॉक निकासी दर्ज",
-    "countPendingNotice": "इस अवधि में {count} वस्तु(ओं) के लिए ओपनिंग और क्लोजिंग दोनों सत्यापित गिनती उपलब्ध नहीं हैं; केवल दर्ज निकासी दर्शाई जा रही है।"
+    "countPendingNotice": "इस अवधि में {count} वस्तु(ओं) के लिए ओपनिंग और क्लोजिंग दोनों सत्यापित गिनती उपलब्ध नहीं हैं; केवल दर्ज निकासी दर्शाई जा रही है।",
+    "cancelledKotLeakageTitle": "रद्द केओटी रसोई रिसाव",
+    "cancelledKotLeakageSubtitle": "रसोई केओटी में पंच होने के बाद रद्द किए गए आइटम — कच्चे माल की बर्बादी दिखाने हेतु बीओएम से मूल्यांकित।",
+    "cancelledLines": "रद्द केओटी पंक्तियाँ",
+    "cancelledQty": "रद्द व्यंजन मात्रा",
+    "menuValueLost": "रद्द मेन्यू मूल्य",
+    "estimatedBomWaste": "अनुमानित बीओएम लागत",
+    "dishCol": "व्यंजन",
+    "serversCol": "सर्वर",
+    "bomMapped": "बीओएम मैप",
+    "bomUnmapped": "अमैप्ड",
+    "rawMaterialImpact": "कच्चे माल की बर्बादी पर प्रभाव",
+    "wastedQtyCol": "बर्बाद मात्रा",
+    "noCancelledKots": "इस अवधि में कोई रद्द केओटी आइटम दर्ज नहीं है।"
   }
 }
