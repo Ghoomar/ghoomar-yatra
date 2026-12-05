@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardCheck, Search } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, ClipboardCheck, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { InventoryItemPicker } from './InventoryItemPicker';
@@ -14,11 +14,24 @@ import { countUnits, type CountSku, type CountPack, type CountUnit } from '@/lib
 
 const classes = ['CONSUMABLES', 'All', 'Food Raw Material', 'Non-Food Consumable', 'Physical Asset', 'Uniform'];
 type Location = { id: string; name: string; name_hi?: string };
+type UnitConflict = {
+  id: string; name: string; name_hi?: string; sku: string;
+  old_unit_id: string; old_symbol: string; new_unit_id: string; new_symbol: string; qty: string;
+};
 type Draft = {
   id: string; date: string; location: string | null; class: string; saved: string; version: number;
   scope: Record<string, string>; totals: Record<string, string>; status: string;
+  unit_conflicts?: UnitConflict[];
 };
-type Review = { stamp: string; variances: number; value: number; missing: {id: string; expected: number}[] };
+type ReviewMissing = {
+  id: string; name?: string; name_hi?: string; sku?: string;
+  category?: string; category_hi?: string; unit_symbol?: string;
+  expected: number; wac_cost?: number; value?: number;
+};
+type Review = {
+  stamp: string; variances: number; value: number; missing: ReviewMissing[];
+  counted_count?: number; total_count?: number; uncounted_zero_count?: number;
+};
 type ClosedCount = { id: string; business_date: string; closing_location: string | null; closing_class: string; closing_measured_on: string; approved_at: string };
 type HistoryLine = { item_id: string; name: string; name_hi?: string; sku: string; symbol: string; opening: number; purchases: number; physical: number; consumption: number; expected: number; entered: boolean };
 type Catalogue = {
@@ -73,12 +86,15 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [date, setDate] = useState(getTodayBusinessDate);
   const [location, setLocation] = useState('');
   const [itemClass, setClass] = useState('CONSUMABLES');
-  const [picker, setPicker] = useState<'all' | 'remaining' | null>(null);
+  const [picker, setPicker] = useState<'all' | 'remaining' | 'remaining_nonzero' | null>(null);
   const [item, setItem] = useState<CountSku | null>(null);
   const [editing, setEditing] = useState(false);
   const [quantity, setQuantity] = useState('');
   const [unitId, setUnitId] = useState('');
   const [review, setReview] = useState<Review | null>(null);
+  const [unitConflicts, setUnitConflicts] = useState<UnitConflict[]>([]);
+  const [nonzeroMissingIds, setNonzeroMissingIds] = useState<Set<string>>(new Set());
+  const [showZeroCountInfo, setShowZeroCountInfo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -117,9 +133,14 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   },[selectedCount,reload]);
 
   const groups = useMemo(() => (catalogue?.items || [])
-    .filter(i => draft && i.id in draft.scope && (picker !== 'remaining' || !(i.id in draft.totals)))
+    .filter(i => {
+      if (!draft || !(i.id in draft.scope)) return false;
+      if (picker === 'remaining') return !(i.id in draft.totals);
+      if (picker === 'remaining_nonzero') return !(i.id in draft.totals) && nonzeroMissingIds.has(i.id);
+      return true;
+    })
     .map(i => ({ id: i.id, name: i.name, name_hi: i.name_hi, group_code: i.item_code,
-      base_unit_id: i.unit_id, inventory_class: '', variants:[i] })), [catalogue, draft, picker]);
+      base_unit_id: i.unit_id, inventory_class: '', variants:[i] })), [catalogue, draft, picker, nonzeroMissingIds]);
   const aliases = useMemo(() => Object.fromEntries((catalogue?.items || []).map(i => [i.id, [
     ...(catalogue?.aliases[i.id] || []), ...(catalogue?.aliases[i.group_id || ''] || []),
   ]])), [catalogue]);
@@ -134,7 +155,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const progress = (d: Draft) => tr('progress',{ counted: Object.keys(d.totals).length, total: Object.keys(d.scope).length });
   const savedAt = (d: Draft) => tr('lastSaved',{ time: new Date(d.saved).toLocaleString(locale === 'hi' ? 'hi-IN-u-nu-latn' : 'en-IN') });
   const clearEntry = () => { setItem(null); setQuantity(''); setEditing(false); setPicker(null); };
-  const exit = () => { clearEntry(); setDraft(null); setReview(null); setReload(v => v+1); };
+  const exit = () => { clearEntry(); setDraft(null); setReview(null); setUnitConflicts([]); setReload(v => v+1); };
 
   async function act(action: string, args: Record<string,unknown> = {}) {
     if (guard.current) return;
@@ -145,11 +166,24 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     try {
       const result = await operation(action,{...payload, request: pending.current.request});
       pending.current = null;
-      if (action === 'review') { setShowMissing(false); setReview(result); return; }
+      if (action === 'review') {
+        if (result?.status === 'unit_conflicts') {
+          setUnitConflicts(result.unit_conflicts || []);
+          setReview(null);
+          return;
+        }
+        setUnitConflicts([]);
+        setShowMissing(false);
+        setShowZeroCountInfo(false);
+        setReview(result);
+        return;
+      }
       if (action === 'discard' || result?.status === 'approved') {
         exit(); setNotice(action === 'discard' ? 'discarded' : 'submitted'); return;
       }
-      setDraft(result); setSelectedCount(''); setReview(null);
+      setDraft(result);
+      setUnitConflicts(result?.unit_conflicts || []);
+      setSelectedCount(''); setReview(null);
       if (['add','replace','remove'].includes(action)) {
         clearEntry();
         if (action === 'add') setPicker('all');
@@ -233,6 +267,33 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           <Button type="button" variant="ghost" disabled={busy} onClick={clearEntry}>{t('common.cancel')}</Button>
         </form>}
       </section>
+      {unitConflicts.length > 0 && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 sm:p-5 space-y-3" role="alert">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="font-bold text-amber-950">{tr('unitConflictsTitle', { count: unitConflicts.length })}</h2>
+              <p className="text-sm text-amber-900 mt-0.5">{tr('unitConflictsDesc')}</p>
+            </div>
+          </div>
+          <ul className="divide-y divide-amber-200/80 rounded-lg border border-amber-200 bg-white">
+            {unitConflicts.map(uc => {
+              const sku = byId.get(uc.id);
+              return (
+                <li key={uc.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-stone-900">{getLocalizedMasterName(uc, locale)} <small className="font-mono text-stone-500">{uc.sku}</small></p>
+                    <p className="text-xs text-stone-600">{tr('unitConflictLine', { qty: uc.qty, oldUnit: uc.old_symbol, newUnit: uc.new_symbol })}</p>
+                  </div>
+                  <Button size="sm" variant="amber" disabled={busy || !sku} onClick={() => sku && select(sku, true)}>
+                    {tr('updateCount')}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       <section className={panel}><h2 className="font-bold">{tr('counted',{count:Object.keys(draft.totals).length})}</h2>
         {Object.entries(draft.totals).map(([id,qty])=>{const sku=byId.get(id);return <div key={id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2">
           <div><b>{getLocalizedMasterName(sku,locale)}</b><small className="block font-mono">{sku?.item_code}</small></div><strong>{fmt(id,qty)}</strong>
@@ -240,20 +301,132 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           <Button size="sm" variant="ghost" disabled={busy} onClick={()=>act('remove',{item:id})}>{tr('remove')}</Button></div>}</div>;})}
         {remaining>0 && <Button variant="outline" disabled={busy} onClick={()=>setPicker('remaining')}>{tr('remaining',{count:remaining})}</Button>}
       </section>
-      {review && <section className={panel}><h2 className="font-bold">{tr('review')}</h2><p>{tr('impact',{count:review.variances,value:formatINR(review.value)})}</p>
-        {!draft.location && review.variances>0 && <p>{tr('consolidatedReview')}</p>}
-        {review.missing.length>0 && <div className="space-y-3 rounded-lg bg-amber-50 p-3">
-          <p role="alert" className="font-semibold">{tr('warning',{count:review.missing.length})}</p><p>{tr('zeroEffect')}</p>
-          <Button variant="outline" onClick={()=>setShowMissing(v=>!v)}>{tr(showMissing?'hideMissing':'viewMissing')}</Button>
-          {showMissing && <ul className="space-y-2">{review.missing.map(row=><li key={row.id} className="border-t pt-2">
-            <strong>{getLocalizedMasterName(byId.get(row.id),locale)}</strong> <small>{byId.get(row.id)?.item_code}</small>
-            <p>{tr('zeroLine',{expected:fmt(row.id,row.expected),zero:fmt(row.id,0)})}</p></li>)}</ul>}
-        </div>}
-        <Button variant="outline" disabled={busy} onClick={()=>setReview(null)}>{tr('back')}</Button></section>}
+      {review && (
+        <div role="dialog" aria-modal="true" aria-label={tr('modalTitle')} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between gap-2 border-b border-stone-200 px-4 py-3 sm:px-6 bg-stone-50">
+              <div>
+                <h2 className="text-lg font-bold text-stone-900">{tr('modalTitle')}</h2>
+                <p className="text-xs sm:text-sm text-stone-600">
+                  {tr('modalSummary', {
+                    counted: review.counted_count ?? Object.keys(draft.totals).length,
+                    uncounted: (review.missing.length + (review.uncounted_zero_count ?? 0)) || remaining,
+                  })}
+                  {' · '}
+                  {tr('impact', { count: review.variances, value: formatINR(review.value) })}
+                </p>
+              </div>
+              <button type="button" aria-label={t('common.close')} onClick={() => setReview(null)} className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-200/70">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              {!draft.location && review.variances > 0 && (
+                <p className="rounded-lg bg-stone-100 p-3 text-sm text-stone-700">{tr('consolidatedReview')}</p>
+              )}
+
+              {review.missing.length > 0 ? (
+                <div className="space-y-3">
+                  <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-amber-950">
+                    <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="text-sm space-y-1">
+                      <p className="font-semibold">{tr('warning', { count: review.missing.length })}</p>
+                      <p>{tr('modalWarningBanner')}</p>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-stone-200">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead className="bg-stone-50 text-stone-600 border-b border-stone-200">
+                        <tr>
+                          <th className="px-3 py-2 font-semibold">{tr('colItem')}</th>
+                          <th className="px-3 py-2 font-semibold hidden sm:table-cell">{tr('colCategory')}</th>
+                          <th className="px-3 py-2 font-semibold text-right">{tr('colAppStock')}</th>
+                          <th className="px-3 py-2 font-semibold text-right">{tr('colEstValue')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {review.missing.map(row => {
+                          const sku = byId.get(row.id);
+                          const itemName = row.name ? getLocalizedMasterName({ name: row.name, name_hi: row.name_hi }, locale) : getLocalizedMasterName(sku, locale);
+                          const catName = row.category ? getLocalizedMasterName({ name: row.category, name_hi: row.category_hi }, locale) : '—';
+                          const estVal = row.value ?? (row.expected * (row.wac_cost ?? 0));
+                          return (
+                            <tr key={row.id} className="hover:bg-stone-50/70">
+                              <td className="px-3 py-2">
+                                <div className="font-medium text-stone-900">{itemName}</div>
+                                <div className="text-[11px] text-stone-500 sm:hidden">{catName}</div>
+                              </td>
+                              <td className="px-3 py-2 text-stone-600 hidden sm:table-cell">{catName}</td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold text-stone-900 whitespace-nowrap">
+                                {row.unit_symbol ? formatQuantity(Number(row.expected), row.unit_symbol, locale) : fmt(row.id, row.expected)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-stone-700 whitespace-nowrap">
+                                {formatINR(estVal)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-900">
+                  {tr('allUncountedZero')}
+                </p>
+              )}
+
+              {(review.uncounted_zero_count ?? 0) > 0 && (
+                <div className="rounded-xl border border-stone-200 bg-stone-50/70">
+                  <button
+                    type="button"
+                    onClick={() => setShowZeroCountInfo(v => !v)}
+                    className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs sm:text-sm font-medium text-stone-700"
+                  >
+                    <span>{tr('modalZeroCount', { count: review.uncounted_zero_count ?? 0 })}</span>
+                    {showZeroCountInfo ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  </button>
+                  {showZeroCountInfo && (
+                    <p className="border-t border-stone-200 px-3.5 py-2.5 text-xs text-stone-600">
+                      {tr('zeroEffect')}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2.5 border-t border-stone-200 bg-stone-50 px-4 py-3 sm:px-6">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  const ids = new Set(review.missing.map(m => m.id));
+                  setReview(null);
+                  if (ids.size > 0) {
+                    setNonzeroMissingIds(ids);
+                    setPicker('remaining_nonzero');
+                  }
+                }}
+              >
+                {review.missing.length > 0 ? tr('goBackAndCount') : tr('back')}
+              </Button>
+              <Button
+                variant="amber"
+                disabled={busy}
+                onClick={() => act('submit', { stamp: review.stamp, acknowledge_zero: review.missing.length > 0 })}
+              >
+                {review.missing.length > 0 ? tr('confirmAndSaveZero') : tr('submit')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap justify-between gap-3">
         <Button variant="ghost" disabled={busy} onClick={()=>{if(window.confirm(tr('confirmDiscard'))) act('discard');}}>{tr('discard')}</Button>
         <Button variant="amber" disabled={busy || !!item}
-          onClick={()=>act(review?'submit':'review',review?{stamp:review.stamp,acknowledge_zero:review.missing.length>0}:{})}>{tr(review?(review.missing.length?'confirmZero':'submit'):'review')}</Button></div>
+          onClick={()=>act('review',{})}>{tr('review')}</Button></div>
       {picker && <InventoryItemPicker groups={groups} aliases={aliases} onClose={()=>setPicker(null)} onSelect={g=>select(g.variants[0])} />}
     </>}
   </main>;

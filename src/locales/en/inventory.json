@@ -64,7 +64,22 @@
     "zeroLine": "Calculated stock {expected} · Closing if confirmed {zero}",
     "viewMissing": "View all uncounted positive-stock items",
     "hideMissing": "Hide uncounted items",
-    "confirmZero": "Confirm zero closings & submit"
+    "confirmZero": "Confirm zero closings & submit",
+    "unitConflictsTitle": "Items with updated stock units ({count})",
+    "unitConflictsDesc": "These already-counted items had their base unit changed in Item Master. Please confirm or re-enter their count in the new unit before submitting.",
+    "unitConflictLine": "Saved: {qty} {oldUnit} · Current unit: {newUnit}",
+    "updateCount": "Update / Confirm",
+    "modalTitle": "Pre-Submit Review",
+    "modalSummary": "{counted} counted · {uncounted} uncounted remaining",
+    "modalWarningBanner": "The following uncounted items currently have a stock balance in the app and will be marked as 0 stock if you confirm and save.",
+    "modalZeroCount": "{count} remaining uncounted items are already at 0 system stock",
+    "goBackAndCount": "Go Back & Count These",
+    "confirmAndSaveZero": "Confirm & Save (Mark Uncounted as 0)",
+    "colItem": "Item",
+    "colCategory": "Category",
+    "colAppStock": "App Stock",
+    "colEstValue": "Est. Value",
+    "allUncountedZero": "All remaining uncounted items are already at 0 system stock."
   },
   "catalogue": {
     "minimum": "Minimum stock",

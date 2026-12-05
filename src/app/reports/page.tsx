@@ -3,6 +3,7 @@
 import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -39,6 +40,10 @@ import { OperatingMetrics } from '@/components/marketing/OperatingMetrics';
 import { GateTimeAnalyticsChart } from '@/components/reports/GateTimeAnalyticsChart';
 import { CrossReportInsightsPanel } from '@/components/sales/CrossReportInsightsPanel';
 import { useI18n } from '@/lib/i18n/context';
+
+const MonthEndSummaryView = dynamic(() => import('@/components/reports/MonthEndSummaryView'), {
+  ssr: false,
+});
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { isSnacksStallOrder, isLanchoOrder, isTakeawayOrder, isDineInOrder } from '@/lib/sales/business-units';
 
@@ -58,7 +63,22 @@ const LPG_ITEM_ID = '195c1900-0002-4000-a000-000000000002';
 export default function ReportsPage() {
   const { t, locale } = useI18n();
   const supabase = createClient();
-  const [activeTab, setActiveTab] = useState<'sales' | 'inventory' | 'vendors'>('sales');
+  const [activeTab, setActiveTab] = useState<'sales' | 'inventory' | 'vendors' | 'month-end-summary'>('sales');
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    if (tabParam === 'sales' || tabParam === 'inventory' || tabParam === 'vendors' || tabParam === 'month-end-summary') {
+      setActiveTab(tabParam);
+    }
+  }, []);
+
+  const selectTab = (tab: 'sales' | 'inventory' | 'vendors' | 'month-end-summary') => {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', tab);
+    window.history.replaceState({}, '', url.toString());
+  };
 
   // Synchronized period state for Sales Line Graph & Sales Analytics (Single Source of Truth)
   const todayIST = getTodayBusinessDate();
@@ -817,7 +837,7 @@ async function fetchPagedRows<T = any>(
       {/* TOP-LEVEL NAVIGATION TABS */}
       <div className="flex border-b border-[#E7E2D8] gap-6 text-sm font-semibold overflow-x-auto">
         <button
-          onClick={() => setActiveTab('sales')}
+          onClick={() => selectTab('sales')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'sales'
               ? 'border-[#6B162E] text-[#6B162E]'
@@ -828,7 +848,7 @@ async function fetchPagedRows<T = any>(
           {t('reports.tabs.sales')}
         </button>
         <button
-          onClick={() => setActiveTab('inventory')}
+          onClick={() => selectTab('inventory')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'inventory'
               ? 'border-[#6B162E] text-[#6B162E]'
@@ -839,7 +859,7 @@ async function fetchPagedRows<T = any>(
           {t('reports.tabs.inventory')}
         </button>
         <button
-          onClick={() => setActiveTab('vendors')}
+          onClick={() => selectTab('vendors')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'vendors'
               ? 'border-[#6B162E] text-[#6B162E]'
@@ -848,6 +868,17 @@ async function fetchPagedRows<T = any>(
         >
           <ArrowRightLeft className="h-4 w-4" />
           {t('reports.tabs.vendors')}
+        </button>
+        <button
+          onClick={() => selectTab('month-end-summary')}
+          className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+            activeTab === 'month-end-summary'
+              ? 'border-[#6B162E] text-[#6B162E]'
+              : 'border-transparent text-stone-500 hover:text-stone-800'
+          }`}
+        >
+          <BarChart3 className="h-4 w-4" />
+          {t('reports.tabs.monthEndSummary')}
         </button>
       </div>
 
@@ -1790,6 +1821,8 @@ async function fetchPagedRows<T = any>(
           </CardContent>
         </Card>
       )}
+
+      {activeTab === 'month-end-summary' && <MonthEndSummaryView />}
     </div>
   );
 }
