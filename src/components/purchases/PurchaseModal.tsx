@@ -3,6 +3,21 @@
 import { PurchaseDetails } from './PurchaseDetails';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
+import { useAppRole } from '@/components/layout/AppShell';
+import {
+  loadPurchaseDraft,
+  savePurchaseDraft,
+  clearPurchaseDraft,
+  formatDraftRelativeTime,
+  hasMeaningfulDraftContent,
+} from '@/lib/purchases/draft';
+import {
+  PACKAGING_CONTAINER_PRESETS,
+  getItemPurchaseUnits,
+  getStandardConversionFactor,
+  getUnitDimensionSimple,
+  type ResolvedPurchaseUnit,
+} from '@/lib/inventory/purchase-units';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -22,7 +37,8 @@ import {
   Check,
   ChevronDown,
   AlertCircle,
-  ChevronRight,
+  RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
@@ -46,6 +62,7 @@ export interface PurchaseLineForm {
   quantity?: string | number | null;
   rate?: string | number | null;
   line_total?: string | number | null;
+  line_notes?: string;
   previous_rate?: number;
   previous_date?: string;
 }
@@ -68,6 +85,8 @@ interface PurchaseModalProps {
   selectedVendorId: string;
   setSelectedVendorId: (id: string) => void;
   onNewItemCreated?: (newItem: any, newGroup?: any) => void;
+  onPackagingUpdated?: (newPkg: any) => void;
+  onRefreshMasterData?: () => void;
   invoiceToEdit?: PurchaseInvoiceRecord | null;
   initialVendorId?: string | null;
   initialLines?: PurchaseLineForm[];
@@ -91,13 +110,18 @@ export function PurchaseModal({
   selectedVendorId,
   setSelectedVendorId,
   onNewItemCreated,
+  onPackagingUpdated,
+  onRefreshMasterData,
   invoiceToEdit,
   initialVendorId,
   initialLines,
 }: PurchaseModalProps) {
   const { t, locale } = useI18n();
+  const { user } = useAppRole();
+  const currentUserId = user?.id || null;
   const supabase = createClient();
   const isEdit = Boolean(invoiceToEdit?.id);
+  const isRequestConversion = !isEdit && Boolean(initialLines && initialLines.length > 0);
 
   // Invoice Header State
   const [purchaseDate, setPurchaseDate] = useState(businessDate || getTodayBusinessDate());
@@ -111,70 +135,188 @@ export function PurchaseModal({
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Sync state whenever modal opens or invoiceToEdit changes
+  // Per-user draft retention state
+  const [draftRestoredAt, setDraftRestoredAt] = useState<string | null>(null);
+  const [draftLastSavedAt, setDraftLastSavedAt] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
+  const hydratedContextRef = useRef<string>('');
+
+  // Keep a local merged copy of packagingUnits so newly created packs appear immediately
+  const [createdPackagings, setCreatedPackagings] = useState<any[]>([]);
+  const allPackagingUnits = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const p of packagingUnits || []) map.set(p.id, p);
+    for (const p of createdPackagings) if (!map.has(p.id)) map.set(p.id, p);
+    return Array.from(map.values());
+  }, [packagingUnits, createdPackagings]);
+
+  // Sync / Hydrate modal state only on open, edit-target switch, or authenticated-user switch
+  // (Never wipe active unsaved draft when master data or businessDate refreshes)
   useEffect(() => {
-    if (isOpen) {
-      setErrorMessage(null);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      hydratedContextRef.current = '';
+      return;
+    }
+
+    const ctxKey = isEdit
+      ? `edit:${invoiceToEdit?.id}`
+      : isRequestConversion
+      ? `req:${initialVendorId || ''}:${initialLines?.length || 0}`
+      : `new:${currentUserId || 'anon'}`;
+
+    if (wasOpenRef.current && hydratedContextRef.current === ctxKey) {
+      return;
+    }
+
+    wasOpenRef.current = true;
+    hydratedContextRef.current = ctxKey;
+    setErrorMessage(null);
+    setMatches([]);
+    setAcknowledged(false);
+
+    if (invoiceToEdit) {
       draftId.current = crypto.randomUUID();
+      setDraftRestoredAt(null);
+      setDraftLastSavedAt(null);
       setFreight(String(invoiceToEdit?.conveyance_amount || ''));
-      setMatches([]);
-      setAcknowledged(false);
-      if (invoiceToEdit) {
-        setSelectedVendorId(invoiceToEdit.vendor_id);
-        setPurchaseDate(invoiceToEdit.purchase_date);
-        setInvoiceNumber(invoiceToEdit.invoice_number || '');
-        setNotes((invoiceToEdit as any).notes || '');
+      setSelectedVendorId(invoiceToEdit.vendor_id);
+      setPurchaseDate(invoiceToEdit.purchase_date);
+      setInvoiceNumber(invoiceToEdit.invoice_number || '');
+      setNotes((invoiceToEdit as any).notes || '');
 
-        const mappedLines: PurchaseLineForm[] = (invoiceToEdit.lines || []).map((l: any) => {
-          const matchedItem = items.find((it) => it.id === l.item_id);
-          const matchedGroup = groups.find((g) => g.id === matchedItem?.group_id);
-          const canonicalUnit = (matchedItem?.unit?.symbol || 'kg').toLowerCase();
-          const baseUnitDisplay =
-            getLocalizedMasterSymbol(matchedItem?.unit, locale) ||
-            matchedItem?.unit?.symbol ||
-            l.unit_symbol ||
-            (locale === 'hi' ? 'किग्रा' : 'kg');
+      const mappedLines: PurchaseLineForm[] = (invoiceToEdit.lines || []).map((l: any) => {
+        const matchedItem = items.find((it) => it.id === l.item_id);
+        const matchedGroup = groups.find((g) => g.id === matchedItem?.group_id);
+        const canonicalUnit = (matchedItem?.unit?.symbol || 'kg').toLowerCase();
+        const baseUnitDisplay =
+          getLocalizedMasterSymbol(matchedItem?.unit, locale) ||
+          matchedItem?.unit?.symbol ||
+          l.unit_symbol ||
+          (locale === 'hi' ? 'किग्रा' : 'kg');
 
-          const usePack = Boolean(l.pack_unit_snapshot);
-          const qVal = usePack ? (l.pack_quantity ?? l.quantity) : l.quantity;
-          const rVal = usePack ? (l.pack_rate ?? l.rate) : l.rate;
+        const usePack = Boolean(l.pack_unit_snapshot);
+        const qVal = usePack ? (l.pack_quantity ?? l.quantity) : l.quantity;
+        const rVal = usePack ? (l.pack_rate ?? l.rate) : l.rate;
 
-          const itemDisp = formatInventoryItemDisplay(matchedItem || { name: l.item_name, brand_name_snapshot: l.brand_name_snapshot }, { locale });
-          return {
-            line_id: l.id,
-            item_id: l.item_id,
-            item_name: itemDisp.canonicalName || ((locale === 'hi' && matchedItem?.name_hi) ? matchedItem.name_hi : (l.item_name || matchedItem?.name || 'Item')),
-            brand_name: l.brand_name_snapshot || itemDisp.brandLabel || matchedItem?.brand_name || 'Generic',
-            group_name: (matchedGroup ? getLocalizedMasterName(matchedGroup, locale) : '') || itemDisp.canonicalName || getLocalizedMasterName(matchedItem,locale) || l.item_name,
-            base_unit_canonical: canonicalUnit,
-            base_unit_symbol: baseUnitDisplay,
-            use_pack: usePack,
-            packaging_unit_id: l.packaging_unit_id || null,
-            pack_unit: l.pack_unit_snapshot || baseUnitDisplay,
-            pack_quantity: usePack ? String(qVal) : '',
-            pack_rate: usePack ? String(rVal) : '',
-            conversion_factor: l.conversion_factor_snapshot ? Number(l.conversion_factor_snapshot) : 1,
-            quantity: String(l.quantity),
-            rate: String(l.rate),
-            line_total: l.total_amount ? String(l.total_amount) : '',
-          };
-        });
-        setLines(mappedLines);
+        const itemDisp = formatInventoryItemDisplay(matchedItem || { name: l.item_name, brand_name_snapshot: l.brand_name_snapshot }, { locale });
+        return {
+          line_id: l.id,
+          item_id: l.item_id,
+          item_name: itemDisp.canonicalName || ((locale === 'hi' && matchedItem?.name_hi) ? matchedItem.name_hi : (l.item_name || matchedItem?.name || 'Item')),
+          brand_name: l.brand_name_snapshot || itemDisp.brandLabel || matchedItem?.brand_name || 'Generic',
+          group_name: (matchedGroup ? getLocalizedMasterName(matchedGroup, locale) : '') || itemDisp.canonicalName || getLocalizedMasterName(matchedItem, locale) || l.item_name,
+          base_unit_canonical: canonicalUnit,
+          base_unit_symbol: baseUnitDisplay,
+          use_pack: usePack,
+          packaging_unit_id: l.packaging_unit_id || null,
+          pack_unit: l.pack_unit_snapshot || baseUnitDisplay,
+          pack_quantity: usePack ? String(qVal) : '',
+          pack_rate: usePack ? String(rVal) : '',
+          conversion_factor: l.conversion_factor_snapshot ? Number(l.conversion_factor_snapshot) : 1,
+          quantity: String(l.quantity),
+          rate: String(l.rate),
+          line_total: l.total_amount ? String(l.total_amount) : '',
+        };
+      });
+      setLines(mappedLines);
+    } else if (isRequestConversion) {
+      draftId.current = crypto.randomUUID();
+      setDraftRestoredAt(null);
+      setDraftLastSavedAt(null);
+      setFreight('');
+      setPurchaseDate(businessDate || getTodayBusinessDate());
+      setInvoiceNumber('');
+      setNotes('');
+      if (initialVendorId) setSelectedVendorId(initialVendorId);
+      setLines(initialLines || []);
+    } else {
+      const savedDraft = loadPurchaseDraft(currentUserId);
+      if (savedDraft) {
+        draftId.current = savedDraft.draftId || crypto.randomUUID();
+        setSelectedVendorId(savedDraft.selectedVendorId || '');
+        setPurchaseDate(savedDraft.purchaseDate || businessDate || getTodayBusinessDate());
+        setInvoiceNumber(savedDraft.invoiceNumber || '');
+        setFreight(savedDraft.freight || '');
+        setNotes(savedDraft.notes || '');
+        setLines(Array.isArray(savedDraft.lines) ? savedDraft.lines : []);
+        setDraftRestoredAt(savedDraft.savedAt);
+        setDraftLastSavedAt(savedDraft.savedAt);
       } else {
+        draftId.current = crypto.randomUUID();
+        setDraftRestoredAt(null);
+        setDraftLastSavedAt(null);
+        setFreight('');
         setPurchaseDate(businessDate || getTodayBusinessDate());
         setInvoiceNumber('');
         setNotes('');
-        if (initialVendorId) {
-          setSelectedVendorId(initialVendorId);
-        }
-        if (initialLines && initialLines.length > 0) {
-          setLines(initialLines);
-        } else {
-          setLines([]);
-        }
+        setSelectedVendorId(initialVendorId || '');
+        setLines([]);
       }
     }
-  }, [isOpen, invoiceToEdit, businessDate, initialVendorId, initialLines]);
+  }, [isOpen, invoiceToEdit?.id, isRequestConversion, currentUserId, initialVendorId, initialLines]);
+
+  // Debounced per-user draft auto-save + beforeunload flush
+  useEffect(() => {
+    if (!isOpen || isEdit || isRequestConversion || !currentUserId) return;
+    if (hydratedContextRef.current !== `new:${currentUserId}`) return;
+
+    const persistNow = () => {
+      const saved = savePurchaseDraft(currentUserId, {
+        draftId: draftId.current,
+        selectedVendorId,
+        purchaseDate,
+        businessDate,
+        invoiceNumber,
+        freight,
+        notes,
+        lines,
+      });
+      if (saved) {
+        setDraftLastSavedAt(saved.savedAt);
+      } else {
+        setDraftRestoredAt(null);
+        setDraftLastSavedAt(null);
+      }
+    };
+
+    const timer = window.setTimeout(persistNow, 250);
+    const onUnload = () => persistNow();
+    window.addEventListener('beforeunload', onUnload);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [
+    isOpen,
+    isEdit,
+    isRequestConversion,
+    currentUserId,
+    selectedVendorId,
+    purchaseDate,
+    businessDate,
+    invoiceNumber,
+    freight,
+    notes,
+    lines,
+  ]);
+
+  const handleDiscardDraft = () => {
+    if (!window.confirm(t('purchases.bills.confirmDiscardDraft'))) return;
+    clearPurchaseDraft(currentUserId);
+    draftId.current = crypto.randomUUID();
+    setSelectedVendorId('');
+    setPurchaseDate(businessDate || getTodayBusinessDate());
+    setInvoiceNumber('');
+    setFreight('');
+    setNotes('');
+    setLines([]);
+    setDraftRestoredAt(null);
+    setDraftLastSavedAt(null);
+    setMatches([]);
+    setAcknowledged(false);
+  };
 
   // Item Search Submodal State
   const [showItemSearch, setShowItemSearch] = useState(false);
@@ -199,9 +341,15 @@ export function PurchaseModal({
 
   // Unit & Packaging Selection Submodal State
   const [unitSelectLineIndex, setUnitSelectLineIndex] = useState<number | null>(null);
-  const [sizePromptPackType, setSizePromptPackType] = useState<string | null>(null);
-  const [customSizeValue, setCustomSizeValue] = useState('');
-  const [customSizeUnit, setCustomSizeUnit] = useState('g');
+  const [pkgCreatorOpen, setPkgCreatorOpen] = useState(false);
+  const [pkgMode, setPkgMode] = useState<'direct' | 'nested'>('direct');
+  const [pkgLabelPreset, setPkgLabelPreset] = useState<string>('Box');
+  const [pkgCustomLabel, setPkgCustomLabel] = useState('');
+  const [pkgDirectSize, setPkgDirectSize] = useState('');
+  const [pkgDirectUnit, setPkgDirectUnit] = useState('g');
+  const [pkgParentId, setPkgParentId] = useState('');
+  const [pkgUnitsPerParent, setPkgUnitsPerParent] = useState('');
+  const [pkgSaving, setPkgSaving] = useState(false);
 
   // Central Store Location lookup
   const centralStoreId = useMemo(() => {
@@ -309,8 +457,8 @@ export function PurchaseModal({
       variantItem.unit?.symbol ||
       (locale === 'hi' ? 'किग्रा' : 'kg');
 
-    // Determine default packaging
-    const itemPkgs = packagingUnits.filter((p) => (p.inventory_item_id || p.item_id) === variantItem.id);
+    // Determine default packaging (includes newly created units in allPackagingUnits)
+    const itemPkgs = allPackagingUnits.filter((p) => (p.inventory_item_id || p.item_id) === variantItem.id && p.is_active !== false);
     const defaultPkg = itemPkgs.find((p) => p.is_default) || itemPkgs[0];
 
     const varDisp = formatInventoryItemDisplay(variantItem, { locale });
@@ -609,113 +757,124 @@ export function PurchaseModal({
     }
   };
 
-  // Handler: Selecting / updating unit & packaging for a line
-  const handleSelectUnitOption = (
-    lineIdx: number,
-    optionType: 'base' | 'kg' | 'existing_pkg' | 'prompt_size',
-    pkgData?: any
-  ) => {
+  // Handler: Selecting any unified purchase unit (base / standard / packaging / legacy)
+  const handleSelectResolvedUnit = (lineIdx: number, opt: ResolvedPurchaseUnit) => {
     const nextLines = [...lines];
     const line = nextLines[lineIdx];
-    const canonical = (line.base_unit_canonical || 'kg').toLowerCase();
+    if (!line) return;
 
-    if (optionType === 'base') {
+    if (opt.kind === 'base') {
       line.use_pack = false;
       line.is_custom_pack = false;
       line.packaging_unit_id = null;
       line.conversion_factor = 1;
-      if (line.pack_quantity && !line.quantity) {
-        line.quantity = line.pack_quantity;
-      }
-      if (line.pack_rate && !line.rate) {
-        line.rate = line.pack_rate;
-      }
-      setLines(nextLines);
-      setUnitSelectLineIndex(null);
-    } else if (optionType === 'kg') {
-      const dim = getUnitDimension(canonical);
-      if (dim === 'volume') {
-        if (canonical === 'l') {
-          line.use_pack = false;
-          line.is_custom_pack = false;
-          line.packaging_unit_id = null;
-          line.pack_unit = 'L';
-          line.conversion_factor = 1;
-        } else {
-          line.use_pack = true;
-          line.is_custom_pack = false;
-          line.packaging_unit_id = null;
-          line.pack_unit = 'L';
-          line.conversion_factor = 1000;
-        }
-      } else if (dim === 'mass') {
-        if (canonical === 'kg') {
-          line.use_pack = false;
-          line.is_custom_pack = false;
-          line.packaging_unit_id = null;
-          line.pack_unit = 'kg';
-          line.conversion_factor = 1;
-        } else {
-          line.use_pack = true;
-          line.is_custom_pack = false;
-          line.packaging_unit_id = null;
-          line.pack_unit = 'kg';
-          line.conversion_factor = canonical === 'g' ? 1000 : 1000000;
-        }
-      } else {
-        // Count or other dimension: do not assign kg
-        return;
-      }
-
-      if (line.quantity && !line.pack_quantity) {
-        line.pack_quantity = line.quantity;
-      }
-      if (line.rate && !line.pack_rate) {
-        line.pack_rate = line.rate;
-      }
-      setLines(nextLines);
-      setUnitSelectLineIndex(null);
-    } else if (optionType === 'existing_pkg' && pkgData) {
+      if (line.pack_quantity && !line.quantity) line.quantity = line.pack_quantity;
+      if (line.pack_rate && !line.rate) line.rate = line.pack_rate;
+    } else {
       line.use_pack = true;
       line.is_custom_pack = false;
-      line.packaging_unit_id = pkgData.id;
-      line.pack_unit = pkgData.pack_unit_name || `${pkgData.pack_size_in_base_units} ${line.base_unit_symbol}`;
-      line.conversion_factor = Number(pkgData.pack_size_in_base_units) || 1;
-      if (pkgData.default_purchase_rate) {
-        line.previous_rate = Number(pkgData.default_purchase_rate);
+      line.packaging_unit_id = opt.packagingUnitId || null;
+      line.pack_unit = opt.kind === 'standard' ? opt.shortSymbol : opt.label;
+      line.conversion_factor = opt.factorToBase;
+      if (opt.defaultRate && opt.defaultRate > 0) {
+        line.previous_rate = opt.defaultRate;
       }
-      if (line.quantity && !line.pack_quantity) {
-        line.pack_quantity = line.quantity;
-      }
-      if (line.rate && !line.pack_rate) {
-        line.pack_rate = line.rate;
-      }
-      setLines(nextLines);
-      setUnitSelectLineIndex(null);
-    } else if (optionType === 'prompt_size' && pkgData) {
-      setSizePromptPackType(pkgData.type);
-      setCustomSizeValue('');
-      const dim = getUnitDimension(line.base_unit_canonical);
-      setCustomSizeUnit(dim === 'mass' ? 'g' : dim === 'volume' ? 'ml' : 'pcs');
+      if (line.quantity && !line.pack_quantity) line.pack_quantity = line.quantity;
+      if (line.rate && !line.pack_rate) line.pack_rate = line.rate;
     }
-  };
-
-  // Handler: Apply size from preset or custom input
-  const handleApplySize = (sizeStr: string, convFactor: number) => {
-    if (unitSelectLineIndex === null) return;
-    const nextLines = [...lines];
-    const line = nextLines[unitSelectLineIndex];
-
-    const typeLabel = sizePromptPackType || 'Pack';
-    line.use_pack = true;
-    line.is_custom_pack = true;
-    line.packaging_unit_id = null;
-    line.pack_unit = `${typeLabel} (${sizeStr})`;
-    line.conversion_factor = convFactor;
 
     setLines(nextLines);
-    setSizePromptPackType(null);
+    setPkgCreatorOpen(false);
     setUnitSelectLineIndex(null);
+  };
+
+  // Handler: Create & immediately persist direct or nested custom packaging unit
+  const handleCreateAndUsePackaging = async (lineIdx: number) => {
+    const line = lines[lineIdx];
+    if (!line) return;
+    const itemObj = items.find((it) => it.id === line.item_id);
+    const baseCanon = itemObj?.unit?.symbol || line.base_unit_canonical || 'unit';
+
+    const label = (pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel : pkgLabelPreset).trim();
+    if (!label) {
+      alert(t('inventory.modal.packLabelRequired'));
+      return;
+    }
+
+    const activeItemPacks = allPackagingUnits.filter(
+      (p) => (p.inventory_item_id || p.item_id) === line.item_id && p.is_active !== false
+    );
+
+    let computedBaseFactor = 0;
+    if (pkgMode === 'nested') {
+      const parentPkg = activeItemPacks.find((p) => p.id === pkgParentId);
+      const count = Number(pkgUnitsPerParent);
+      if (!parentPkg || !Number.isFinite(count) || count <= 0) {
+        alert(t('inventory.modal.packSizeRequired'));
+        return;
+      }
+      computedBaseFactor = Number((Number(parentPkg.pack_size_in_base_units) * count).toFixed(6));
+    } else {
+      const num = Number(pkgDirectSize);
+      if (!Number.isFinite(num) || num <= 0) {
+        alert(t('inventory.modal.packSizeRequired'));
+        return;
+      }
+      const stdF = getStandardConversionFactor(pkgDirectUnit, baseCanon);
+      computedBaseFactor = stdF !== null ? Number((num * stdF).toFixed(6)) : num;
+    }
+
+    setPkgSaving(true);
+    try {
+      const payload: Record<string, any> = {
+        inventory_item_id: line.item_id,
+        brand_name: (line.brand_name || itemObj?.brand_name || 'Generic').trim(),
+        pack_unit_name: label,
+        vendor_id: selectedVendorId || null,
+        is_default: false,
+      };
+      if (pkgMode === 'nested') {
+        payload.parent_packaging_unit_id = pkgParentId;
+        payload.units_per_parent = Number(pkgUnitsPerParent);
+      } else {
+        payload.pack_size_in_base_units = computedBaseFactor;
+      }
+
+      const res = await fetch('/api/inventory/packaging', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save purchase unit');
+
+      const createdPkg = data.packaging;
+      if (createdPkg) {
+        setCreatedPackagings((prev) => [...prev, createdPkg]);
+        onPackagingUpdated?.(createdPkg);
+      }
+
+      const nextLines = [...lines];
+      const target = nextLines[lineIdx];
+      target.use_pack = true;
+      target.is_custom_pack = false;
+      target.packaging_unit_id = createdPkg?.id || null;
+      target.pack_unit = createdPkg?.pack_unit_name || label;
+      target.conversion_factor = Number(createdPkg?.pack_size_in_base_units) || computedBaseFactor;
+      if (target.quantity && !target.pack_quantity) target.pack_quantity = target.quantity;
+      if (target.rate && !target.pack_rate) target.pack_rate = target.rate;
+
+      setLines(nextLines);
+      setPkgCreatorOpen(false);
+      setPkgCustomLabel('');
+      setPkgDirectSize('');
+      setPkgUnitsPerParent('');
+      setUnitSelectLineIndex(null);
+    } catch (err: any) {
+      alert(err.message || 'Failed to save purchase unit');
+    } finally {
+      setPkgSaving(false);
+    }
   };
 
   // Handlers for Dual Rate / Total-Amount Entry
@@ -868,8 +1027,8 @@ export function PurchaseModal({
           }
         }
 
-        // 2. Format payload lines
-        const payloadLines = lines.map((line) => {
+        // 2. Format payload lines (preserving exact entered order)
+        const payloadLines = lines.map((line, idx) => {
           let baseQty: number;
           let baseRate: number;
           let packQty: number | null = null;
@@ -910,6 +1069,7 @@ export function PurchaseModal({
             pack_quantity: packQty,
             pack_rate: packRate,
             conversion_factor_snapshot: convFactorSnapshot,
+            sort_order: idx,
           };
         });
 
@@ -926,11 +1086,18 @@ export function PurchaseModal({
           setAcknowledged(false);
           return;
         }
+        if (!isEdit && !isRequestConversion) {
+          clearPurchaseDraft(currentUserId);
+          setDraftRestoredAt(null);
+          setDraftLastSavedAt(null);
+        }
         onPurchaseSaved(result.purchase_number);
       }
       // Clean reset after successful purchase
       setInvoiceNumber('');
       setLines([]);
+      setFreight('');
+      setNotes('');
       setSelectedVendorId('');
       setPurchaseDate(businessDate || getTodayBusinessDate());
       onClose();
@@ -950,30 +1117,66 @@ export function PurchaseModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs">
       <div className="bg-white rounded-xl max-w-3xl w-full shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between bg-stone-50">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-amber-100 text-amber-800 rounded-lg">
+        <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between gap-2 bg-stone-50 shrink-0">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <div className="p-1.5 bg-amber-100 text-amber-800 rounded-lg shrink-0">
               <ShoppingBag className="h-4 w-4" />
             </div>
-            <div>
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-sm sm:text-base font-bold text-stone-900">
                 {isEdit
                   ? t('purchases.bills.editTitle', { number: invoiceToEdit?.purchase_number })
                   : t('purchases.bills.newPurchaseInvoice')}
               </h2>
+              {!isEdit && !isRequestConversion && (draftRestoredAt || draftLastSavedAt) && hasMeaningfulDraftContent({ selectedVendorId, invoiceNumber, freight, notes, lines }) && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100/90 border border-amber-300 text-[11px] font-medium text-amber-900">
+                  <span>
+                    {draftRestoredAt
+                      ? t('purchases.bills.draftRestoredPill', {
+                          time: formatDraftRelativeTime(draftLastSavedAt || draftRestoredAt, locale),
+                        })
+                      : t('purchases.bills.draftAutosavedPill', {
+                          time: formatDraftRelativeTime(draftLastSavedAt, locale),
+                        })}
+                  </span>
+                </span>
+              )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-200/60 transition-colors"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onRefreshMasterData && (
+              <button
+                type="button"
+                onClick={onRefreshMasterData}
+                title={t('purchases.bills.refreshItemsUnits')}
+                className="p-1.5 rounded-md text-stone-500 hover:text-amber-800 hover:bg-amber-50 transition-colors"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {!isEdit && !isRequestConversion && hasMeaningfulDraftContent({ selectedVendorId, invoiceNumber, freight, notes, lines }) && (
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold transition-colors"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>{t('purchases.bills.discardDraft')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-200/60 transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Content */}
-        <form onSubmit={handleSubmitPurchase} className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3.5 text-xs">
+        {/* Content + Sticky Footer */}
+        <form onSubmit={handleSubmitPurchase} className="flex-1 flex flex-col min-h-0">
+          <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3.5 text-xs">
           {errorMessage && (
             <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2 text-xs">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -1353,13 +1556,30 @@ export function PurchaseModal({
               <PurchaseDetails invoice={inv} /></details>)}
             <label className="flex items-center gap-2"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />{t('purchases.discovery.proceed')}</label>
           </aside>}
-          {/* Footer Area with Clearly Visible Total Bill & Save */}
-          <div className="border-t border-stone-200 pt-3 flex items-center justify-between">
-            <div>
-              <span className="text-xs text-stone-500 block">{t('purchases.bills.invoiceTotal')}</span>
-              <span className="text-lg sm:text-xl font-extrabold text-amber-700">
-                {formatINR(payable)}
-              </span>
+          </div>
+
+          {/* Sticky Action Bar (Pinned at bottom: + Add Item always accessible on desktop + Total + Save) */}
+          <div className="shrink-0 border-t border-stone-200 bg-white px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+            <div className="flex items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setActiveLineIndex(lines.length);
+                  setShowItemSearch(true);
+                }}
+                className="hidden sm:inline-flex items-center gap-1 border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100 font-bold text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{t('purchases.bills.addItem')}</span>
+              </Button>
+              <div>
+                <span className="text-[11px] text-stone-500 block leading-tight">{t('purchases.bills.invoiceTotal')}</span>
+                <span className="text-base sm:text-xl font-extrabold text-amber-700 leading-tight">
+                  {formatINR(payable)}
+                </span>
+              </div>
             </div>
 
             <div className="flex items-center gap-2">
@@ -1622,522 +1842,313 @@ export function PurchaseModal({
       )}
 
       {/* ======================================================== */}
-      {/* 4. Unit & Packaging Selection Submodal                   */}
+      {/* 4. Unified Purchase Unit & Flexible Packaging Submodal   */}
       {/* ======================================================== */}
-      {unitSelectLineIndex !== null && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl max-w-sm w-full p-4 space-y-3 shadow-2xl border border-stone-200 text-xs">
-            <div className="flex items-center justify-between border-b pb-2">
-              <div>
-                <h3 className="font-bold text-stone-900 text-sm">{t('purchases.bills.selectPurchaseUnit')}</h3>
-                <p className="text-[11px] text-stone-500">{lines[unitSelectLineIndex]?.item_name}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setUnitSelectLineIndex(null);
-                  setSizePromptPackType(null);
-                }}
-                className="text-stone-400 hover:text-stone-700"
-              >
-                ✕
-              </button>
-            </div>
+      {unitSelectLineIndex !== null && (() => {
+        const activeLine = lines[unitSelectLineIndex];
+        const lineItem = items.find((it) => it.id === activeLine?.item_id);
+        const resolvedUnits = lineItem
+          ? getItemPurchaseUnits(lineItem, units, allPackagingUnits, locale)
+          : [];
+        const baseSym = lineItem?.unit?.symbol || activeLine?.base_unit_canonical || 'unit';
+        const baseDim = getUnitDimensionSimple(baseSym);
+        const directMeasureOpts =
+          baseDim === 'mass' ? ['g', 'kg', 'mg'] : baseDim === 'volume' ? ['ml', 'L'] : ['pcs', 'dozen'];
+        const activePacksForNest = allPackagingUnits.filter(
+          (p) => (p.inventory_item_id || p.item_id) === activeLine?.item_id && p.is_active !== false
+        );
 
-            {/* If a packaging type was selected that needs a size prompt */}
-            {sizePromptPackType ? (
-              <div className="space-y-3">
-                <p className="font-semibold text-stone-800 text-xs">
-                  {sizePromptPackType === 'Box'
-                    ? t('purchases.bills.boxSizePrompt')
-                    : sizePromptPackType === 'Bottle'
-                    ? t('purchases.bills.bottleCapacityPrompt')
-                    : sizePromptPackType === 'Packet'
-                    ? t('purchases.bills.packSizePrompt')
-                    : t('purchases.bills.unitSizePrompt', { unit: sizePromptPackType })}
-                </p>
+        const previewDirectSize = (() => {
+          const n = Number(pkgDirectSize);
+          if (!Number.isFinite(n) || n <= 0) return null;
+          const std = getStandardConversionFactor(pkgDirectUnit || baseSym, baseSym);
+          return std !== null ? Number((n * std).toFixed(6)) : n;
+        })();
 
-                {/* Preset Options strictly classified by canonical dimension */}
-                <div className="grid grid-cols-2 gap-2">
-                  {getUnitDimension(lines[unitSelectLineIndex]?.base_unit_canonical) === 'mass' ? (
-                    lines[unitSelectLineIndex]?.base_unit_canonical === 'g' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('50 g', 50)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          50 g
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('100 g', 100)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          100 g
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('200 g', 200)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          200 g
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('500 g', 500)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          500 g
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('1 kg', 1000)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          1 kg
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('5 kg', 5000)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          5 kg
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('50 g', 0.05)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          50 g
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('100 g', 0.1)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          100 g
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('200 g', 0.2)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          200 g
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('500 g', 0.5)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          500 g
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('1 kg', 1)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          1 kg
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('5 kg', 5)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          5 kg
-                        </button>
-                      </>
-                    )
-                  ) : getUnitDimension(lines[unitSelectLineIndex]?.base_unit_canonical) === 'volume' ? (
-                    lines[unitSelectLineIndex]?.base_unit_canonical === 'ml' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('200 ml', 200)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          200 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('400 ml', 400)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          400 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('500 ml', 500)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          500 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('600 ml', 600)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          600 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('750 ml', 750)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          750 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('1 L', 1000)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          1 L
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('200 ml', 0.2)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          200 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('400 ml', 0.4)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          400 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('500 ml', 0.5)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          500 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('600 ml', 0.6)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          600 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('750 ml', 0.75)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          750 ml
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApplySize('1 L', 1)}
-                          className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                        >
-                          1 L
-                        </button>
-                      </>
-                    )
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleApplySize('10 pcs', 10)}
-                        className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                      >
-                        10 pcs
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApplySize('25 pcs', 25)}
-                        className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                      >
-                        25 pcs
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApplySize('50 pcs', 50)}
-                        className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                      >
-                        50 pcs
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApplySize('100 pcs', 100)}
-                        className="p-2 border rounded-lg bg-stone-50 hover:bg-amber-100 font-semibold text-stone-800 text-center"
-                      >
-                        100 pcs
-                      </button>
-                    </>
+        const previewNestedSize = (() => {
+          const p = activePacksForNest.find((x) => x.id === pkgParentId);
+          const cnt = Number(pkgUnitsPerParent);
+          if (!p || !Number.isFinite(cnt) || cnt <= 0) return null;
+          return Number((Number(p.pack_size_in_base_units) * cnt).toFixed(6));
+        })();
+
+        return (
+          <div className="fixed inset-0 z-70 flex items-center justify-center bg-black/50 p-4">
+            <div className="bg-white rounded-xl max-w-md w-full p-4 space-y-3 shadow-2xl border border-stone-200 text-xs max-h-[88vh] flex flex-col">
+              <div className="flex items-center justify-between border-b pb-2 shrink-0">
+                <div>
+                  <h3 className="font-bold text-stone-900 text-sm">{t('purchases.bills.selectPurchaseUnit')}</h3>
+                  <p className="text-[11px] text-stone-500">{activeLine?.item_name}</p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {onRefreshMasterData && (
+                    <button
+                      type="button"
+                      onClick={onRefreshMasterData}
+                      title={t('purchases.bills.refreshItemsUnits')}
+                      className="p-1 rounded text-stone-400 hover:text-amber-800 hover:bg-amber-50"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </button>
                   )}
-                </div>
-
-                {/* Custom Size Form */}
-                <div className="pt-2 border-t space-y-1.5">
-                  <label className="font-semibold text-stone-700">
-                    {t('purchases.bills.customSize')}
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      step="any"
-                      value={customSizeValue}
-                      onChange={(e) => setCustomSizeValue(e.target.value)}
-                      placeholder="250"
-                      className="flex-1 rounded border border-stone-300 p-1.5 text-xs text-stone-900 focus:outline-none"
-                    />
-                    <select
-                      value={customSizeUnit}
-                      onChange={(e) => setCustomSizeUnit(e.target.value)}
-                      className="rounded border border-stone-300 p-1.5 text-xs text-stone-900 bg-white"
-                    >
-                      {getUnitDimension(lines[unitSelectLineIndex]?.base_unit_canonical) === 'mass' ? (
-                        <>
-                          <option value="g">g</option>
-                          <option value="kg">kg</option>
-                        </>
-                      ) : getUnitDimension(lines[unitSelectLineIndex]?.base_unit_canonical) === 'volume' ? (
-                        <>
-                          <option value="ml">ml</option>
-                          <option value="L">L</option>
-                        </>
-                      ) : (
-                        <option value="pcs">pcs</option>
-                      )}
-                    </select>
-                    <Button
-                      type="button"
-                      variant="amber"
-                      size="sm"
-                      onClick={() => {
-                        const num = parseFloat(customSizeValue);
-                        if (!num || num <= 0) return;
-                        const canonical = (lines[unitSelectLineIndex]?.base_unit_canonical || 'kg').toLowerCase();
-                        const dim = getUnitDimension(canonical);
-                        let conv = num;
-                        if (dim === 'mass') {
-                          if (customSizeUnit === 'g') {
-                            conv = canonical === 'kg' ? num / 1000 : num;
-                          } else if (customSizeUnit === 'kg') {
-                            conv = canonical === 'kg' ? num : num * 1000;
-                          } else {
-                            alert(t('purchases.discovery.unitMismatch'));
-                            return;
-                          }
-                        } else if (dim === 'volume') {
-                          if (customSizeUnit === 'ml') {
-                            conv = canonical === 'l' ? num / 1000 : num;
-                          } else if (customSizeUnit === 'L' || customSizeUnit === 'l') {
-                            conv = canonical === 'l' ? num : num * 1000;
-                          } else {
-                            alert(t('purchases.discovery.unitMismatch'));
-                            return;
-                          }
-                        }
-                        handleApplySize(`${num} ${customSizeUnit}`, conv);
-                      }}
-                    >
-                      Set
-                    </Button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUnitSelectLineIndex(null);
+                      setPkgCreatorOpen(false);
+                    }}
+                    className="text-stone-400 hover:text-stone-700 p-1"
+                  >
+                    ✕
+                  </button>
                 </div>
               </div>
-            ) : (
-              <div className="space-y-2">
-                {/* 1. Base Unit Option (when base unit is not the primary large unit) */}
-                {(() => {
-                  const line = lines[unitSelectLineIndex];
-                  const dim = getUnitDimension(line?.base_unit_canonical);
-                  const isPrimaryLarge = (dim === 'mass' && line?.base_unit_canonical === 'kg') ||
-                                         (dim === 'volume' && line?.base_unit_canonical === 'l');
-                  if (isPrimaryLarge) return null;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'base')}
-                      className="w-full p-2.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-amber-50 text-left font-semibold text-stone-800 flex items-center justify-between"
-                    >
-                      <span>{line?.base_unit_symbol} ({t('purchases.bills.base')})</span>
-                      {!line?.use_pack && <Check className="h-4 w-4 text-emerald-600" />}
-                    </button>
-                  );
-                })()}
 
-                {/* 2. Primary Large Unit Option: kg for mass, L for volume */}
-                {(() => {
-                  const line = lines[unitSelectLineIndex];
-                  const dim = getUnitDimension(line?.base_unit_canonical);
-                  if (dim === 'mass') {
-                    return (
+              <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+                {!pkgCreatorOpen ? (
+                  <>
+                    {resolvedUnits.map((opt) => {
+                      const isSelected =
+                        opt.kind === 'base'
+                          ? !activeLine?.use_pack
+                          : opt.packagingUnitId
+                          ? activeLine?.use_pack && activeLine?.packaging_unit_id === opt.packagingUnitId
+                          : activeLine?.use_pack &&
+                            !activeLine?.packaging_unit_id &&
+                            (activeLine?.pack_unit || '').toLowerCase() === opt.shortSymbol.toLowerCase();
+
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => handleSelectResolvedUnit(unitSelectLineIndex, opt)}
+                          className={`w-full p-2.5 rounded-lg border text-left font-semibold flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? 'border-amber-400 bg-amber-50/90 text-amber-950'
+                              : 'border-stone-200 bg-stone-50 hover:bg-amber-50 text-stone-800'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-stone-900">{opt.label}</span>
+                              {opt.isDefault && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  {t('inventory.modal.defaultBadge')}
+                                </span>
+                              )}
+                              {opt.isNested && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-semibold">
+                                  {t('purchases.bills.nestedBadge')}
+                                </span>
+                              )}
+                            </div>
+                            {opt.nestingFormula && (
+                              <div className="text-[11px] font-normal text-stone-500 font-mono mt-0.5">
+                                {opt.nestingFormula}
+                              </div>
+                            )}
+                          </div>
+                          {isSelected && <Check className="h-4 w-4 text-emerald-600 shrink-0" />}
+                        </button>
+                      );
+                    })}
+
+                    <div className="pt-2 border-t border-stone-200">
                       <button
                         type="button"
-                        onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'kg')}
-                        className="w-full p-2.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-amber-50 text-left font-semibold text-stone-800 flex items-center justify-between"
+                        onClick={() => {
+                          setPkgCreatorOpen(true);
+                          setPkgMode('direct');
+                          setPkgLabelPreset(baseDim === 'volume' ? 'Bottle' : 'Box');
+                          setPkgCustomLabel('');
+                          setPkgDirectSize('');
+                          setPkgDirectUnit(baseSym);
+                          setPkgParentId(activePacksForNest[0]?.id || '');
+                          setPkgUnitsPerParent('');
+                        }}
+                        className="w-full p-2.5 rounded-lg border border-dashed border-amber-400 bg-amber-50/50 hover:bg-amber-100/70 text-amber-900 font-bold flex items-center justify-center gap-1.5 transition-colors"
                       >
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-stone-900">{t('purchases.discovery.kilogram')}</span>
-                          {line?.base_unit_canonical === 'g' && (
-                            <span className="text-[11px] text-stone-500 font-normal">
-                              (1 kg = 1,000 {line?.base_unit_symbol})
-                            </span>
-                          )}
-                          {line?.base_unit_canonical === 'kg' && (
-                            <span className="text-[11px] text-stone-500 font-normal">
-                              ({t('purchases.bills.base')})
-                            </span>
-                          )}
-                        </div>
-                        {((line?.use_pack && line?.pack_unit === 'kg') ||
-                          (!line?.use_pack && line?.base_unit_canonical === 'kg')) && (
-                          <Check className="h-4 w-4 text-emerald-600" />
-                        )}
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t('purchases.bills.addCustomOrNestedUnit')}</span>
                       </button>
-                    );
-                  }
-                  if (dim === 'volume') {
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'kg')}
-                        className="w-full p-2.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-amber-50 text-left font-semibold text-stone-800 flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-stone-900">{t('purchases.discovery.litre')}</span>
-                          {line?.base_unit_canonical === 'ml' && (
-                            <span className="text-[11px] text-stone-500 font-normal">
-                              (1 L = 1,000 {line?.base_unit_symbol})
-                            </span>
-                          )}
-                          {line?.base_unit_canonical === 'l' && (
-                            <span className="text-[11px] text-stone-500 font-normal">
-                              ({t('purchases.bills.base')})
-                            </span>
-                          )}
-                        </div>
-                        {((line?.use_pack && (line?.pack_unit === 'L' || line?.pack_unit === 'l')) ||
-                          (!line?.use_pack && line?.base_unit_canonical === 'l')) && (
-                          <Check className="h-4 w-4 text-emerald-600" />
-                        )}
-                      </button>
-                    );
-                  }
-                  return null;
-                })()}
-
-                {/* 3. Known Packaged Units for this Item */}
-                {packagingUnits
-                  .filter(
-                    (p) =>
-                      (p.inventory_item_id || p.item_id) === lines[unitSelectLineIndex]?.item_id &&
-                      p.pack_unit_name?.trim().toLowerCase() !== 'kg'
-                  )
-                  .map((pkg) => (
-                    <button
-                      key={pkg.id}
-                      type="button"
-                      onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'existing_pkg', pkg)}
-                      className="w-full p-2.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-amber-50 text-left font-semibold text-stone-800 flex items-center justify-between"
-                    >
-                      <span>
-                        📦 {pkg.pack_unit_name || `${pkg.pack_size_in_base_units} ${lines[unitSelectLineIndex]?.base_unit_symbol}`}
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <span className="text-[10px] font-bold text-stone-500 uppercase tracking-wider block mb-1.5">
+                        {t('inventory.modal.packContainerName')}
                       </span>
-                      {lines[unitSelectLineIndex]?.packaging_unit_id === pkg.id && (
-                        <Check className="h-4 w-4 text-emerald-600" />
-                      )}
-                    </button>
-                  ))}
+                      <div className="flex flex-wrap gap-1.5">
+                        {PACKAGING_CONTAINER_PRESETS.map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setPkgLabelPreset(preset)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                              pkgLabelPreset === preset
+                                ? 'bg-amber-700 text-white border-amber-700'
+                                : 'bg-stone-50 text-stone-700 border-stone-300 hover:bg-amber-50'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setPkgLabelPreset('CUSTOM')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                            pkgLabelPreset === 'CUSTOM'
+                              ? 'bg-amber-700 text-white border-amber-700'
+                              : 'bg-stone-50 text-stone-700 border-stone-300 hover:bg-amber-50'
+                          }`}
+                        >
+                          {t('inventory.modal.customLabelOption')}
+                        </button>
+                      </div>
+                    </div>
 
-                {/* 3. Relevant Generic Packaging Types */}
-                <div className="pt-2 border-t space-y-1.5">
-                  <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">
-                    {t('purchases.bills.customPackaging')}
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {getUnitDimension(lines[unitSelectLineIndex]?.base_unit_canonical) === 'mass' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'prompt_size', { type: 'Box' })}
-                          className="p-2 border rounded bg-stone-50 hover:bg-amber-100 font-bold text-center text-stone-800"
-                        >
-                          {locale === 'hi' ? 'बॉक्स' : 'Box'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'prompt_size', { type: 'Packet' })}
-                          className="p-2 border rounded bg-stone-50 hover:bg-amber-100 font-bold text-center text-stone-800"
-                        >
-                          {locale === 'hi' ? 'पैकेट' : 'Packet'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'prompt_size', { type: 'Bag' })}
-                          className="p-2 border rounded bg-stone-50 hover:bg-amber-100 font-bold text-center text-stone-800"
-                        >
-                          {locale === 'hi' ? 'बोरी / बैग' : 'Bag'}
-                        </button>
-                      </>
-                    ) : getUnitDimension(lines[unitSelectLineIndex]?.base_unit_canonical) === 'volume' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'prompt_size', { type: 'Bottle' })}
-                          className="p-2 border rounded bg-stone-50 hover:bg-amber-100 font-bold text-center text-stone-800"
-                        >
-                          {locale === 'hi' ? 'बोतल' : 'Bottle'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'prompt_size', { type: 'Can' })}
-                          className="p-2 border rounded bg-stone-50 hover:bg-amber-100 font-bold text-center text-stone-800"
-                        >
-                          {locale === 'hi' ? 'कैन' : 'Can'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'prompt_size', { type: 'Box' })}
-                          className="p-2 border rounded bg-stone-50 hover:bg-amber-100 font-bold text-center text-stone-800"
-                        >
-                          {locale === 'hi' ? 'केस' : 'Box / Case'}
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'prompt_size', { type: 'Box' })}
-                          className="p-2 border rounded bg-stone-50 hover:bg-amber-100 font-bold text-center text-stone-800"
-                        >
-                          {locale === 'hi' ? 'बॉक्स' : 'Box'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'prompt_size', { type: 'Packet' })}
-                          className="p-2 border rounded bg-stone-50 hover:bg-amber-100 font-bold text-center text-stone-800"
-                        >
-                          {locale === 'hi' ? 'पैकेट' : 'Packet'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectUnitOption(unitSelectLineIndex, 'prompt_size', { type: 'Case' })}
-                          className="p-2 border rounded bg-stone-50 hover:bg-amber-100 font-bold text-center text-stone-800"
-                        >
-                          {locale === 'hi' ? 'केस' : 'Case'}
-                        </button>
-                      </>
+                    {pkgLabelPreset === 'CUSTOM' && (
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          {t('inventory.modal.packContainerName')}
+                        </label>
+                        <input
+                          type="text"
+                          value={pkgCustomLabel}
+                          onChange={(e) => setPkgCustomLabel(e.target.value)}
+                          placeholder="e.g. Drum, Tub, Pouch"
+                          className="w-full rounded-lg border border-stone-300 p-2 text-xs"
+                          autoFocus
+                        />
+                      </div>
                     )}
+
+                    {activePacksForNest.length > 0 && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPkgMode('direct')}
+                          className={`flex-1 py-1.5 rounded-md border font-semibold ${
+                            pkgMode === 'direct' ? 'bg-stone-900 text-white border-stone-900' : 'bg-white text-stone-700 border-stone-300'
+                          }`}
+                        >
+                          {t('inventory.modal.directPackMode')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPkgMode('nested')}
+                          className={`flex-1 py-1.5 rounded-md border font-semibold ${
+                            pkgMode === 'nested' ? 'bg-stone-900 text-white border-stone-900' : 'bg-white text-stone-700 border-stone-300'
+                          }`}
+                        >
+                          {t('inventory.modal.nestedPackMode')}
+                        </button>
+                      </div>
+                    )}
+
+                    {pkgMode === 'nested' ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            {t('inventory.modal.unitsPerParent')}
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0.0001"
+                            value={pkgUnitsPerParent}
+                            onChange={(e) => setPkgUnitsPerParent(e.target.value)}
+                            placeholder="e.g. 12"
+                            className="w-full rounded-lg border border-stone-300 p-2 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            {t('inventory.modal.parentPackUnit')}
+                          </label>
+                          <select
+                            value={pkgParentId}
+                            onChange={(e) => setPkgParentId(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 p-2 text-xs bg-white"
+                          >
+                            <option value="">{t('inventory.modal.selectParentPack')}</option>
+                            {activePacksForNest.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.pack_unit_name} ({formatSmartQty(Number(p.pack_size_in_base_units), baseSym, locale, activeLine?.base_unit_symbol)})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-12 gap-2 items-end">
+                        <div className="col-span-7">
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            1 {pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel || 'Unit' : pkgLabelPreset} {t('inventory.modal.containsLabel')}
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0.0001"
+                            value={pkgDirectSize}
+                            onChange={(e) => setPkgDirectSize(e.target.value)}
+                            placeholder="e.g. 850"
+                            className="w-full rounded-lg border border-stone-300 p-2 text-xs font-mono"
+                          />
+                        </div>
+                        <div className="col-span-5">
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            {t('inventory.modal.measureUnitLabel')}
+                          </label>
+                          <select
+                            value={pkgDirectUnit || baseSym}
+                            onChange={(e) => setPkgDirectUnit(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 p-2 text-xs bg-white"
+                          >
+                            {directMeasureOpts.map((u) => (
+                              <option key={u} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
+                    {(pkgMode === 'nested' ? previewNestedSize : previewDirectSize) != null && (
+                      <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-mono font-semibold text-[11px]">
+                        1 {pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel || 'Unit' : pkgLabelPreset} ={' '}
+                        {formatSmartQty(
+                          (pkgMode === 'nested' ? previewNestedSize : previewDirectSize) || 0,
+                          baseSym,
+                          locale,
+                          activeLine?.base_unit_symbol
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex justify-end gap-2 pt-2 border-t border-stone-200">
+                      <Button type="button" variant="secondary" size="sm" onClick={() => setPkgCreatorOpen(false)} disabled={pkgSaving}>
+                        {t('purchases.bills.cancel')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="amber"
+                        size="sm"
+                        disabled={pkgSaving}
+                        onClick={() => handleCreateAndUsePackaging(unitSelectLineIndex)}
+                      >
+                        {pkgSaving ? t('purchases.bills.saving') : t('purchases.bills.saveAndUseUnit')}
+                      </Button>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
-            )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -173,7 +173,17 @@
     "deleteInvoiceWarning": "This will reverse inward stock from inventory, recalculate item WAC, and remove all associated ledger movements.",
     "errCannotDeleteAllocated": "Cannot delete purchase invoice {number}: payments of {amount} have been allocated to this invoice. Please delete or unlink the payment first.",
     "invoiceDeleted": "Purchase invoice {number} permanently deleted.",
-    "confirmDeleteInvoice": "Permanently Delete Invoice"
+    "confirmDeleteInvoice": "Permanently Delete Invoice",
+    "resumeDraftBtn": "Resume Draft ({count} items)",
+    "draftPillSaved": "Unsaved draft · {time}",
+    "draftRestoredPill": "Draft restored · saved {time}",
+    "draftAutosavedPill": "Draft saved · {time}",
+    "discardDraft": "Discard Draft",
+    "confirmDiscardDraft": "Discard this unsaved purchase invoice draft? All entered items and bill details will be cleared.",
+    "refreshItemsUnits": "Refresh items & purchase units",
+    "nestedBadge": "Nested",
+    "addCustomOrNestedUnit": "Add Custom / Nested Packaging Unit",
+    "saveAndUseUnit": "Save & Use Unit"
   },
   "tabs": {
     "vendors": "Vendors",

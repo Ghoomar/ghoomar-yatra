@@ -224,6 +224,7 @@ export default function VendorDetailPage({
           vendor_id,
           purchase_lines (
             id,
+            sort_order,
             item_id,
             quantity,
             rate,
@@ -255,7 +256,9 @@ export default function VendorDetailPage({
           (sum: number, a: any) => sum + (Number(a.amount_allocated) || 0),
           0
         );
-        const lines = (p.purchase_lines || []).map((l: any) => ({
+        const lines = [...(p.purchase_lines || [])]
+          .sort((a: any, b: any) => ((Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0)) || String(a.id).localeCompare(String(b.id))))
+          .map((l: any) => ({
           id: l.id,
           item_id: l.item_id,
           item_name: (locale === 'hi' && l.inventory_items?.name_hi) ? l.inventory_items.name_hi : (l.inventory_items?.name || 'Unknown Item'),

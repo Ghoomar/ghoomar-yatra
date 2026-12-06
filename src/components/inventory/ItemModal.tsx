@@ -1,14 +1,36 @@
 'use client';
 
 import { standardFactor } from '@/lib/sops/costing/units';
+import {
+  PACKAGING_CONTAINER_PRESETS,
+  getStandardConversionFactor,
+  getUnitDimensionSimple,
+} from '@/lib/inventory/purchase-units';
+import { formatSmartQty } from '@/lib/units/display-format';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
 import { createClient } from '@/lib/supabase/client';
-import { InventoryCategory, Unit } from '@/lib/types/database';
+import { Unit } from '@/lib/types/database';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
-import { X, Package, Check, AlertCircle, Tag, ArrowLeftRight, Trash2, Plus, Loader2 } from 'lucide-react';
+import { useAppRole } from '@/components/layout/AppShell';
+import {
+  X,
+  Package,
+  AlertCircle,
+  Tag,
+  ArrowLeftRight,
+  Trash2,
+  Plus,
+  Loader2,
+  Lock,
+  Pencil,
+  Layers,
+  ChevronDown,
+  ChevronUp,
+  Archive,
+} from 'lucide-react';
 
 import { logAuditAction } from '@/lib/audit-logger';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
@@ -17,8 +39,9 @@ import { formatNumber } from '@/lib/utils';
 interface ItemModalProps {
   isOpen: boolean;
   onClose: () => void;
-  item?: any | null; // existing item if editing
+  item?: any | null;
   onSaved?: (item: any) => void;
+  onPackagingUpdated?: (itemId: string, packagings: any[]) => void;
 }
 
 const INVENTORY_CLASSES = [
@@ -54,8 +77,10 @@ const REPLENISHMENT_FREQUENCIES = [
   'As Required',
 ];
 
-export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
+export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }: ItemModalProps) {
   const { t, locale } = useI18n();
+  const { role } = useAppRole();
+  const isAdminOrGm = ['Admin', 'Owner', 'General Manager'].includes(role || '');
   const supabase = createClient();
   const isEdit = Boolean(item?.id || item?.item_id);
   const itemId = item?.id || item?.item_id;
@@ -68,8 +93,8 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   const [categoryId, setCategoryId] = useState('');
   const [inventoryClass, setInventoryClass] = useState('Food Raw Material');
   const [accountingClassification, setAccountingClassification] = useState<string>('Grocery');
-  const [manualFactor,setManualFactor] = useState('1');
-  const [confirmed,setConfirmed] = useState(false);
+  const [manualFactor, setManualFactor] = useState('1');
+  const [confirmed, setConfirmed] = useState(false);
   const [unitId, setUnitId] = useState('');
   const [secondaryUnitId, setSecondaryUnitId] = useState('');
   const [conversionFactor, setConversionFactor] = useState<number>(1);
@@ -96,6 +121,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
     }
     setMinMaxUnitMode(newMode);
   };
+
   const [replenishmentFrequency, setReplenishmentFrequency] = useState('As Required');
   const [notes, setNotes] = useState('');
   const [isActive, setIsActive] = useState(true);
@@ -112,7 +138,38 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   const [newAliasType, setNewAliasType] = useState('colloquial');
   const [addingAlias, setAddingAlias] = useState(false);
 
-  // Conversions state
+  // Packaging Units state (single source of truth via item_packaging_units)
+  const [packagingsList, setPackagingsList] = useState<any[]>([]);
+  const [pendingPackagings, setPendingPackagings] = useState<any[]>([]);
+  const [loadingPackagings, setLoadingPackagings] = useState(false);
+  const [pkgFeedback, setPkgFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [showAddPkgForm, setShowAddPkgForm] = useState(false);
+  const [pkgFormMode, setPkgFormMode] = useState<'direct' | 'nested'>('direct');
+  const [pkgLabelPreset, setPkgLabelPreset] = useState<string>('Box');
+  const [pkgCustomLabel, setPkgCustomLabel] = useState('');
+  const [pkgBrandInput, setPkgBrandInput] = useState('');
+  const [pkgDirectSize, setPkgDirectSize] = useState('');
+  const [pkgDirectUnitSymbol, setPkgDirectUnitSymbol] = useState('');
+  const [pkgParentId, setPkgParentId] = useState('');
+  const [pkgUnitsPerParent, setPkgUnitsPerParent] = useState('');
+  const [pkgIsDefault, setPkgIsDefault] = useState(false);
+  const [savingPkg, setSavingPkg] = useState(false);
+
+  // Edit / Delete packaging sub-state
+  const [editingPkgId, setEditingPkgId] = useState<string | null>(null);
+  const [editPkgName, setEditPkgName] = useState('');
+  const [editPkgBrand, setEditPkgBrand] = useState('');
+  const [editPkgMode, setEditPkgMode] = useState<'direct' | 'nested'>('direct');
+  const [editPkgSize, setEditPkgSize] = useState('');
+  const [editPkgParentId, setEditPkgParentId] = useState('');
+  const [editPkgUnitsPerParent, setEditPkgUnitsPerParent] = useState('');
+  const [editPkgIsDefault, setEditPkgIsDefault] = useState(false);
+  const [editPkgConversionMode, setEditPkgConversionMode] = useState<'future_only' | 'recalculate_historical'>('future_only');
+  const [deletingPkgId, setDeletingPkgId] = useState<string | null>(null);
+  const [remapTargetId, setRemapTargetId] = useState<string>('');
+
+  // Recipe / cross-dimension conversions state (collapsed unless active)
+  const [showRecipeConversions, setShowRecipeConversions] = useState(false);
   const [conversionsList, setConversionsList] = useState<any[]>([]);
   const [loadingConversions, setLoadingConversions] = useState(false);
   const [convMultiplier, setConvMultiplier] = useState<string>('');
@@ -120,19 +177,56 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   const [convNotes, setConvNotes] = useState<string>('');
   const [addingConversion, setAddingConversion] = useState(false);
 
+  const baseUnitObj = useMemo(() => units.find((u) => u.id === unitId), [units, unitId]);
+  const secUnitObj = useMemo(() => units.find((u) => u.id === secondaryUnitId), [units, secondaryUnitId]);
+  const baseSymbol = baseUnitObj?.symbol || 'unit';
+  const baseSymbolHi = baseUnitObj?.symbol_hi || null;
+
+  // Automatically recognize and lock standard unit pairs (kg<->g, g<->mg, L<->ml, dozen<->pcs, 1:1)
+  const autoStdFactor = useMemo(() => {
+    if (!secondaryUnitId || secondaryUnitId === unitId) return 1;
+    if (!baseUnitObj?.symbol || !secUnitObj?.symbol) return null;
+    return getStandardConversionFactor(secUnitObj.symbol, baseUnitObj.symbol);
+  }, [secondaryUnitId, unitId, baseUnitObj?.symbol, secUnitObj?.symbol]);
+
+  const isSameUnit = !secondaryUnitId || secondaryUnitId === unitId;
+  const isLockedConversion = isSameUnit || autoStdFactor !== null;
+  const effectiveConversionFactor = isSameUnit ? 1 : autoStdFactor !== null ? autoStdFactor : conversionFactor;
+
+  useEffect(() => {
+    if (autoStdFactor !== null && !isSameUnit) {
+      setConversionFactor(autoStdFactor);
+    }
+  }, [autoStdFactor, isSameUnit]);
+
   const fetchAliases = async () => {
     if (!itemId) return;
     setLoadingAliases(true);
     try {
       const res = await fetch(`/api/inventory/aliases?item_id=${itemId}${item?.group_id ? `&group_id=${item.group_id}` : ''}`);
       const data = await res.json();
-      if (data.aliases) {
-        setAliasesList(data.aliases);
-      }
+      if (data.aliases) setAliasesList(data.aliases);
     } catch (e) {
       console.error('Error fetching aliases:', e);
     } finally {
       setLoadingAliases(false);
+    }
+  };
+
+  const fetchPackagings = async () => {
+    if (!itemId) return;
+    setLoadingPackagings(true);
+    try {
+      const res = await fetch(`/api/inventory/packaging?item_id=${itemId}`);
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.packagings)) {
+        setPackagingsList(data.packagings);
+        onPackagingUpdated?.(itemId, data.packagings);
+      }
+    } catch (e) {
+      console.error('Error fetching packagings:', e);
+    } finally {
+      setLoadingPackagings(false);
     }
   };
 
@@ -144,6 +238,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
       const data = await res.json();
       if (data.conversions) {
         setConversionsList(data.conversions);
+        if (data.conversions.length > 0) setShowRecipeConversions(true);
       }
     } catch (e) {
       console.error('Error fetching conversions:', e);
@@ -155,16 +250,279 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   useEffect(() => {
     if (isOpen && itemId) {
       fetchAliases();
+      fetchPackagings();
       fetchConversions();
     } else {
       setAliasesList([]);
+      setPackagingsList([]);
+      setPendingPackagings([]);
       setConversionsList([]);
       setNewAliasText('');
       setConvMultiplier('');
       setConvToUnit('');
       setConvNotes('');
+      setShowAddPkgForm(false);
+      setEditingPkgId(null);
+      setDeletingPkgId(null);
+      setPkgFeedback(null);
+      setShowRecipeConversions(false);
     }
   }, [isOpen, itemId, item?.group_id]);
+
+  // Keep pkgDirectUnitSymbol synced with base unit dimension when opening form
+  useEffect(() => {
+    if (!pkgDirectUnitSymbol && baseUnitObj?.symbol) {
+      setPkgDirectUnitSymbol(baseUnitObj.symbol);
+    }
+  }, [baseUnitObj?.symbol, pkgDirectUnitSymbol]);
+
+  const directSizeUnitOptions = useMemo(() => {
+    const dim = getUnitDimensionSimple(baseSymbol);
+    if (dim === 'mass') return ['g', 'kg', 'mg'];
+    if (dim === 'volume') return ['ml', 'L'];
+    return ['pcs', 'dozen'];
+  }, [baseSymbol]);
+
+  const computedDirectPackBaseSize = useMemo(() => {
+    const qty = Number(pkgDirectSize);
+    if (!Number.isFinite(qty) || qty <= 0) return null;
+    const sym = pkgDirectUnitSymbol || baseSymbol;
+    const f = getStandardConversionFactor(sym, baseSymbol);
+    return f !== null ? Number((qty * f).toFixed(6)) : qty;
+  }, [pkgDirectSize, pkgDirectUnitSymbol, baseSymbol]);
+
+  const activePackagings = useMemo(
+    () => (isEdit ? packagingsList : pendingPackagings).filter((p) => p.is_active !== false),
+    [isEdit, packagingsList, pendingPackagings]
+  );
+
+  const computedNestedPackBaseSize = useMemo(() => {
+    const count = Number(pkgUnitsPerParent);
+    const parent = activePackagings.find((p) => p.id === pkgParentId);
+    if (!parent || !Number.isFinite(count) || count <= 0) return null;
+    return Number((Number(parent.pack_size_in_base_units) * count).toFixed(6));
+  }, [pkgUnitsPerParent, pkgParentId, activePackagings]);
+
+  const handleAddPackaging = async () => {
+    const label = (pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel : pkgLabelPreset).trim();
+    if (!label) {
+      setPkgFeedback({ type: 'err', text: t('inventory.modal.packLabelRequired') });
+      return;
+    }
+
+    const brand = (pkgBrandInput || brandName || 'Generic').trim();
+
+    if (!isEdit) {
+      // Queue for creation immediately on item save
+      const size = pkgFormMode === 'nested' ? computedNestedPackBaseSize : computedDirectPackBaseSize;
+      if (!size || size <= 0) {
+        setPkgFeedback({ type: 'err', text: t('inventory.modal.packSizeRequired') });
+        return;
+      }
+      const tempRow = {
+        id: `pending-${Date.now()}`,
+        pack_unit_name: label,
+        brand_name: brand,
+        pack_size_in_base_units: size,
+        parent_packaging_unit_id: pkgFormMode === 'nested' ? pkgParentId : null,
+        units_per_parent: pkgFormMode === 'nested' ? Number(pkgUnitsPerParent) : null,
+        is_default: pkgIsDefault,
+        is_active: true,
+        usage_count: 0,
+      };
+      setPendingPackagings((prev) =>
+        pkgIsDefault
+          ? [...prev.map((x) => ({ ...x, is_default: false })), tempRow]
+          : [...prev, tempRow]
+      );
+      setShowAddPkgForm(false);
+      setPkgCustomLabel('');
+      setPkgDirectSize('');
+      setPkgUnitsPerParent('');
+      setPkgIsDefault(false);
+      setPkgFeedback(null);
+      return;
+    }
+
+    setSavingPkg(true);
+    setPkgFeedback(null);
+    try {
+      const payload: Record<string, any> = {
+        inventory_item_id: itemId,
+        brand_name: brand,
+        pack_unit_name: label,
+        is_default: pkgIsDefault,
+      };
+      if (pkgFormMode === 'nested') {
+        if (!pkgParentId || !Number(pkgUnitsPerParent) || Number(pkgUnitsPerParent) <= 0) {
+          throw new Error(t('inventory.modal.packSizeRequired'));
+        }
+        payload.parent_packaging_unit_id = pkgParentId;
+        payload.units_per_parent = Number(pkgUnitsPerParent);
+      } else {
+        if (!computedDirectPackBaseSize || computedDirectPackBaseSize <= 0) {
+          throw new Error(t('inventory.modal.packSizeRequired'));
+        }
+        payload.pack_size_in_base_units = computedDirectPackBaseSize;
+      }
+
+      const res = await fetch('/api/inventory/packaging', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to add purchase unit');
+      if (Array.isArray(data.packagings)) {
+        setPackagingsList(data.packagings);
+        onPackagingUpdated?.(itemId, data.packagings);
+      } else {
+        await fetchPackagings();
+      }
+      setShowAddPkgForm(false);
+      setPkgCustomLabel('');
+      setPkgDirectSize('');
+      setPkgUnitsPerParent('');
+      setPkgIsDefault(false);
+      setPkgFeedback({ type: 'ok', text: t('inventory.modal.packSaved') });
+    } catch (err: any) {
+      setPkgFeedback({ type: 'err', text: err.message || 'Failed to add purchase unit' });
+    } finally {
+      setSavingPkg(false);
+    }
+  };
+
+  const startEditPackaging = (pkg: any) => {
+    setEditingPkgId(pkg.id);
+    setEditPkgName(pkg.pack_unit_name || '');
+    setEditPkgBrand(pkg.brand_name || brandName || 'Generic');
+    setEditPkgMode(pkg.parent_packaging_unit_id ? 'nested' : 'direct');
+    setEditPkgSize(String(pkg.pack_size_in_base_units || ''));
+    setEditPkgParentId(pkg.parent_packaging_unit_id || '');
+    setEditPkgUnitsPerParent(pkg.units_per_parent != null ? String(pkg.units_per_parent) : '');
+    setEditPkgIsDefault(Boolean(pkg.is_default));
+    setEditPkgConversionMode('future_only');
+    setDeletingPkgId(null);
+    setPkgFeedback(null);
+  };
+
+  const handleSaveEditPackaging = async (pkg: any) => {
+    if (!editPkgName.trim()) {
+      setPkgFeedback({ type: 'err', text: t('inventory.modal.packLabelRequired') });
+      return;
+    }
+
+    if (!isEdit) {
+      const nextSize =
+        editPkgMode === 'nested'
+          ? (() => {
+              const p = pendingPackagings.find((x) => x.id === editPkgParentId);
+              return p ? Number(p.pack_size_in_base_units) * Number(editPkgUnitsPerParent) : 0;
+            })()
+          : Number(editPkgSize);
+      if (!nextSize || nextSize <= 0) {
+        setPkgFeedback({ type: 'err', text: t('inventory.modal.packSizeRequired') });
+        return;
+      }
+      setPendingPackagings((prev) =>
+        prev.map((x) =>
+          x.id === pkg.id
+            ? {
+                ...x,
+                pack_unit_name: editPkgName.trim(),
+                brand_name: editPkgBrand.trim() || 'Generic',
+                pack_size_in_base_units: nextSize,
+                parent_packaging_unit_id: editPkgMode === 'nested' ? editPkgParentId : null,
+                units_per_parent: editPkgMode === 'nested' ? Number(editPkgUnitsPerParent) : null,
+                is_default: editPkgIsDefault,
+              }
+            : editPkgIsDefault
+            ? { ...x, is_default: false }
+            : x
+        )
+      );
+      setEditingPkgId(null);
+      return;
+    }
+
+    setSavingPkg(true);
+    setPkgFeedback(null);
+    try {
+      const body: Record<string, any> = {
+        id: pkg.id,
+        pack_unit_name: editPkgName.trim(),
+        brand_name: editPkgBrand.trim() || 'Generic',
+        is_default: editPkgIsDefault,
+        conversion_mode: editPkgConversionMode,
+      };
+      if (editPkgMode === 'nested') {
+        if (!editPkgParentId || !Number(editPkgUnitsPerParent) || Number(editPkgUnitsPerParent) <= 0) {
+          throw new Error(t('inventory.modal.packSizeRequired'));
+        }
+        body.parent_packaging_unit_id = editPkgParentId;
+        body.units_per_parent = Number(editPkgUnitsPerParent);
+      } else {
+        const s = Number(editPkgSize);
+        if (!Number.isFinite(s) || s <= 0) throw new Error(t('inventory.modal.packSizeRequired'));
+        body.parent_packaging_unit_id = null;
+        body.units_per_parent = null;
+        body.pack_size_in_base_units = s;
+      }
+
+      const res = await fetch('/api/inventory/packaging', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update purchase unit');
+
+      if (Array.isArray(data.packagings)) {
+        setPackagingsList(data.packagings);
+        onPackagingUpdated?.(itemId, data.packagings);
+      }
+      setEditingPkgId(null);
+      setPkgFeedback({ type: 'ok', text: t('inventory.modal.packUpdated') });
+    } catch (err: any) {
+      setPkgFeedback({ type: 'err', text: err.message || 'Failed to update purchase unit' });
+    } finally {
+      setSavingPkg(false);
+    }
+  };
+
+  const handleDeletePackaging = async (pkg: any, mode: 'auto' | 'archive' | 'remap') => {
+    if (!isEdit) {
+      setPendingPackagings((prev) => prev.filter((x) => x.id !== pkg.id));
+      setDeletingPkgId(null);
+      return;
+    }
+    setSavingPkg(true);
+    setPkgFeedback(null);
+    try {
+      const res = await fetch('/api/inventory/packaging', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: pkg.id,
+          mode,
+          remap_to_id: mode === 'remap' ? remapTargetId : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to remove purchase unit');
+      if (Array.isArray(data.packagings)) {
+        setPackagingsList(data.packagings);
+        onPackagingUpdated?.(itemId, data.packagings);
+      }
+      setDeletingPkgId(null);
+      setRemapTargetId('');
+      setPkgFeedback({ type: 'ok', text: mode === 'archive' ? t('inventory.modal.packArchived') : t('inventory.modal.packDeleted') });
+    } catch (err: any) {
+      setPkgFeedback({ type: 'err', text: err.message || 'Failed to remove purchase unit' });
+    } finally {
+      setSavingPkg(false);
+    }
+  };
 
   const handleAddAlias = async () => {
     if (!newAliasText.trim() || !itemId) return;
@@ -193,9 +551,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   const handleDeleteAlias = async (aliasId: string) => {
     if (!window.confirm(t('inventory.modal.confirmDeleteAlias'))) return;
     try {
-      const res = await fetch(`/api/inventory/aliases?id=${aliasId}`, {
-        method: 'DELETE',
-      });
+      const res = await fetch(`/api/inventory/aliases?id=${aliasId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete alias');
       fetchAliases();
     } catch (err: any) {
@@ -209,7 +565,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
       return;
     }
     const currentBaseUnit = units.find((u) => u.id === unitId);
-    const baseSymbol = currentBaseUnit ? (currentBaseUnit.symbol || currentBaseUnit.name) : 'pkt';
+    const sym = currentBaseUnit ? currentBaseUnit.symbol || currentBaseUnit.name : 'pkt';
 
     setAddingConversion(true);
     try {
@@ -218,7 +574,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           inventory_item_id: itemId,
-          from_unit: baseSymbol.toLowerCase(),
+          from_unit: sym.toLowerCase(),
           to_unit: convToUnit.trim().toLowerCase(),
           conversion_factor: Number(convMultiplier),
           notes: convNotes.trim() || null,
@@ -240,9 +596,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   const handleDeleteConversion = async (convId: string) => {
     if (!window.confirm(t('inventory.modal.confirmDeleteConversion'))) return;
     try {
-      const res = await fetch(`/api/sops/conversions?id=${convId}`, {
-        method: 'DELETE',
-      });
+      const res = await fetch(`/api/sops/conversions?id=${convId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete conversion');
       fetchConversions();
     } catch (err: any) {
@@ -313,9 +667,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
         generateNextItemCode(inventoryClass, categoryId, cats);
       }
     }
-    if (isOpen) {
-      fetchMasters();
-    }
+    if (isOpen) fetchMasters();
   }, [isOpen, supabase]);
 
   useEffect(() => {
@@ -332,13 +684,21 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
       setInventoryClass(item.inventory_class || 'Food Raw Material');
       setAccountingClassification(item.accounting_classification || 'Other');
       setUnitId(item.unit_id || '');
-      setManualFactor('1'); setConfirmed(false);
+      setManualFactor('1');
+      setConfirmed(false);
       setSecondaryUnitId(item.secondary_unit_id || '');
       setConversionFactor(Number(item.conversion_factor) || 1);
       setStorageType(item.storage_type || 'Ambient');
       setMinimumStock(Number(item.minimum_stock) || 0);
       setPreferredStock(Number(item.preferred_stock) || 0);
-      setAbcClass(item.abc_class || (item.abc_risk === 'High Control' ? 'high_control' : item.abc_risk === 'Frequent Monitoring' ? 'frequent_monitoring' : 'routine_monitoring'));
+      setAbcClass(
+        item.abc_class ||
+          (item.abc_risk === 'High Control'
+            ? 'high_control'
+            : item.abc_risk === 'Frequent Monitoring'
+            ? 'frequent_monitoring'
+            : 'routine_monitoring')
+      );
       setMaxStockLevel(item.max_stock_level != null ? String(item.max_stock_level) : '');
       setShelfLifeDays(item.shelf_life_days != null ? String(item.shelf_life_days) : '');
       setMinMaxUnitMode('base');
@@ -375,9 +735,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
     setInventoryClass(newClass);
     setCategoryId('');
     setAccountingClassification(newClass === 'Food Raw Material' ? 'Grocery' : 'Other');
-    if (!isEdit) {
-      generateNextItemCode(newClass, '');
-    }
+    if (!isEdit) generateNextItemCode(newClass, '');
   };
 
   const handleCategoryChange = (newCatId: string) => {
@@ -386,18 +744,15 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
     if (cat?.default_accounting_classification) {
       setAccountingClassification(cat.default_accounting_classification);
     }
-    if (!isEdit) {
-      generateNextItemCode(inventoryClass, newCatId);
-    }
+    if (!isEdit) generateNextItemCode(inventoryClass, newCatId);
   };
 
   const changingUnit = Boolean(isEdit && item?.unit_id && unitId && item.unit_id !== unitId);
-  const oldSymbol = units.find(u=>u.id===item?.unit_id)?.symbol || '';
-  const newSymbol = units.find(u=>u.id===unitId)?.symbol || '';
-  const standard = standardFactor(oldSymbol,newSymbol);
+  const oldSymbol = units.find((u) => u.id === item?.unit_id)?.symbol || '';
+  const newSymbol = units.find((u) => u.id === unitId)?.symbol || '';
+  const standard = standardFactor(oldSymbol, newSymbol);
   const rebaseFactor = standard ?? Number(manualFactor);
   const stockBefore = Number(item?.current_stock ?? item?.current_quantity ?? 0);
-  const isSameUnit = !secondaryUnitId || secondaryUnitId === unitId;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -410,7 +765,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
       return;
     }
 
-    const parsedFactor = isSameUnit ? 1 : Number(conversionFactor);
+    const parsedFactor = Number(effectiveConversionFactor);
     if (isNaN(parsedFactor) || parsedFactor <= 0 || !isFinite(parsedFactor)) {
       setErrorMessage(t('inventory.modal.factorInvalid'));
       return;
@@ -420,15 +775,13 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
     setErrorMessage(null);
 
     try {
-      if (changingUnit && (!Number.isFinite(rebaseFactor) || rebaseFactor<=0 || (standard==null && !confirmed))) {
+      if (changingUnit && (!Number.isFinite(rebaseFactor) || rebaseFactor <= 0 || (standard == null && !confirmed))) {
         throw new Error(t('inventory.catalogue.confirm'));
       }
       const isFood = inventoryClass === 'Food Raw Material';
 
-      // Auto-link or create logical ingredient group for Food Raw Material
       let assignedGroupId = item?.group_id || null;
       if (isFood && (!isEdit || !assignedGroupId)) {
-        // Look for existing group by exact name
         const { data: existingGroup } = await supabase
           .from('logical_ingredient_groups')
           .select('id')
@@ -438,10 +791,8 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
         if (existingGroup?.id) {
           assignedGroupId = existingGroup.id;
         } else {
-          // Generate clean group code
           const rawCode = itemCode.trim() || name.trim().slice(0, 6).toUpperCase();
           const groupCode = rawCode.startsWith('GRP-') ? rawCode : `GRP-${rawCode}`;
-
           const { data: codeConflict } = await supabase
             .from('logical_ingredient_groups')
             .select('id')
@@ -449,7 +800,6 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
             .maybeSingle();
 
           const finalCode = codeConflict?.id ? `${groupCode}-${Date.now().toString().slice(-4)}` : groupCode;
-
           const { data: newGroup, error: groupErr } = await supabase
             .from('logical_ingredient_groups')
             .insert({
@@ -464,9 +814,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
             .select('id')
             .single();
 
-          if (!groupErr && newGroup?.id) {
-            assignedGroupId = newGroup.id;
-          }
+          if (!groupErr && newGroup?.id) assignedGroupId = newGroup.id;
         }
       }
 
@@ -509,31 +857,33 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
         updated_at: new Date().toISOString(),
       };
 
-      if (assignedGroupId) {
-        payload.group_id = assignedGroupId;
-      }
+      if (assignedGroupId) payload.group_id = assignedGroupId;
 
       let savedResult;
       if (isEdit && itemId) {
-        const { data, error } = changingUnit ? await (async () => {
-          const res = await fetch('/api/inventory/rebase', { method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({item_id:itemId,old_unit:item.unit_id,fields:payload,factor:rebaseFactor,confirmed,stock:stockBefore}) });
-          const result = await res.json();
-          return { data:result.item,error:res.ok ? null : new Error(result.error || t('inventory.modal.failedToSave')) };
-        })() : await supabase
-          .from('inventory_items')
-          .update(payload)
-          .eq('id', itemId)
-          .select()
-          .single();
+        const { data, error } = changingUnit
+          ? await (async () => {
+              const res = await fetch('/api/inventory/rebase', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  item_id: itemId,
+                  old_unit: item.unit_id,
+                  fields: payload,
+                  factor: rebaseFactor,
+                  confirmed,
+                  stock: stockBefore,
+                }),
+              });
+              const result = await res.json();
+              return { data: result.item, error: res.ok ? null : new Error(result.error || t('inventory.modal.failedToSave')) };
+            })()
+          : await supabase.from('inventory_items').update(payload).eq('id', itemId).select().single();
         if (error) throw error;
         savedResult = data;
 
         if (assignedGroupId) {
-          await supabase
-            .from('logical_ingredient_groups')
-            .update({ abc_risk: riskLabel })
-            .eq('id', assignedGroupId);
+          await supabase.from('logical_ingredient_groups').update({ abc_risk: riskLabel }).eq('id', assignedGroupId);
         }
 
         await logAuditAction({
@@ -558,10 +908,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
         savedResult = data;
 
         if (assignedGroupId) {
-          await supabase
-            .from('logical_ingredient_groups')
-            .update({ abc_risk: riskLabel })
-            .eq('id', assignedGroupId);
+          await supabase.from('logical_ingredient_groups').update({ abc_risk: riskLabel }).eq('id', assignedGroupId);
         }
 
         await logAuditAction({
@@ -570,6 +917,60 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
           entityId: data?.id,
           newValues: payload,
         });
+      }
+
+      const savedId = savedResult?.id || itemId;
+
+      // Keep custom default purchase unit synced to item_packaging_units (single source of truth)
+      if (savedId && !isSameUnit && secUnitObj && autoStdFactor === null && parsedFactor > 0) {
+        const matchingPkg = packagingsList.find(
+          (p) =>
+            p.is_active !== false &&
+            (p.pack_unit_id === secUnitObj.id ||
+              (p.pack_unit_name || '').trim().toLowerCase() === (secUnitObj.name || '').trim().toLowerCase()) &&
+            Math.abs(Number(p.pack_size_in_base_units) - parsedFactor) < 0.001
+        );
+        if (!matchingPkg) {
+          await fetch('/api/inventory/packaging', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              inventory_item_id: savedId,
+              brand_name: brandName.trim() || 'Generic',
+              pack_unit_name: secUnitObj.name,
+              pack_unit_id: secUnitObj.id,
+              pack_size_in_base_units: parsedFactor,
+              is_default: packagingsList.filter((p) => p.is_active !== false).length === 0,
+            }),
+          }).catch(() => {});
+        }
+      }
+
+      // Persist queued packaging units when creating a brand new item
+      if (!isEdit && savedId && pendingPackagings.length > 0) {
+        const tempIdToReal = new Map<string, string>();
+        for (const p of pendingPackagings) {
+          const resolvedParent = p.parent_packaging_unit_id
+            ? tempIdToReal.get(p.parent_packaging_unit_id) || p.parent_packaging_unit_id
+            : null;
+          const res = await fetch('/api/inventory/packaging', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              inventory_item_id: savedId,
+              brand_name: p.brand_name || brandName.trim() || 'Generic',
+              pack_unit_name: p.pack_unit_name,
+              pack_size_in_base_units: resolvedParent ? undefined : p.pack_size_in_base_units,
+              parent_packaging_unit_id: resolvedParent,
+              units_per_parent: resolvedParent ? p.units_per_parent : undefined,
+              is_default: p.is_default,
+            }),
+          }).catch(() => null);
+          if (res?.ok) {
+            const d = await res.json();
+            if (d?.packaging?.id) tempIdToReal.set(p.id, d.packaging.id);
+          }
+        }
       }
 
       if (onSaved) onSaved(savedResult);
@@ -583,45 +984,53 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
 
   if (!isOpen) return null;
 
-  // Filter categories by selected inventory class (active for new, or existing if editing)
   const filteredCategories = categories.filter(
     (c) => (c.is_active || c.id === categoryId) && (!c.inventory_class || c.inventory_class === inventoryClass || c.id === categoryId)
   );
 
+  const displayedPackagings = isEdit ? packagingsList : pendingPackagings;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto">
-      <div className="bg-white rounded-xl max-w-2xl w-full my-8 shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
+      <div className="bg-stone-50 rounded-2xl max-w-3xl w-full my-4 shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-amber-100 text-amber-800 rounded-lg">
+        <div className="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between bg-white shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 bg-amber-100 text-amber-800 rounded-lg shrink-0">
               <Package className="h-5 w-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-stone-900">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-stone-900 truncate">
                 {isEdit ? t('inventory.modal.editTitle', { name: item?.name }) : t('inventory.modal.addTitle')}
               </h2>
+              {isEdit && itemCode && (
+                <p className="text-[11px] font-mono text-stone-500">{itemCode}</p>
+              )}
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-200/60"
+            className="p-1.5 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+        {/* Scrollable Body */}
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
           {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2">
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
               <span>{errorMessage}</span>
             </div>
           )}
 
-          {/* Identification */}
-          <div className="space-y-3">
+          {/* CARD 1: Basic Info & Brand */}
+          <section className="bg-white rounded-xl border border-stone-200 p-4 shadow-2xs space-y-3">
+            <h3 className="font-bold text-stone-800 text-xs uppercase tracking-wider text-stone-500">
+              {t('inventory.modal.basicInfoSection')}
+            </h3>
             <BilingualNameInput
               englishName={name}
               onChangeEnglish={setName}
@@ -646,7 +1055,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                   value={itemCode}
                   onChange={(e) => setItemCode(e.target.value)}
                   placeholder={t('inventory.modal.codePlaceholder')}
-                  className="w-full rounded-md border border-stone-300 bg-stone-50 p-2 font-mono text-stone-900 focus:outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-stone-300 bg-stone-50 p-2 font-mono text-stone-900 focus:outline-none focus:border-amber-500"
                 />
               </div>
 
@@ -657,7 +1066,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                   value={brandName}
                   onChange={(e) => setBrandName(e.target.value)}
                   placeholder={t('purchases.discovery.brandExample')}
-                  className="w-full rounded-md border border-stone-300 bg-white p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-stone-300 bg-white p-2 text-stone-900 focus:outline-none focus:border-amber-500"
                 />
               </div>
 
@@ -666,7 +1075,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                 <select
                   value={inventoryClass}
                   onChange={(e) => handleClassChange(e.target.value)}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
                 >
                   {INVENTORY_CLASSES.map((c) => (
                     <option key={c} value={c}>
@@ -681,7 +1090,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                 <select
                   value={categoryId}
                   onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
                 >
                   <option value="">{t('inventory.modal.selectCategory')}</option>
                   {filteredCategories.map((c) => (
@@ -692,12 +1101,12 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                 </select>
               </div>
 
-              <div>
+              <div className="sm:col-span-2 lg:col-span-2">
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.classification')}</label>
                 <select
                   value={accountingClassification}
                   onChange={(e) => setAccountingClassification(e.target.value)}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
                 >
                   {ACCOUNTING_CLASSIFICATIONS.map((ac) => (
                     <option key={ac} value={ac}>
@@ -707,35 +1116,74 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                 </select>
               </div>
             </div>
-          </div>
+          </section>
 
-          {changingUnit && <fieldset className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
-            <legend className="font-bold">{t('inventory.catalogue.unitChange')}</legend>
-            {standard == null && <><p>{t('inventory.catalogue.warning')}</p>
-              <label className="block">{t('inventory.catalogue.factor')} <input type="number" min="0" step="any" required className="w-24 rounded border bg-white p-1"
-                value={manualFactor} onChange={e=>{setManualFactor(e.target.value);setConfirmed(false);}} /></label></>}
-            <p>{t('inventory.catalogue.preview')} <strong>{stockBefore.toLocaleString('en-IN',{maximumSignificantDigits:15})} {oldSymbol} → {(stockBefore*rebaseFactor).toLocaleString('en-IN',{maximumSignificantDigits:15})} {newSymbol}</strong></p>
-            {standard==null && <label><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} /> {t('inventory.catalogue.confirm')}</label>}
-          </fieldset>}
-          {/* Unit & Conversions */}
-          <div className="space-y-3 pt-2 border-t border-stone-100">
-            <h3 className="font-semibold text-stone-800">{t('inventory.modal.unitsPackaging')}</h3>
+          {changingUnit && (
+            <fieldset className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3.5">
+              <legend className="font-bold text-amber-950 px-1">{t('inventory.catalogue.unitChange')}</legend>
+              {standard == null && (
+                <>
+                  <p className="text-amber-900">{t('inventory.catalogue.warning')}</p>
+                  <label className="block">
+                    {t('inventory.catalogue.factor')}{' '}
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      required
+                      className="w-24 rounded border bg-white p-1"
+                      value={manualFactor}
+                      onChange={(e) => {
+                        setManualFactor(e.target.value);
+                        setConfirmed(false);
+                      }}
+                    />
+                  </label>
+                </>
+              )}
+              <p>
+                {t('inventory.catalogue.preview')}{' '}
+                <strong>
+                  {stockBefore.toLocaleString('en-IN', { maximumSignificantDigits: 15 })} {oldSymbol} →{' '}
+                  {(stockBefore * rebaseFactor).toLocaleString('en-IN', { maximumSignificantDigits: 15 })} {newSymbol}
+                </strong>
+              </p>
+              {standard == null && (
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" required checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{' '}
+                  {t('inventory.catalogue.confirm')}
+                </label>
+              )}
+            </fieldset>
+          )}
+
+          {/* CARD 2: Units & Unified Purchase Packaging */}
+          <section className="bg-white rounded-xl border border-stone-200 p-4 shadow-2xs space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-xs uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5 text-amber-600" />
+                {t('inventory.modal.unitsPackaging')}
+              </h3>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block font-medium text-stone-700 mb-1">
-                  {t('inventory.modal.unit')}
-                </label>
+                <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.unit')}</label>
                 <select
                   required
                   value={unitId}
                   onChange={(e) => {
                     const newUnit = e.target.value;
-                    setUnitId(newUnit); setManualFactor('1'); setConfirmed(false);
+                    setUnitId(newUnit);
+                    setManualFactor('1');
+                    setConfirmed(false);
+                    const nextBaseSym = units.find((u) => u.id === newUnit)?.symbol || '';
+                    setPkgDirectUnitSymbol(nextBaseSym);
                     if (!secondaryUnitId || secondaryUnitId === newUnit) {
                       setConversionFactor(1);
                     }
                   }}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
                 >
                   <option value="">{t('inventory.modal.selectUnit')}</option>
                   {units
@@ -749,9 +1197,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
               </div>
 
               <div>
-                <label className="block font-medium text-stone-700 mb-1">
-                  {t('inventory.modal.purchaseUnit')}
-                </label>
+                <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.purchaseUnit')}</label>
                 <select
                   value={secondaryUnitId}
                   onChange={(e) => {
@@ -759,66 +1205,642 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                     setSecondaryUnitId(newSec);
                     if (!newSec || newSec === unitId) {
                       setConversionFactor(1);
+                    } else {
+                      const newSecObj = units.find((u) => u.id === newSec);
+                      const std = getStandardConversionFactor(newSecObj?.symbol, baseUnitObj?.symbol);
+                      if (std !== null) setConversionFactor(std);
                     }
                   }}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
                 >
                   <option value="">{t('inventory.modal.sameAsBase')}</option>
                   {units
                     .filter((u) => u.is_active || u.id === secondaryUnitId)
                     .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {getLocalizedMasterName(u, locale)} ({getLocalizedMasterSymbol(u, locale)})
-                    </option>
-                  ))}
+                      <option key={u.id} value={u.id}>
+                        {getLocalizedMasterName(u, locale)} ({getLocalizedMasterSymbol(u, locale)})
+                      </option>
+                    ))}
                 </select>
               </div>
 
               <div>
-                <label className="block font-medium text-stone-700 mb-1">
-                  {t('inventory.modal.conversionFactor')}
+                <label className="block font-medium text-stone-700 mb-1 flex items-center gap-1">
+                  <span>{t('inventory.modal.conversionFactor')}</span>
+                  {isLockedConversion && !isSameUnit && (
+                    <Lock className="h-3 w-3 text-emerald-700 shrink-0" />
+                  )}
                 </label>
                 <input
                   type="number"
                   min="0.000001"
                   step="any"
-                  value={isSameUnit ? 1 : conversionFactor}
-                  disabled={isSameUnit}
+                  value={effectiveConversionFactor}
+                  disabled={isLockedConversion}
                   onChange={(e) => {
                     const val = e.target.value;
                     setConversionFactor(val === '' ? ('' as any) : parseFloat(val));
                   }}
                   placeholder="1.0"
-                  className={`w-full rounded-md border p-2 text-stone-900 focus:outline-none ${
-                    isSameUnit 
-                       ? 'bg-stone-100 border-stone-200 text-stone-500 cursor-not-allowed' 
-                      : 'border-stone-300 focus:border-amber-500 bg-white'
+                  className={`w-full rounded-lg border p-2 font-mono focus:outline-none ${
+                    isLockedConversion
+                      ? 'bg-stone-100 border-stone-200 text-stone-600 cursor-not-allowed'
+                      : 'border-stone-300 focus:border-amber-500 bg-white text-stone-900'
                   }`}
                 />
                 {isSameUnit && (
-                  <span className="text-[10px] text-stone-400 mt-0.5 block">
-                    {t('inventory.modal.fixedAtOne')}
-                  </span>
+                  <span className="text-[10px] text-stone-400 mt-0.5 block">{t('inventory.modal.fixedAtOne')}</span>
                 )}
               </div>
             </div>
 
             {!isSameUnit && secondaryUnitId && (
-              <div className="p-2.5 bg-amber-50/80 rounded-lg border border-amber-200/70 text-[11px] text-amber-800">
-                {t('inventory.modal.conversionFormula', {
-                  purchaseUnit: getLocalizedMasterName(units.find((u) => u.id === secondaryUnitId), locale) || 'Purchase Unit',
-                  factor: conversionFactor || 1,
-                  baseUnit: getLocalizedMasterSymbol(units.find((u) => u.id === unitId), locale) || 'Base Units',
-                })}
+              <div
+                className={`p-2.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${
+                  autoStdFactor !== null
+                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                    : 'bg-amber-50/80 border-amber-200 text-amber-900'
+                }`}
+              >
+                <span>
+                  {t('inventory.modal.conversionFormula', {
+                    purchaseUnit: getLocalizedMasterName(secUnitObj, locale) || 'Purchase Unit',
+                    factor: formatNumber(Number(effectiveConversionFactor) || 1),
+                    baseUnit: getLocalizedMasterSymbol(baseUnitObj, locale) || baseSymbol,
+                  })}
+                </span>
+                {autoStdFactor !== null && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0">
+                    <Lock className="h-2.5 w-2.5" />
+                    {t('inventory.modal.autoStandardBadge')}
+                  </span>
+                )}
               </div>
             )}
-          </div>
 
-          {/* Aliases & Search Synonyms Section */}
-          <div className="space-y-3 pt-3 border-t border-stone-100">
+            {/* Unified Purchase Packaging Definitions */}
+            <div className="pt-3 border-t border-stone-100 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-semibold text-stone-800 text-xs">
+                    {t('inventory.modal.purchaseUnitsTitle')}
+                  </span>
+                  <p className="text-[11px] text-stone-500">{t('inventory.modal.purchaseUnitsSubtitle')}</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setShowAddPkgForm((v) => !v);
+                    setPkgBrandInput(brandName || 'Generic');
+                    setPkgDirectUnitSymbol(baseSymbol);
+                    setPkgFeedback(null);
+                  }}
+                  className="h-7 text-[11px] shrink-0"
+                >
+                  <Plus className="h-3 w-3 mr-1" />
+                  {t('inventory.modal.addPurchaseUnit')}
+                </Button>
+              </div>
+
+              {pkgFeedback && (
+                <div
+                  className={`px-3 py-2 rounded-lg text-[11px] border ${
+                    pkgFeedback.type === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {pkgFeedback.text}
+                </div>
+              )}
+
+              {loadingPackagings ? (
+                <div className="flex items-center gap-1.5 text-stone-400 py-2">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>{t('inventory.modal.loadingPackagings')}</span>
+                </div>
+              ) : displayedPackagings.length === 0 ? (
+                <div className="text-[11px] text-stone-400 italic py-1.5 px-2.5 bg-stone-50 rounded-lg border border-dashed border-stone-200">
+                  {t('inventory.modal.noPackagingsYet')}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {displayedPackagings.map((pkg) => {
+                    const isEditingThis = editingPkgId === pkg.id;
+                    const isDeletingThis = deletingPkgId === pkg.id;
+                    const parentPkg = pkg.parent_packaging_unit_id
+                      ? displayedPackagings.find((p) => p.id === pkg.parent_packaging_unit_id)
+                      : null;
+                    const otherActiveForRemap = displayedPackagings.filter(
+                      (p) => p.id !== pkg.id && p.is_active !== false
+                    );
+
+                    const oldSizeNum = Number(pkg.pack_size_in_base_units);
+                    const newEditSizeNum =
+                      editPkgMode === 'nested'
+                        ? (() => {
+                            const p = displayedPackagings.find((x) => x.id === editPkgParentId);
+                            return p ? Number(p.pack_size_in_base_units) * Number(editPkgUnitsPerParent || 0) : 0;
+                          })()
+                        : Number(editPkgSize || 0);
+                    const editConversionChanged = Math.abs(newEditSizeNum - oldSizeNum) > 1e-6;
+
+                    return (
+                      <div
+                        key={pkg.id}
+                        className={`rounded-lg border p-2.5 space-y-2 ${
+                          pkg.is_active === false
+                            ? 'bg-stone-100/70 border-stone-200 opacity-65'
+                            : 'bg-stone-50/70 border-stone-200'
+                        }`}
+                      >
+                        {!isEditingThis ? (
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-stone-900">
+                                  1 {pkg.pack_unit_name}
+                                </span>
+                                <span className="text-stone-400">=</span>
+                                <span className="font-mono font-semibold text-amber-900 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                                  {parentPkg && pkg.units_per_parent
+                                    ? `${formatNumber(Number(pkg.units_per_parent))} × ${parentPkg.pack_unit_name} (${formatSmartQty(Number(pkg.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)})`
+                                    : formatSmartQty(Number(pkg.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)}
+                                </span>
+                                {pkg.brand_name && pkg.brand_name.toLowerCase() !== 'generic' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-stone-200/70 text-stone-700 text-[10px] font-medium">
+                                    {pkg.brand_name}
+                                  </span>
+                                )}
+                                {pkg.is_default && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                    {t('inventory.modal.defaultBadge')}
+                                  </span>
+                                )}
+                                {pkg.is_active === false && (
+                                  <span className="px-1.5 py-0.5 rounded bg-stone-200 text-stone-600 text-[10px] font-semibold">
+                                    {t('inventory.modal.archivedBadge')}
+                                  </span>
+                                )}
+                                {(pkg.usage_count || 0) > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-medium">
+                                    {t('inventory.modal.usedOnBills', { count: pkg.usage_count })}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {pkg.is_active !== false && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditPackaging(pkg)}
+                                  className="p-1 rounded text-stone-500 hover:text-amber-800 hover:bg-amber-50"
+                                  title={t('inventory.modal.editPurchaseUnit')}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if ((pkg.usage_count || 0) === 0) {
+                                      if (window.confirm(t('inventory.modal.confirmDeletePack'))) {
+                                        handleDeletePackaging(pkg, 'auto');
+                                      }
+                                    } else {
+                                      setDeletingPkgId(isDeletingThis ? null : pkg.id);
+                                      setRemapTargetId(otherActiveForRemap[0]?.id || '');
+                                    }
+                                  }}
+                                  className="p-1 rounded text-stone-400 hover:text-rose-600 hover:bg-rose-50"
+                                  title={t('inventory.modal.deletePurchaseUnit')}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          /* Inline Edit Packaging Form */
+                          <div className="space-y-2.5 bg-white p-2.5 rounded-lg border border-amber-200">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
+                                  {t('inventory.modal.packContainerName')}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editPkgName}
+                                  onChange={(e) => setEditPkgName(e.target.value)}
+                                  className="w-full rounded border border-stone-300 px-2 py-1 text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
+                                  {t('purchases.bills.brandName')}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editPkgBrand}
+                                  onChange={(e) => setEditPkgBrand(e.target.value)}
+                                  className="w-full rounded border border-stone-300 px-2 py-1 text-xs"
+                                />
+                              </div>
+                            </div>
+
+                            {displayedPackagings.filter((x) => x.id !== pkg.id && x.is_active !== false).length > 0 && (
+                              <div className="flex items-center gap-2 text-[11px]">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditPkgMode('direct')}
+                                  className={`px-2 py-0.5 rounded border font-semibold ${
+                                    editPkgMode === 'direct' ? 'bg-amber-700 text-white border-amber-700' : 'bg-white text-stone-700 border-stone-300'
+                                  }`}
+                                >
+                                  {t('inventory.modal.directPackMode')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditPkgMode('nested')}
+                                  className={`px-2 py-0.5 rounded border font-semibold ${
+                                    editPkgMode === 'nested' ? 'bg-amber-700 text-white border-amber-700' : 'bg-white text-stone-700 border-stone-300'
+                                  }`}
+                                >
+                                  {t('inventory.modal.nestedPackMode')}
+                                </button>
+                              </div>
+                            )}
+
+                            {editPkgMode === 'nested' ? (
+                              <div className="grid grid-cols-2 gap-2 items-end">
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
+                                    {t('inventory.modal.unitsPerParent')}
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    min="0.0001"
+                                    value={editPkgUnitsPerParent}
+                                    onChange={(e) => setEditPkgUnitsPerParent(e.target.value)}
+                                    className="w-full rounded border border-stone-300 px-2 py-1 text-xs font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
+                                    {t('inventory.modal.parentPackUnit')}
+                                  </label>
+                                  <select
+                                    value={editPkgParentId}
+                                    onChange={(e) => setEditPkgParentId(e.target.value)}
+                                    className="w-full rounded border border-stone-300 px-2 py-1 text-xs bg-white"
+                                  >
+                                    <option value="">{t('inventory.modal.selectParentPack')}</option>
+                                    {displayedPackagings
+                                      .filter((x) => x.id !== pkg.id && x.is_active !== false)
+                                      .map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.pack_unit_name} ({formatSmartQty(Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)})
+                                        </option>
+                                      ))}
+                                  </select>
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
+                                  1 {editPkgName || 'Unit'} = ({baseSymbol})
+                                </label>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0.0001"
+                                  value={editPkgSize}
+                                  onChange={(e) => setEditPkgSize(e.target.value)}
+                                  className="w-full rounded border border-stone-300 px-2 py-1 text-xs font-mono"
+                                />
+                              </div>
+                            )}
+
+                            {(pkg.usage_count || 0) > 0 && editConversionChanged && (
+                              <div className="p-2 rounded bg-amber-50 border border-amber-200 space-y-1 text-[11px] text-amber-950">
+                                <div className="font-semibold">
+                                  {t('inventory.modal.conversionImpactPrompt', { count: pkg.usage_count })}
+                                </div>
+                                <label className="flex items-start gap-1.5 cursor-pointer">
+                                  <input
+                                    type="radio"
+                                    name={`conv-mode-${pkg.id}`}
+                                    checked={editPkgConversionMode === 'future_only'}
+                                    onChange={() => setEditPkgConversionMode('future_only')}
+                                    className="mt-0.5"
+                                  />
+                                  <span>{t('inventory.modal.futureOnlyOption')}</span>
+                                </label>
+                                {isAdminOrGm && (
+                                  <label className="flex items-start gap-1.5 cursor-pointer">
+                                    <input
+                                      type="radio"
+                                      name={`conv-mode-${pkg.id}`}
+                                      checked={editPkgConversionMode === 'recalculate_historical'}
+                                      onChange={() => setEditPkgConversionMode('recalculate_historical')}
+                                      className="mt-0.5"
+                                    />
+                                    <span>{t('inventory.modal.recalculateHistoryOption')}</span>
+                                  </label>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                              <label className="flex items-center gap-1.5 text-[11px] text-stone-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={editPkgIsDefault}
+                                  onChange={(e) => setEditPkgIsDefault(e.target.checked)}
+                                />
+                                <span>{t('inventory.modal.setDefaultPack')}</span>
+                              </label>
+                              <div className="flex items-center gap-1.5">
+                                <Button type="button" variant="ghost" size="sm" onClick={() => setEditingPkgId(null)} className="h-7 text-[11px]">
+                                  {t('inventory.modal.cancel')}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="amber"
+                                  size="sm"
+                                  disabled={savingPkg}
+                                  onClick={() => handleSaveEditPackaging(pkg)}
+                                  className="h-7 text-[11px]"
+                                >
+                                  {savingPkg ? t('inventory.modal.saving') : t('inventory.modal.savePack')}
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {isDeletingThis && (
+                          <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 space-y-2 text-[11px] text-rose-900">
+                            <p className="font-semibold">
+                              {t('inventory.modal.deleteUsedPackPrompt', { count: pkg.usage_count })}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={savingPkg}
+                                onClick={() => handleDeletePackaging(pkg, 'archive')}
+                                className="h-7 text-[11px] bg-white"
+                              >
+                                <Archive className="h-3 w-3 mr-1" />
+                                {t('inventory.modal.archivePackBtn')}
+                              </Button>
+                              {otherActiveForRemap.length > 0 && (
+                                <div className="flex items-center gap-1.5">
+                                  <select
+                                    value={remapTargetId}
+                                    onChange={(e) => setRemapTargetId(e.target.value)}
+                                    className="rounded border border-rose-300 bg-white px-2 py-1 text-[11px]"
+                                  >
+                                    {otherActiveForRemap.map((alt) => (
+                                      <option key={alt.id} value={alt.id}>
+                                        {alt.pack_unit_name} ({formatSmartQty(Number(alt.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)})
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="danger"
+                                    disabled={savingPkg || !remapTargetId}
+                                    onClick={() => handleDeletePackaging(pkg, 'remap')}
+                                    className="h-7 text-[11px]"
+                                  >
+                                    {t('inventory.modal.remapAndDeleteBtn')}
+                                  </Button>
+                                </div>
+                              )}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setDeletingPkgId(null)}
+                                className="h-7 text-[11px]"
+                              >
+                                {t('inventory.modal.cancel')}
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Add Purchase Unit Form (Direct or Nested, any container preset or custom) */}
+              {showAddPkgForm && (
+                <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {PACKAGING_CONTAINER_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setPkgLabelPreset(preset)}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors ${
+                          pkgLabelPreset === preset
+                            ? 'bg-amber-700 text-white border-amber-700'
+                            : 'bg-white text-stone-700 border-stone-300 hover:bg-amber-50'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setPkgLabelPreset('CUSTOM')}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors ${
+                        pkgLabelPreset === 'CUSTOM'
+                          ? 'bg-amber-700 text-white border-amber-700'
+                          : 'bg-white text-stone-700 border-stone-300 hover:bg-amber-50'
+                      }`}
+                    >
+                      {t('inventory.modal.customLabelOption')}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {pkgLabelPreset === 'CUSTOM' && (
+                      <div>
+                        <label className="block text-[10px] font-semibold text-stone-700 mb-0.5">
+                          {t('inventory.modal.packContainerName')}
+                        </label>
+                        <input
+                          type="text"
+                          value={pkgCustomLabel}
+                          onChange={(e) => setPkgCustomLabel(e.target.value)}
+                          placeholder="e.g. Drum, Tub, Pouch"
+                          className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[10px] font-semibold text-stone-700 mb-0.5">
+                        {t('purchases.bills.brandName')}
+                      </label>
+                      <input
+                        type="text"
+                        value={pkgBrandInput}
+                        onChange={(e) => setPkgBrandInput(e.target.value)}
+                        placeholder={brandName || 'Generic'}
+                        className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {activePackagings.length > 0 && (
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setPkgFormMode('direct')}
+                        className={`px-2.5 py-1 rounded-md border font-semibold ${
+                          pkgFormMode === 'direct' ? 'bg-stone-900 text-white border-stone-900' : 'bg-white text-stone-700 border-stone-300'
+                        }`}
+                      >
+                        {t('inventory.modal.directPackMode')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPkgFormMode('nested')}
+                        className={`px-2.5 py-1 rounded-md border font-semibold ${
+                          pkgFormMode === 'nested' ? 'bg-stone-900 text-white border-stone-900' : 'bg-white text-stone-700 border-stone-300'
+                        }`}
+                      >
+                        {t('inventory.modal.nestedPackMode')}
+                      </button>
+                    </div>
+                  )}
+
+                  {pkgFormMode === 'nested' ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-stone-700 mb-0.5">
+                          {t('inventory.modal.unitsPerParent')}
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.0001"
+                          value={pkgUnitsPerParent}
+                          onChange={(e) => setPkgUnitsPerParent(e.target.value)}
+                          placeholder="e.g. 12"
+                          className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-stone-700 mb-0.5">
+                          {t('inventory.modal.parentPackUnit')}
+                        </label>
+                        <select
+                          value={pkgParentId}
+                          onChange={(e) => setPkgParentId(e.target.value)}
+                          className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="">{t('inventory.modal.selectParentPack')}</option>
+                          {activePackagings.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.pack_unit_name} ({formatSmartQty(Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-12 gap-2 items-end">
+                      <div className="col-span-7">
+                        <label className="block text-[10px] font-semibold text-stone-700 mb-0.5">
+                          1 {pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel || 'Unit' : pkgLabelPreset} {t('inventory.modal.containsLabel')}
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.0001"
+                          value={pkgDirectSize}
+                          onChange={(e) => setPkgDirectSize(e.target.value)}
+                          placeholder="e.g. 850"
+                          className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                        />
+                      </div>
+                      <div className="col-span-5">
+                        <label className="block text-[10px] font-semibold text-stone-700 mb-0.5">
+                          {t('inventory.modal.measureUnitLabel')}
+                        </label>
+                        <select
+                          value={pkgDirectUnitSymbol || baseSymbol}
+                          onChange={(e) => setPkgDirectUnitSymbol(e.target.value)}
+                          className="w-full rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs"
+                        >
+                          {directSizeUnitOptions.map((sym) => (
+                            <option key={sym} value={sym}>
+                              {sym}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  {(pkgFormMode === 'nested' ? computedNestedPackBaseSize : computedDirectPackBaseSize) != null && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-mono font-semibold">
+                      1 {pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel || 'Unit' : pkgLabelPreset} ={' '}
+                      {formatSmartQty(
+                        (pkgFormMode === 'nested' ? computedNestedPackBaseSize : computedDirectPackBaseSize) || 0,
+                        baseSymbol,
+                        locale,
+                        baseSymbolHi
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <label className="flex items-center gap-1.5 text-[11px] text-stone-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pkgIsDefault}
+                        onChange={(e) => setPkgIsDefault(e.target.checked)}
+                      />
+                      <span>{t('inventory.modal.setDefaultPack')}</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setShowAddPkgForm(false)} className="h-7 text-[11px]">
+                        {t('inventory.modal.cancel')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="amber"
+                        size="sm"
+                        disabled={savingPkg}
+                        onClick={handleAddPackaging}
+                        className="h-7 text-[11px]"
+                      >
+                        {savingPkg ? t('inventory.modal.saving') : t('inventory.modal.savePack')}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* CARD 3: Search Aliases */}
+          <section className="bg-white rounded-xl border border-stone-200 p-4 shadow-2xs space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 font-semibold text-stone-800">
-                <Tag className="h-4 w-4 text-amber-600" />
+              <div className="flex items-center gap-1.5 font-bold text-xs uppercase tracking-wider text-stone-500">
+                <Tag className="h-3.5 w-3.5 text-amber-600" />
                 <span>{t('inventory.modal.aliasesTitle')}</span>
                 {aliasesList.length > 0 && (
                   <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded-full">
@@ -827,22 +1849,17 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                 )}
               </div>
             </div>
-            <p className="text-[11px] text-stone-500 leading-snug">
-              {t('inventory.modal.aliasesSubtitle')}
-            </p>
+            <p className="text-[11px] text-stone-500 leading-snug">{t('inventory.modal.aliasesSubtitle')}</p>
 
             {isEdit ? (
               <div className="space-y-2 bg-stone-50/70 p-3 rounded-lg border border-stone-200">
-                {/* Existing Aliases Chips */}
                 {loadingAliases ? (
                   <div className="flex items-center gap-1.5 text-stone-400 py-2">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     <span>{t('inventory.modal.loadingAliases')}</span>
                   </div>
                 ) : aliasesList.length === 0 ? (
-                  <div className="text-stone-400 italic text-[11px] py-1">
-                    {t('inventory.modal.noAliases')}
-                  </div>
+                  <div className="text-stone-400 italic text-[11px] py-1">{t('inventory.modal.noAliases')}</div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
                     {aliasesList.map((al) => (
@@ -867,7 +1884,6 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                   </div>
                 )}
 
-                {/* Add Alias Form */}
                 <div className="flex items-center gap-2 pt-2 border-t border-stone-200/60">
                   <input
                     type="text"
@@ -901,11 +1917,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                     disabled={!newAliasText.trim() || addingAlias}
                     className="h-8 text-xs shrink-0 cursor-pointer"
                   >
-                    {addingAlias ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Plus className="h-3 w-3 mr-1" />
-                    )}
+                    {addingAlias ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3 mr-1" />}
                     {t('inventory.modal.addAlias')}
                   </Button>
                 </div>
@@ -915,139 +1927,13 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                 {t('inventory.modal.saveItemFirstForExtra')}
               </div>
             )}
-          </div>
+          </section>
 
-          {/* Unit Conversions Section (for Recipes & Packaging) */}
-          <div className="space-y-3 pt-3 border-t border-stone-100">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 font-semibold text-stone-800">
-                <ArrowLeftRight className="h-4 w-4 text-amber-600" />
-                <span>{t('inventory.modal.conversionsTitle')}</span>
-                {conversionsList.length > 0 && (
-                  <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded-full">
-                    {conversionsList.length}
-                  </span>
-                )}
-              </div>
-            </div>
-            <p className="text-[11px] text-stone-500 leading-snug">
-              {t('inventory.modal.conversionsSubtitle')}
-            </p>
-
-            {isEdit ? (
-              <div className="space-y-2 bg-stone-50/70 p-3 rounded-lg border border-stone-200">
-                {/* Existing Conversions List */}
-                {loadingConversions ? (
-                  <div className="flex items-center gap-1.5 text-stone-400 py-2">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>{t('inventory.modal.loadingConversions')}</span>
-                  </div>
-                ) : conversionsList.length === 0 ? (
-                  <div className="text-stone-400 italic text-[11px] py-1">
-                    {t('inventory.modal.noConversions')}
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
-                    {conversionsList.map((conv) => {
-                      const isItemTarget = Boolean(conv.inventory_item_id);
-                      return (
-                        <div
-                          key={conv.id}
-                          className="flex items-center justify-between p-2 rounded-md bg-white border border-stone-200 text-xs shadow-2xs"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              1 {conv.from_unit} = {conv.multiplier ?? conv.conversion_factor} {conv.to_unit}
-                            </span>
-                            <span className="text-[9px] uppercase tracking-wider font-semibold text-stone-500 bg-stone-100 px-1.5 py-0.5 rounded">
-                              {isItemTarget ? t('inventory.modal.itemLevel') : t('inventory.modal.groupLevel')}
-                            </span>
-                            {conv.notes && (
-                              <span className="text-[10px] text-stone-500 italic max-w-xs truncate">
-                                ({conv.notes})
-                              </span>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteConversion(conv.id)}
-                            className="text-stone-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
-                            title={t('inventory.modal.deleteConversion')}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Add Conversion Form */}
-                <div className="pt-2 border-t border-stone-200/60 space-y-2">
-                  <div className="grid grid-cols-12 gap-2 items-center">
-                    <div className="col-span-3 flex items-center bg-stone-100 rounded-md border border-stone-300 px-2 py-1.5 font-mono text-stone-700 text-xs">
-                      <span className="font-semibold mr-1">1</span>
-                      <span className="truncate">{units.find((u) => u.id === unitId)?.symbol || 'pkt'} =</span>
-                    </div>
-                    <div className="col-span-3">
-                      <input
-                        type="number"
-                        min="0.000001"
-                        step="any"
-                        value={convMultiplier}
-                        onChange={(e) => setConvMultiplier(e.target.value)}
-                        placeholder={t('inventory.modal.multiplierPlaceholder')}
-                        className="w-full rounded-md border border-stone-300 bg-white p-1.5 text-stone-900 focus:outline-none focus:border-amber-500 text-xs"
-                      />
-                    </div>
-                    <div className="col-span-3">
-                      <input
-                        type="text"
-                        value={convToUnit}
-                        onChange={(e) => setConvToUnit(e.target.value)}
-                        placeholder={t('inventory.modal.toUnitPlaceholder')}
-                        className="w-full rounded-md border border-stone-300 bg-white p-1.5 text-stone-900 focus:outline-none focus:border-amber-500 text-xs"
-                      />
-                    </div>
-                    <div className="col-span-3 flex justify-end">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleAddConversion}
-                        disabled={!convMultiplier || !convToUnit.trim() || addingConversion}
-                        className="w-full h-8 text-xs cursor-pointer"
-                      >
-                        {addingConversion ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <Plus className="h-3 w-3 mr-1" />
-                        )}
-                        {t('inventory.modal.addConversion')}
-                      </Button>
-                    </div>
-                  </div>
-                  <div>
-                    <input
-                      type="text"
-                      value={convNotes}
-                      onChange={(e) => setConvNotes(e.target.value)}
-                      placeholder={t('inventory.modal.conversionNotesPlaceholder')}
-                      className="w-full rounded-md border border-stone-300 bg-white p-1.5 text-stone-700 focus:outline-none focus:border-amber-500 text-[11px]"
-                    />
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="p-2.5 bg-stone-50 rounded-lg border border-dashed border-stone-300 text-stone-500 text-[11px]">
-                {t('inventory.modal.saveItemFirstForExtra')}
-              </div>
-            )}
-          </div>
-
-          {/* Storage & Replenishment */}
-          <div className="space-y-3 pt-2 border-t border-stone-100">
-            <h3 className="font-semibold text-stone-800">{t('inventory.modal.stockStorage')}</h3>
+          {/* CARD 4: Storage, ABC & Stock Thresholds */}
+          <section className="bg-white rounded-xl border border-stone-200 p-4 shadow-2xs space-y-3">
+            <h3 className="font-bold text-xs uppercase tracking-wider text-stone-500">
+              {t('inventory.modal.stockStorage')}
+            </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {inventoryClass === 'Food Raw Material' && (
                 <div>
@@ -1055,7 +1941,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                   <select
                     value={storageType}
                     onChange={(e) => setStorageType(e.target.value)}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                    className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
                   >
                     {STORAGE_TYPES.map((s) => (
                       <option key={s} value={s}>
@@ -1071,11 +1957,26 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                 <select
                   value={abcClass}
                   onChange={(e) => setAbcClass(e.target.value)}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
                 >
                   <option value="routine_monitoring">{t('inventory.abc.routineMonitoring')}</option>
                   <option value="frequent_monitoring">{t('inventory.abc.frequentMonitoring')}</option>
                   <option value="high_control">{t('inventory.abc.highControl')}</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.replenishment')}</label>
+                <select
+                  value={replenishmentFrequency}
+                  onChange={(e) => setReplenishmentFrequency(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
+                >
+                  {REPLENISHMENT_FREQUENCIES.map((r) => (
+                    <option key={r} value={r}>
+                      {t(`inventory.modal.replenishmentFrequencies.${r}`, { defaultValue: r })}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -1094,9 +1995,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                           type="button"
                           onClick={() => switchMinMaxMode('base')}
                           className={`px-2 py-0.5 rounded font-bold transition-all ${
-                            minMaxUnitMode === 'base'
-                              ? 'bg-amber-700 text-white shadow-2xs'
-                              : 'bg-white text-stone-700 border hover:bg-stone-50'
+                            minMaxUnitMode === 'base' ? 'bg-amber-700 text-white shadow-2xs' : 'bg-white text-stone-700 border hover:bg-stone-50'
                           }`}
                         >
                           {t('inventory.modal.enterInBase')} ({unitSymbolDisplay})
@@ -1105,9 +2004,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                           type="button"
                           onClick={() => switchMinMaxMode('kilo_liter')}
                           className={`px-2 py-0.5 rounded font-bold transition-all ${
-                            minMaxUnitMode === 'kilo_liter'
-                              ? 'bg-amber-700 text-white shadow-2xs'
-                              : 'bg-white text-stone-700 border hover:bg-stone-50'
+                            minMaxUnitMode === 'kilo_liter' ? 'bg-amber-700 text-white shadow-2xs' : 'bg-white text-stone-700 border hover:bg-stone-50'
                           }`}
                         >
                           {unitSymbolDisplay === 'g' ? t('inventory.modal.enterInKg') : t('inventory.modal.enterInL')}
@@ -1132,7 +2029,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                         value={minimumStock || ''}
                         onChange={(e) => setMinimumStock(parseFloat(e.target.value) || 0)}
                         placeholder="0"
-                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 font-mono"
+                        className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 font-mono"
                       />
                     </div>
 
@@ -1153,7 +2050,19 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                         value={maxStockLevel}
                         onChange={(e) => setMaxStockLevel(e.target.value)}
                         placeholder="0"
-                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 font-mono"
+                        className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.preferredStock')}</label>
+                      <input
+                        type="number"
+                        step="0.001"
+                        value={preferredStock || ''}
+                        onChange={(e) => setPreferredStock(parseFloat(e.target.value) || 0)}
+                        placeholder="0"
+                        className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 font-mono"
                       />
                     </div>
 
@@ -1166,44 +2075,136 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                         value={shelfLifeDays}
                         onChange={(e) => setShelfLifeDays(e.target.value)}
                         placeholder="e.g. 7"
-                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 font-mono"
+                        className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 font-mono"
                       />
                     </div>
                   </>
                 );
               })()}
-
-              <div>
-                <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.preferredStock')}</label>
-                <input
-                  type="number"
-                  step="0.001"
-                  value={preferredStock || ''}
-                  onChange={(e) => setPreferredStock(parseFloat(e.target.value) || 0)}
-                  placeholder="0"
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 font-mono"
-                />
-              </div>
             </div>
+          </section>
 
-            <div>
-              <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.replenishment')}</label>
-              <select
-                value={replenishmentFrequency}
-                onChange={(e) => setReplenishmentFrequency(e.target.value)}
-                className="w-full sm:w-1/2 rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+          {/* CARD 5: Collapsible Recipe / Cross-Dimension Conversions */}
+          {isEdit && (
+            <section className="bg-white rounded-xl border border-stone-200 shadow-2xs overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowRecipeConversions((v) => !v)}
+                className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-stone-50"
               >
-                {REPLENISHMENT_FREQUENCIES.map((r) => (
-                  <option key={r} value={r}>
-                    {t(`inventory.modal.replenishmentFrequencies.${r}`, { defaultValue: r })}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+                <div className="flex items-center gap-1.5 font-bold text-xs uppercase tracking-wider text-stone-500">
+                  <ArrowLeftRight className="h-3.5 w-3.5 text-amber-600" />
+                  <span>{t('inventory.modal.conversionsTitle')}</span>
+                  {conversionsList.length > 0 && (
+                    <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.2 rounded-full">
+                      {conversionsList.length}
+                    </span>
+                  )}
+                </div>
+                {showRecipeConversions ? <ChevronUp className="h-4 w-4 text-stone-400" /> : <ChevronDown className="h-4 w-4 text-stone-400" />}
+              </button>
 
-          {/* Notes & Active Status */}
-          <div className="space-y-3 pt-2 border-t border-stone-100">
+              {showRecipeConversions && (
+                <div className="p-4 pt-2 border-t border-stone-100 space-y-2.5">
+                  <p className="text-[11px] text-stone-500 leading-snug">{t('inventory.modal.conversionsSubtitle')}</p>
+                  <div className="space-y-2 bg-stone-50/70 p-3 rounded-lg border border-stone-200">
+                    {loadingConversions ? (
+                      <div className="flex items-center gap-1.5 text-stone-400 py-2">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>{t('inventory.modal.loadingConversions')}</span>
+                      </div>
+                    ) : conversionsList.length === 0 ? (
+                      <div className="text-stone-400 italic text-[11px] py-1">{t('inventory.modal.noConversions')}</div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                        {conversionsList.map((conv) => {
+                          const isItemTarget = Boolean(conv.inventory_item_id);
+                          return (
+                            <div
+                              key={conv.id}
+                              className="flex items-center justify-between p-2 rounded-md bg-white border border-stone-200 text-xs shadow-2xs"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                                  1 {conv.from_unit} = {conv.multiplier ?? conv.conversion_factor} {conv.to_unit}
+                                </span>
+                                <span className="text-[9px] uppercase tracking-wider font-semibold text-stone-500 bg-stone-100 px-1.5 py-0.5 rounded">
+                                  {isItemTarget ? t('inventory.modal.itemLevel') : t('inventory.modal.groupLevel')}
+                                </span>
+                                {conv.notes && (
+                                  <span className="text-[10px] text-stone-500 italic max-w-xs truncate">({conv.notes})</span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteConversion(conv.id)}
+                                className="text-stone-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
+                                title={t('inventory.modal.deleteConversion')}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-stone-200/60 space-y-2">
+                      <div className="grid grid-cols-12 gap-2 items-center">
+                        <div className="col-span-3 flex items-center bg-stone-100 rounded-md border border-stone-300 px-2 py-1.5 font-mono text-stone-700 text-xs">
+                          <span className="font-semibold mr-1">1</span>
+                          <span className="truncate">{units.find((u) => u.id === unitId)?.symbol || 'pkt'} =</span>
+                        </div>
+                        <div className="col-span-3">
+                          <input
+                            type="number"
+                            min="0.000001"
+                            step="any"
+                            value={convMultiplier}
+                            onChange={(e) => setConvMultiplier(e.target.value)}
+                            placeholder={t('inventory.modal.multiplierPlaceholder')}
+                            className="w-full rounded-md border border-stone-300 bg-white p-1.5 text-stone-900 focus:outline-none focus:border-amber-500 text-xs"
+                          />
+                        </div>
+                        <div className="col-span-3">
+                          <input
+                            type="text"
+                            value={convToUnit}
+                            onChange={(e) => setConvToUnit(e.target.value)}
+                            placeholder={t('inventory.modal.toUnitPlaceholder')}
+                            className="w-full rounded-md border border-stone-300 bg-white p-1.5 text-stone-900 focus:outline-none focus:border-amber-500 text-xs"
+                          />
+                        </div>
+                        <div className="col-span-3 flex justify-end">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={handleAddConversion}
+                            disabled={!convMultiplier || !convToUnit.trim() || addingConversion}
+                            className="w-full h-8 text-xs cursor-pointer"
+                          >
+                            {addingConversion ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3 mr-1" />}
+                            {t('inventory.modal.addConversion')}
+                          </Button>
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={convNotes}
+                        onChange={(e) => setConvNotes(e.target.value)}
+                        placeholder={t('inventory.modal.conversionNotesPlaceholder')}
+                        className="w-full rounded-md border border-stone-300 bg-white p-1.5 text-stone-700 focus:outline-none focus:border-amber-500 text-[11px]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* CARD 6: Notes & Active Status */}
+          <section className="bg-white rounded-xl border border-stone-200 p-4 shadow-2xs space-y-3">
             <div>
               <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.notes')}</label>
               <textarea
@@ -1211,14 +2212,12 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={t('inventory.modal.notesPlaceholder')}
-                className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 resize-none"
+                className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 resize-none"
               />
             </div>
 
-            <div className="flex items-center justify-between p-3 bg-stone-50 rounded-lg border border-stone-200">
-              <div>
-                <div className="font-semibold text-stone-800">{t('inventory.modal.active')}</div>
-              </div>
+            <div className="flex items-center justify-between p-2.5 bg-stone-50 rounded-lg border border-stone-200">
+              <div className="font-semibold text-stone-800">{t('inventory.modal.active')}</div>
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
@@ -1229,10 +2228,10 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                 <div className="w-11 h-6 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
               </label>
             </div>
-          </div>
+          </section>
 
-          {/* Actions */}
-          <div className="flex justify-end gap-2 pt-3 border-t border-stone-200">
+          {/* Sticky Actions Footer */}
+          <div className="sticky -bottom-4 sm:-bottom-5 -mx-4 sm:-mx-5 px-4 sm:px-5 py-3 bg-white border-t border-stone-200 flex justify-end gap-2 shadow-sm">
             <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
               {t('inventory.modal.cancel')}
             </Button>

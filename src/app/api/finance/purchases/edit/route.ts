@@ -42,8 +42,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Purchase must have at least one line item' }, { status: 400 });
     }
 
-    // Format lines for RPC
-    const formattedLines = lines.map((l: any) => ({
+    // Format lines for RPC (preserving exact entered order)
+    const formattedLines = lines.map((l: any, idx: number) => ({
       item_id: l.item_id,
       quantity: Number(l.quantity),
       rate: Number(l.rate),
@@ -54,6 +54,7 @@ export async function POST(request: NextRequest) {
       pack_quantity: l.pack_quantity ? Number(l.pack_quantity) : null,
       pack_rate: l.pack_rate ? Number(l.pack_rate) : null,
       conversion_factor_snapshot: l.conversion_factor_snapshot ? Number(l.conversion_factor_snapshot) : null,
+      sort_order: Number.isInteger(l.sort_order) ? l.sort_order : idx,
     }));
 
     const admin = createAdminClient();

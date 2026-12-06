@@ -50,6 +50,10 @@ export const UNIT_ALIASES: Record<string, string> = {
   'serving': 'pcs',
   'portion': 'pcs',
   'पीस': 'pcs',
+  'dozen': 'dozen',
+  'dozens': 'dozen',
+  'doz': 'dozen',
+  'दर्जन': 'dozen',
 
   // Containers
   'btl': 'btl',
@@ -89,6 +93,12 @@ const VOLUME_TO_ML: Record<string, number> = {
   'l': 1000.0,
 };
 
+// Count factors in pieces
+const COUNT_TO_PCS: Record<string, number> = {
+  'pcs': 1.0,
+  'dozen': 12.0,
+};
+
 export function normalizeUnit(unit: string | null | undefined): string {
   if (!unit) return '';
   const clean = unit.trim().toLowerCase();
@@ -112,7 +122,7 @@ export function getUnitDimension(unit: string): Dimension {
   const norm = normalizeUnit(unit);
   if (norm in MASS_TO_GRAM) return 'MASS';
   if (norm in VOLUME_TO_ML) return 'VOLUME';
-  if (['pcs', 'serving', 'portion'].includes(norm)) return 'COUNT';
+  if (['pcs', 'serving', 'portion', 'dozen'].includes(norm)) return 'COUNT';
   if (['btl', 'pkt', 'box', 'tin', 'bag', 'jar'].includes(norm)) return 'CONTAINER';
   return 'UNKNOWN';
 }
@@ -464,7 +474,9 @@ export function convertDirectQuantity(
 
   // Intra-dimension COUNT conversion
   if (dimFrom === 'COUNT') {
-    return { possible: true, converted: qty };
+    const fromInPcs = qty * (COUNT_TO_PCS[normFrom] || 1);
+    const converted = fromInPcs / (COUNT_TO_PCS[normTo] || 1);
+    return { possible: true, converted };
   }
 
   return {
@@ -575,7 +587,7 @@ export function getCompatibleUnitOptions(
 export function standardFactor(from: string, to: string): number | undefined {
   const a = normalizeUnit(from), b = normalizeUnit(to);
   if (a === 'chutki' || b === 'chutki') return undefined;
-  for (const factors of [MASS_TO_GRAM, VOLUME_TO_ML]) {
+  for (const factors of [MASS_TO_GRAM, VOLUME_TO_ML, COUNT_TO_PCS]) {
     if (factors[a] && factors[b]) return factors[a] / factors[b];
   }
 }

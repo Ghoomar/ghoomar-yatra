@@ -1,11 +1,11 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
-import { Search, Sparkles } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { filterLogicalIngredientGroups, type LogicalIngredientGroup } from '@/lib/inventory/search';
 import {
   formatInventoryItemDisplay,
-  findMatchedAliases,
+  resolveInventorySearchDisplay,
   highlightMatchSegments,
 } from '@/lib/inventory/display';
 import { useI18n } from '@/lib/i18n/context';
@@ -100,8 +100,8 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
                 { locale, includeCode: true }
               );
 
-              const aliasMatch = trimmedQuery
-                ? findMatchedAliases(
+              const resolved = trimmedQuery
+                ? resolveInventorySearchDisplay(
                     {
                       id: grp.id,
                       name: display.canonicalName,
@@ -115,10 +115,17 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
                         brand_name: v.brand_name,
                       })),
                     },
+                    display.canonicalName,
                     trimmedQuery,
                     aliases
                   )
-                : { matchedAliases: [], aliasOnlyMatch: false };
+                : {
+                    primaryName: display.canonicalName,
+                    canonicalSubtitle: null,
+                    secondaryAliases: [],
+                    isAliasPromoted: false,
+                    aliasMatch: { matchedAliases: [], primaryMatchedAlias: null, aliasOnlyMatch: false },
+                  };
 
               // Collect distinct non-generic brands for multi-variant rows
               const multiBrands =
@@ -132,6 +139,13 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
                     )
                   : [];
 
+              const secondaryMeta =
+                variantCount > 1
+                  ? multiBrands.length > 0
+                    ? multiBrands.join(' · ')
+                    : grp.group_code
+                  : [display.sku, display.variantLabel].filter(Boolean).join(' · ');
+
               return (
                 <button
                   key={grp.id}
@@ -139,10 +153,20 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
                   onClick={() => onSelect(grp)}
                   className="w-full text-left p-2.5 hover:bg-amber-50/70 flex items-start justify-between gap-2 rounded-lg transition-colors group"
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
+                  <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-bold text-stone-900 text-sm leading-snug group-hover:text-amber-950">
-                        {display.canonicalName}
+                        {trimmedQuery
+                          ? highlightMatchSegments(resolved.primaryName, trimmedQuery).map((seg, i) =>
+                              seg.highlight ? (
+                                <mark key={i} className="bg-amber-200/80 text-stone-950 rounded px-0.5 font-bold">
+                                  {seg.text}
+                                </mark>
+                              ) : (
+                                <span key={i}>{seg.text}</span>
+                              )
+                            )
+                          : resolved.primaryName}
                       </span>
                       {display.brandLabel && (
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-semibold">
@@ -156,46 +180,20 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
                       )}
                     </div>
 
-                    {/* Prominent staff-friendly matched alias hint */}
-                    {aliasMatch.matchedAliases.length > 0 && (
-                      <div className="flex items-center gap-1 flex-wrap">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100/90 text-amber-950 border border-amber-300 text-[11px] font-medium">
-                          <Sparkles className="h-3 w-3 text-amber-700 shrink-0" />
-                          <span className="text-amber-800 font-semibold">
-                            {aliasMatch.aliasOnlyMatch
-                              ? t('inventory.search.matchesAlias')
-                              : t('inventory.search.alsoKnownAs')}
-                          </span>{' '}
-                          <span>
-                            &ldquo;
-                            {highlightMatchSegments(aliasMatch.matchedAliases[0], trimmedQuery).map((seg, i) =>
-                              seg.highlight ? (
-                                <mark key={i} className="bg-amber-300/80 text-stone-950 rounded px-0.5 font-bold">
-                                  {seg.text}
-                                </mark>
-                              ) : (
-                                <span key={i}>{seg.text}</span>
-                              )
-                            )}
-                            &rdquo;
-                          </span>
-                          {aliasMatch.matchedAliases.length > 1 && (
-                            <span className="text-[10px] text-amber-700 font-semibold ml-0.5">
-                              {t('inventory.search.moreAliases', { count: aliasMatch.matchedAliases.length - 1 })}
-                            </span>
-                          )}
-                        </span>
+                    {resolved.isAliasPromoted && resolved.canonicalSubtitle ? (
+                      <div className="text-xs text-stone-600 font-medium truncate">
+                        <span>{resolved.canonicalSubtitle}</span>
+                        {secondaryMeta && (
+                          <span className="text-[11px] text-stone-400 font-mono"> · {secondaryMeta}</span>
+                        )}
                       </div>
+                    ) : (
+                      secondaryMeta && (
+                        <div className="text-[10px] text-stone-400 font-mono truncate">
+                          {secondaryMeta}
+                        </div>
+                      )
                     )}
-
-                    {/* De-emphasized SKU / metadata */}
-                    <div className="text-[10px] text-stone-400 font-mono truncate">
-                      {variantCount > 1
-                        ? multiBrands.length > 0
-                          ? multiBrands.join(' · ')
-                          : grp.group_code
-                        : [display.sku, display.variantLabel].filter(Boolean).join(' · ')}
-                    </div>
                   </div>
 
                   <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded border border-amber-200 shrink-0 mt-0.5">

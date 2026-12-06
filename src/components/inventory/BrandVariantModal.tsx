@@ -5,6 +5,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { formatSmartQty } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
+import { resolvePackagingTree } from '@/lib/inventory/purchase-units';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Package, X, Check, AlertTriangle, Layers } from 'lucide-react';
@@ -118,6 +119,17 @@ export function BrandVariantModal({
     } else if (baseSym === 'ml') {
       options.push({ id: 'base', label: 'ml', factorToBase: 1.0 });
       options.push({ id: 'sub', label: 'L', factorToBase: 1000.0 });
+    } else if (baseSym === 'pcs') {
+      options.push({
+        id: 'base',
+        label: getLocalizedMasterSymbol(it.unit, locale) || it.unit?.symbol || 'pcs',
+        factorToBase: 1.0,
+      });
+      options.push({
+        id: 'sub',
+        label: locale === 'hi' ? 'दर्जन' : 'dozen',
+        factorToBase: 12.0,
+      });
     } else {
       options.push({
         id: 'base',
@@ -126,9 +138,11 @@ export function BrandVariantModal({
       });
     }
 
-    // Add approved packaging units
-    activeVariantData.packs.forEach((pkg: any) => {
-      const size = Number(pkg.pack_size_in_base_units) || 1.0;
+    // Add approved packaging units (direct and nested via resolvePackagingTree)
+    const activePacks = activeVariantData.packs.filter((p: any) => p.is_active !== false);
+    const tree = resolvePackagingTree(activePacks);
+    activePacks.forEach((pkg: any) => {
+      const size = tree.get(pkg.id)?.effectiveSize || Number(pkg.pack_size_in_base_units) || 1.0;
       options.push({
         id: `pkg_${pkg.id}`,
         label: pkg.pack_unit_name,

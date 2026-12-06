@@ -1,7 +1,7 @@
 'use client';
 
 import { formatSmartQty } from '@/lib/units/display-format';
-import { formatInventoryItemDisplay, findMatchedAliases, highlightMatchSegments } from '@/lib/inventory/display';
+import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -1122,14 +1122,20 @@ export default function StoreIssuesPage() {
                                   const rawGrpSym = grp.base_unit?.symbol || 'units';
                                   const out = grpQty <= 0;
                                   const grpAliases = groupAliasesMap[grp.id] || [];
-                                  const aliasMatch = state.query?.trim()
-                                    ? findMatchedAliases(grp, state.query, groupAliasesMap)
-                                    : { matchedAliases: [], aliasOnlyMatch: false };
+                                  const canonicalTitle = getLocalizedMasterName(grp, locale) || grp.name;
+                                  const q = state.query?.trim() || '';
+                                  const resolved = q
+                                    ? resolveInventorySearchDisplay(grp, canonicalTitle, q, groupAliasesMap)
+                                    : { primaryName: canonicalTitle, canonicalSubtitle: null, secondaryAliases: [], isAliasPromoted: false, aliasMatch: { matchedAliases: [], primaryMatchedAlias: null, aliasOnlyMatch: false } };
                                   return (
                                     <div className="w-full">
                                       <div className="flex items-center justify-between">
-                                        <div className="truncate font-medium text-stone-900">
-                                          {getLocalizedMasterName(grp, locale) || grp.name}
+                                        <div className="truncate font-semibold text-stone-900">
+                                          {q
+                                            ? highlightMatchSegments(resolved.primaryName, q).map((seg, sIdx) =>
+                                                seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-stone-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
+                                              )
+                                            : resolved.primaryName}
                                         </div>
                                         <span
                                           className={`text-[10px] px-1.5 py-0.5 rounded font-mono ml-2 shrink-0 ${
@@ -1139,17 +1145,12 @@ export default function StoreIssuesPage() {
                                           {out ? `[${t('inventory.issues.outOfStock')}]` : formatSmartQty(grpQty, rawGrpSym, locale, grp.base_unit?.symbol_hi)}
                                         </span>
                                       </div>
-                                      {aliasMatch.matchedAliases.length > 0 ? (
-                                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-amber-800">
-                                          <span className="rounded bg-amber-100/80 px-1.5 py-0.5 font-medium">
-                                            {aliasMatch.aliasOnlyMatch ? t('inventory.search.matchesAlias') : t('inventory.search.alsoKnownAs')}: &ldquo;
-                                            {highlightMatchSegments(aliasMatch.matchedAliases[0], state.query).map((seg, sIdx) =>
-                                              seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-amber-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
-                                            )}&rdquo;
-                                            {aliasMatch.matchedAliases.length > 1 ? ` ${t('inventory.search.moreAliases', { count: aliasMatch.matchedAliases.length - 1 })}` : ''}
-                                          </span>
+                                      {resolved.isAliasPromoted && resolved.canonicalSubtitle ? (
+                                        <div className="text-[11px] text-stone-600 font-medium truncate mt-0.5">
+                                          {resolved.canonicalSubtitle}
+                                          {grp.group_code ? <span className="text-[10px] text-stone-400 font-mono"> · {grp.group_code}</span> : null}
                                         </div>
-                                      ) : grpAliases.length > 0 ? (
+                                      ) : grpAliases.length > 0 && !q ? (
                                         <div className="text-[10px] text-stone-400 truncate mt-0.5">
                                           {grpAliases.slice(0, 3).join(', ')}
                                         </div>
@@ -1505,15 +1506,21 @@ export default function StoreIssuesPage() {
                                   const out = locQty <= 0;
                                   const itDisp = formatInventoryItemDisplay(it, { locale });
                                   const itemAliases = itemAliasesMap[it.id] || [];
-                                  const aliasMatch = state.query?.trim()
-                                    ? findMatchedAliases(it, state.query, itemAliasesMap)
-                                    : { matchedAliases: [], aliasOnlyMatch: false };
+                                  const canonicalTitle = itDisp.canonicalName || getLocalizedMasterName(it, locale) || it.name;
+                                  const q = state.query?.trim() || '';
+                                  const resolved = q
+                                    ? resolveInventorySearchDisplay(it, canonicalTitle, q, itemAliasesMap)
+                                    : { primaryName: canonicalTitle, canonicalSubtitle: null, secondaryAliases: [], isAliasPromoted: false, aliasMatch: { matchedAliases: [], primaryMatchedAlias: null, aliasOnlyMatch: false } };
                                   return (
                                     <div className="w-full">
                                       <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-1.5 min-w-0">
-                                          <span className="truncate font-medium text-stone-900">
-                                            {itDisp.canonicalName || getLocalizedMasterName(it, locale) || it.name}
+                                          <span className="truncate font-semibold text-stone-900">
+                                            {q
+                                              ? highlightMatchSegments(resolved.primaryName, q).map((seg, sIdx) =>
+                                                  seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-stone-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
+                                                )
+                                              : resolved.primaryName}
                                           </span>
                                           {itDisp.brandLabel && (
                                             <span className="rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800 shrink-0">
@@ -1529,16 +1536,12 @@ export default function StoreIssuesPage() {
                                           {out ? `[${t('inventory.issues.outOfStock')}]` : formatSmartQty(locQty, it.unit?.symbol || 'units', locale, it.unit?.symbol_hi)}
                                         </span>
                                       </div>
-                                      {aliasMatch.matchedAliases.length > 0 ? (
-                                        <div className="mt-0.5 text-[10px] text-amber-800">
-                                          <span className="rounded bg-amber-100/80 px-1.5 py-0.5 font-medium">
-                                            {aliasMatch.aliasOnlyMatch ? t('inventory.search.matchesAlias') : t('inventory.search.alsoKnownAs')}: &ldquo;
-                                            {highlightMatchSegments(aliasMatch.matchedAliases[0], state.query).map((seg, sIdx) =>
-                                              seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-amber-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
-                                            )}&rdquo;
-                                          </span>
+                                      {resolved.isAliasPromoted && resolved.canonicalSubtitle ? (
+                                        <div className="text-[11px] text-stone-600 font-medium truncate mt-0.5">
+                                          {resolved.canonicalSubtitle}
+                                          {it.item_code ? <span className="text-[10px] text-stone-400 font-mono"> · {it.item_code}</span> : null}
                                         </div>
-                                      ) : itemAliases.length > 0 ? (
+                                      ) : itemAliases.length > 0 && !q ? (
                                         <div className="text-[10px] text-stone-400 truncate mt-0.5">
                                           {itemAliases.slice(0, 3).join(', ')}
                                         </div>

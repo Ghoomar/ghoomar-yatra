@@ -173,7 +173,17 @@
     "deleteInvoiceWarning": "यह इन्वेंट्री से स्टॉक घटाएगा, WAC की दोबारा गणना करेगा और सभी लेजर मूवमेंट हटाएगा।",
     "errCannotDeleteAllocated": "खरीद इनवॉइस {number} को हटाया नहीं जा सकता: इस पर {amount} का भुगतान आवंटित हो चुका है। कृपया पहले भुगतान हटाएं।",
     "invoiceDeleted": "खरीद इनवॉइस {number} हमेशा के लिए हटा दी गई।",
-    "confirmDeleteInvoice": "इनवॉइस हमेशा के लिए हटाएं"
+    "confirmDeleteInvoice": "इनवॉइस हमेशा के लिए हटाएं",
+    "resumeDraftBtn": "ड्राफ्ट जारी रखें ({count} सामान)",
+    "draftPillSaved": "अधूरा बिल सेव · {time}",
+    "draftRestoredPill": "ड्राफ्ट वापस आया · {time} सेव",
+    "draftAutosavedPill": "ड्राफ्ट सेव · {time}",
+    "discardDraft": "ड्राफ्ट हटाएं",
+    "confirmDiscardDraft": "क्या यह अधूरा खरीद बिल ड्राफ्ट हटाना है? दर्ज किए गए सभी सामान और विवरण मिट जाएंगे।",
+    "refreshItemsUnits": "सामान और यूनिट रिफ्रेश करें",
+    "nestedBadge": "नेस्टेड",
+    "addCustomOrNestedUnit": "नई कस्टम / नेस्टेड पैकिंग यूनिट जोड़ें",
+    "saveAndUseUnit": "यूनिट सेव करें और चुनें"
   },
   "tabs": {
     "vendors": "वेंडर",

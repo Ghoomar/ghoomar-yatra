@@ -12,7 +12,7 @@ import { purchasePeriod } from '@/lib/date/purchase-period';
 import { DatePicker, formatDisplayDate } from '@/components/ui/DatePicker';
 import { useTableSort, SortHeader } from '@/components/ui/TableSort';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
-import { formatInventoryItemDisplay, findMatchedAliases, highlightMatchSegments } from '@/lib/inventory/display';
+import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
 import { PurchaseDetails, type PurchaseInvoiceRecord } from './PurchaseDetails';
 export type { PurchaseInvoiceRecord } from './PurchaseDetails';
 
@@ -140,17 +140,27 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
         <b>{t('purchases.discovery.items')}</b>
         {suggestions.map(({item: sug}) => {
           const sugDisp = formatInventoryItemDisplay(sug, { locale });
-          const aliasMatch = query ? findMatchedAliases(sug, query, aliasesMap) : { matchedAliases: [], aliasOnlyMatch: false };
-          return <button type="button" key={sug.id} onClick={()=>select(sug.id,'item')} className="inline-flex flex-wrap items-center gap-1 rounded-md bg-stone-100 px-2 py-1.5 hover:bg-amber-100 text-left">
-            <span className="font-medium text-stone-900">{sugDisp.canonicalName || getLocalizedMasterName(sug,locale)}</span>
-            {sugDisp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800">{sugDisp.brandLabel}</span>}
-            <span className="text-stone-500 font-mono text-[10px]">{sug.item_code}</span>
-            {aliasMatch.matchedAliases.length > 0 && <span className="rounded bg-amber-200/70 px-1 py-0.5 text-[10px] text-amber-950">
-              {aliasMatch.aliasOnlyMatch ? t('inventory.search.matchesAlias') : t('inventory.search.alsoKnownAs')}: &ldquo;
-              {highlightMatchSegments(aliasMatch.matchedAliases[0], query).map((seg, sIdx) =>
-                seg.highlight ? <mark key={sIdx} className="bg-amber-300 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
-              )}&rdquo;
-            </span>}
+          const canonicalTitle = sugDisp.canonicalName || getLocalizedMasterName(sug, locale);
+          const resolved = query
+            ? resolveInventorySearchDisplay(sug, canonicalTitle, query, aliasesMap)
+            : { primaryName: canonicalTitle, canonicalSubtitle: null, secondaryAliases: [], isAliasPromoted: false, aliasMatch: { matchedAliases: [], primaryMatchedAlias: null, aliasOnlyMatch: false } };
+          return <button type="button" key={sug.id} onClick={()=>select(sug.id,'item')} className="inline-flex flex-col items-start rounded-md bg-stone-100 px-2.5 py-1.5 hover:bg-amber-100 text-left">
+            <span className="inline-flex flex-wrap items-center gap-1">
+              <span className="font-semibold text-stone-900">
+                {query
+                  ? highlightMatchSegments(resolved.primaryName, query).map((seg, sIdx) =>
+                      seg.highlight ? <mark key={sIdx} className="bg-amber-200 text-stone-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
+                    )
+                  : resolved.primaryName}
+              </span>
+              {sugDisp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800">{sugDisp.brandLabel}</span>}
+              {!resolved.isAliasPromoted && <span className="text-stone-500 font-mono text-[10px]">{sug.item_code}</span>}
+            </span>
+            {resolved.isAliasPromoted && resolved.canonicalSubtitle && (
+              <span className="text-[10px] text-stone-600">
+                {resolved.canonicalSubtitle} <span className="font-mono text-stone-400">· {sug.item_code}</span>
+              </span>
+            )}
           </button>;
         })}
       </div>}

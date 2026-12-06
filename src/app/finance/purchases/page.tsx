@@ -34,10 +34,11 @@ import { useI18n } from '@/lib/i18n/context';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canApprovePurchases } from '@/lib/rbac';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
+import { loadPurchaseDraft, formatDraftRelativeTime, type PurchaseInvoiceDraft } from '@/lib/purchases/draft';
 
 function PurchasesContent() {
   const { t, locale } = useI18n();
-  const { role, permissions, hasPermission } = useAppRole();
+  const { user, role, permissions, hasPermission } = useAppRole();
   const isAdmin = role === 'Admin';
   const canEditInvoices = isAdmin || hasPermission('finance.purchases.edit');
   const canEditVendors = isAdmin || hasPermission('finance.vendors.edit');
@@ -109,6 +110,11 @@ function PurchasesContent() {
   const [showQuickVendorModal, setShowQuickVendorModal] = useState(false);
   const [selectedVendorId, setSelectedVendorId] = useState('');
   const [vendorPriceMemory, setVendorPriceMemory] = useState<Record<string, { rate: number; date: string }>>({});
+  const [savedDraftBanner, setSavedDraftBanner] = useState<PurchaseInvoiceDraft | null>(null);
+
+  useEffect(() => {
+    setSavedDraftBanner(loadPurchaseDraft(user?.id));
+  }, [user?.id, showPurchaseModal, invoiceRevision]);
 
   // Payment Modal State
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -604,12 +610,26 @@ function PurchasesContent() {
               <Button
                 variant="amber"
                 size="sm"
-                onClick={() => setShowPurchaseModal(true)}
+                onClick={() => {
+                  setEditingInvoice(null);
+                  setShowPurchaseModal(true);
+                }}
                 className="gap-1.5 text-xs shadow-xs"
               >
                 <Plus className="h-4 w-4" />
-                <span>{t('purchases.bills.newPurchaseInvoice')}</span>
+                <span>
+                  {savedDraftBanner
+                    ? t('purchases.bills.resumeDraftBtn', { count: savedDraftBanner.lines.length })
+                    : t('purchases.bills.newPurchaseInvoice')}
+                </span>
               </Button>
+              {savedDraftBanner && (
+                <span className="hidden md:inline-flex items-center px-2 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-800">
+                  {t('purchases.bills.draftPillSaved', {
+                    time: formatDraftRelativeTime(savedDraftBanner.savedAt, locale),
+                  })}
+                </span>
+              )}
 
               <Button
                 variant="secondary"
@@ -1106,6 +1126,18 @@ function PurchasesContent() {
             });
           }
         }}
+        onPackagingUpdated={(newPkg) => {
+          setPackagingUnits((prev) => {
+            const idx = prev.findIndex((p) => p.id === newPkg.id);
+            if (idx >= 0) {
+              const copy = [...prev];
+              copy[idx] = newPkg;
+              return copy;
+            }
+            return [...prev, newPkg];
+          });
+        }}
+        onRefreshMasterData={loadData}
       />
 
       {/* Record Payment Modal */}

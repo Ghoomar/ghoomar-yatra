@@ -57,7 +57,7 @@ export function PurchaseDetails({ invoice, children }: { invoice: PurchaseInvoic
     let active = true;
     setLines(null); setFailed(false);
     createClient().from('purchase_lines').select('*,item:inventory_items(name,name_hi,item_code,brand_name,variant_name,unit:units!inventory_items_unit_id_fkey(symbol,symbol_hi))')
-      .eq('purchase_id',invoice.id).order('id').then(({data,error}) => {
+      .eq('purchase_id',invoice.id).order('sort_order', { ascending: true }).order('id', { ascending: true }).then(({data,error}) => {
         if (!active) return;
         setFailed(!!error);
         if (data) setLines(data.map(l => ({

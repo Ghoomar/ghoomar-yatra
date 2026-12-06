@@ -3,7 +3,7 @@
 import { Fragment } from 'react';
 import { normalizedQuantity } from '@/lib/sops/costing/units';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
-import { formatInventoryItemDisplay, findMatchedAliases, highlightMatchSegments } from '@/lib/inventory/display';
+import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
 import { useTableSort, SortHeader, ordered } from '@/components/ui/TableSort';
 
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
@@ -24,7 +24,7 @@ import { PhysicalAssetsView } from '@/components/inventory/PhysicalAssetsView';
 import { InventoryVarianceView } from '@/components/inventory/InventoryVarianceView';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canViewCosting } from '@/lib/rbac';
-import { filterInventoryItems, getSearchableItemText } from '@/lib/inventory/search';
+import { filterInventoryItems, getSearchableItemText, normalizeSearchTokens } from '@/lib/inventory/search';
 import {
   Package,
   Layers,
@@ -377,20 +377,30 @@ function InventoryContent() {
   const stockColumns = ['sku','item','category','qty','locations','minimum','maximum','wacCost','valuation','status'];
   const stockLabel = (key: string) => t(['minimum','maximum'].includes(key) ? 'inventory.catalogue.'+key : 'inventory.stock.table.'+key);
   const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    const q = search.trim();
+    const tokens = q ? normalizeSearchTokens(q) : [];
 
     const filtered = consumableItems
       .map((item) => {
         const itemAliases = itemAliasesMap[item.item_id] || [];
-        const aliasRes = search.trim()
-          ? findMatchedAliases({ id: item.item_id, name: item.name, name_hi: item.name_hi, item_code: item.item_code }, search, itemAliasesMap)
-          : { matchedAliases: [], aliasOnlyMatch: false };
+        const canonicalName = formatInventoryItemDisplay(item, { locale }).canonicalName || getLocalizedMasterName(item, locale);
+        const resolved = q
+          ? resolveInventorySearchDisplay(
+              { id: item.item_id, name: item.name, name_hi: item.name_hi, item_code: item.item_code },
+              canonicalName,
+              q,
+              itemAliasesMap
+            )
+          : {
+              primaryName: canonicalName,
+              canonicalSubtitle: null,
+              secondaryAliases: [],
+              isAliasPromoted: false,
+              aliasMatch: { matchedAliases: [], primaryMatchedAlias: null, aliasOnlyMatch: false },
+            };
         return {
           ...item,
-          matched_alias: aliasRes.matchedAliases[0] || null,
-          matched_aliases: aliasRes.matchedAliases,
-          alias_only_match: aliasRes.aliasOnlyMatch,
+          resolved_search: resolved,
           aliases: itemAliases,
         };
       })
@@ -916,26 +926,28 @@ function InventoryContent() {
                       const category=locale==='hi' && i.category_name_hi || i.category_name;
                       const low=Number(i.minimum_stock)>0 && Number(i.current_quantity)<=Number(i.minimum_stock);
                       const open=expandedSku===i.item_id;
-                      const matchedAliases: string[] = i.matched_aliases || [];
+                      const resolvedSearch = i.resolved_search;
+                      const q = search.trim();
                       return <Fragment key={i.item_id}><tr className={`grid grid-cols-2 items-baseline gap-1 border-t border-stone-100 py-2 md:table-row ${!isActive?'opacity-60':''}`}>
                         <td className="col-span-2 py-1 md:w-[30%] md:p-2"><button type="button" className="text-left" aria-expanded={open}
                           onClick={()=>setExpandedSku(open?'':i.item_id)}>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-stone-900">{disp.canonicalName || getLocalizedMasterName(i,locale)}</span>
+                            <span className="font-semibold text-stone-900">
+                              {q && resolvedSearch
+                                ? highlightMatchSegments(resolvedSearch.primaryName, q).map((seg, sIdx) =>
+                                    seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-stone-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
+                                  )
+                                : (disp.canonicalName || getLocalizedMasterName(i,locale))}
+                            </span>
                             {disp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{disp.brandLabel}</span>}
                           </div>
-                          <small className="block font-mono text-amber-700">{i.item_code} {open?'▴':'▾'}</small></button>
-                          {matchedAliases.length > 0 && (
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-amber-800">
-                              <span className="rounded bg-amber-100/80 px-1.5 py-0.5 font-medium">
-                                {i.alias_only_match ? t('inventory.search.matchesAlias') : t('inventory.search.alsoKnownAs')}: &ldquo;
-                                {highlightMatchSegments(matchedAliases[0], search).map((seg, sIdx) =>
-                                  seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-amber-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
-                                )}&rdquo;
-                                {matchedAliases.length > 1 ? ` ${t('inventory.search.moreAliases', { count: matchedAliases.length - 1 })}` : ''}
-                              </span>
+                          {resolvedSearch?.isAliasPromoted && resolvedSearch.canonicalSubtitle ? (
+                            <div className="text-xs text-stone-600 font-medium">
+                              {resolvedSearch.canonicalSubtitle} <small className="font-mono text-amber-700">· {i.item_code} {open?'▴':'▾'}</small>
                             </div>
-                          )}</td>
+                          ) : (
+                            <small className="block font-mono text-amber-700">{i.item_code} {open?'▴':'▾'}</small>
+                          )}</button></td>
                         <td className="text-xs text-stone-600 md:p-2">
                           <div>{category}</div>
                           {i.accounting_classification && (
