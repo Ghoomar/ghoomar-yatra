@@ -379,6 +379,9 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
+        if (json.error_code && ['later_movements', 'quantity', 'scope', 'missing', 'forbidden'].includes(json.error_code)) {
+          throw new Error(tr(`errors.${json.error_code}`));
+        }
         throw new Error(json.error || tr('adminEditError'));
       }
 
@@ -581,7 +584,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                       </span>
                       {purchaseData && (
                         <span className="font-mono font-semibold text-stone-700">
-                          {formatSmartQty(purchaseData.total_quantity, purchaseData.base_unit_symbol || row.symbol, locale)}
+                          {formatSmartQty(purchaseData.total_quantity, purchaseData.base_unit_symbol || row.symbol, locale, purchaseData.base_unit_symbol_hi)}
                         </span>
                       )}
                     </div>
@@ -613,6 +616,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                             <tbody className="divide-y divide-stone-100">
                               {purchaseData.lines.map((pl) => {
                                 const unitSym = purchaseData.base_unit_symbol || row.symbol;
+                                const unitSymHi = purchaseData.base_unit_symbol_hi;
                                 const vendorLabel = getLocalizedMasterName(
                                   { name: pl.vendor_name, name_hi: pl.vendor_name_hi },
                                   locale
@@ -628,10 +632,10 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                                     <td className="px-2.5 py-1.5 font-medium text-stone-900">{vendorLabel}</td>
                                     <td className="px-2.5 py-1.5 font-mono text-stone-600 whitespace-nowrap">{refLabel}</td>
                                     <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-stone-900 whitespace-nowrap">
-                                      {formatSmartQty(pl.quantity, unitSym, locale)}
+                                      {formatSmartQty(pl.quantity, unitSym, locale, unitSymHi)}
                                     </td>
                                     <td className="px-2.5 py-1.5 text-right font-mono text-stone-600 whitespace-nowrap">
-                                      {pl.rate != null ? formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity }) : '—'}
+                                      {pl.rate != null ? formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity, unitSymbolHi: unitSymHi }) : '—'}
                                     </td>
                                     <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-stone-900 whitespace-nowrap">
                                       {pl.total_amount != null ? formatINR(pl.total_amount) : '—'}
@@ -644,7 +648,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                               <tr>
                                 <td colSpan={3} className="px-2.5 py-1.5">{tr('totalReconciled')}</td>
                                 <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap">
-                                  {formatSmartQty(purchaseData.total_quantity, purchaseData.base_unit_symbol || row.symbol, locale)}
+                                  {formatSmartQty(purchaseData.total_quantity, purchaseData.base_unit_symbol || row.symbol, locale, purchaseData.base_unit_symbol_hi)}
                                 </td>
                                 <td className="px-2.5 py-1.5"></td>
                                 <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap">
@@ -659,6 +663,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                         <div className="sm:hidden space-y-2">
                           {purchaseData.lines.map((pl) => {
                             const unitSym = purchaseData.base_unit_symbol || row.symbol;
+                            const unitSymHi = purchaseData.base_unit_symbol_hi;
                             const vendorLabel = getLocalizedMasterName(
                               { name: pl.vendor_name, name_hi: pl.vendor_name_hi },
                               locale
@@ -677,8 +682,8 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                                 <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500">
                                   <span className="font-mono">{formatDisplayDate(pl.purchase_date, 'short')} · {refLabel}</span>
                                   <span className="font-mono text-stone-700">
-                                    {formatSmartQty(pl.quantity, unitSym, locale)}
-                                    {pl.rate != null ? ` @ ${formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity })}` : ''}
+                                    {formatSmartQty(pl.quantity, unitSym, locale, unitSymHi)}
+                                    {pl.rate != null ? ` @ ${formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity, unitSymbolHi: unitSymHi })}` : ''}
                                   </span>
                                 </div>
                               </div>
@@ -687,7 +692,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                           <div className="flex items-center justify-between rounded-lg bg-stone-200/70 px-2.5 py-1.5 font-bold text-stone-900">
                             <span>{tr('totalReconciled')}</span>
                             <span className="font-mono">
-                              {formatSmartQty(purchaseData.total_quantity, purchaseData.base_unit_symbol || row.symbol, locale)}
+                              {formatSmartQty(purchaseData.total_quantity, purchaseData.base_unit_symbol || row.symbol, locale, purchaseData.base_unit_symbol_hi)}
                               {purchaseData.total_amount != null ? ` · ${formatINR(purchaseData.total_amount)}` : ''}
                             </span>
                           </div>

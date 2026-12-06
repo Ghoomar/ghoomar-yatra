@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@supabase/supabase-js';
+import { isValidIndianPhone, normalizeIndianPhone } from '@/lib/validation/phone';
 
 function getClientIp(request: Request): string {
   const forwarded = request.headers.get('x-forwarded-for');
@@ -31,18 +32,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. Normalize phone: strip spaces, dashes, parentheses, leading +91 or 0
-    let cleanPhone = body.phone.trim().replace(/[\s\-()]/g, '');
-    if (cleanPhone.startsWith('+91')) {
-      cleanPhone = cleanPhone.substring(3);
-    } else if (cleanPhone.startsWith('91') && cleanPhone.length === 12) {
-      cleanPhone = cleanPhone.substring(2);
-    } else if (cleanPhone.startsWith('0') && cleanPhone.length === 11) {
-      cleanPhone = cleanPhone.substring(1);
-    }
-
-    // 2. Validate standard 10-digit Indian mobile number format
-    if (!/^\d{10}$/.test(cleanPhone)) {
+    // 1. Normalize & validate standard 10-digit Indian mobile number format
+    const cleanPhone = normalizeIndianPhone(body.phone);
+    if (!isValidIndianPhone(body.phone, { required: true })) {
       return NextResponse.json(
         { error: 'Invalid login credentials.' },
         { status: 400 }

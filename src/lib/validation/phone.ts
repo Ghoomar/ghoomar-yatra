@@ -9,14 +9,23 @@ export function normalizeIndianPhone(raw: string | null | undefined): string {
   if (!trimmed) return '';
 
   const hasPlus91 = /^\+91[\s\-()]*/.test(trimmed);
+  const has0091 = /^0091[\s\-()]*/.test(trimmed);
   let digits = trimmed.replace(/\D/g, '');
 
-  if (hasPlus91 && digits.startsWith('91') && digits.length >= 12) {
+  if (hasPlus91 && digits.startsWith('91')) {
     digits = digits.slice(2);
+    if (digits.length === 11 && digits.startsWith('0')) {
+      digits = digits.slice(1);
+    }
+  } else if (has0091 && digits.startsWith('0091')) {
+    digits = digits.slice(4);
+    if (digits.length === 11 && digits.startsWith('0')) {
+      digits = digits.slice(1);
+    }
   } else if (digits.length === 12 && digits.startsWith('91')) {
     digits = digits.slice(2);
-  } else if (digits.length > 10 && digits.startsWith('91')) {
-    digits = digits.slice(2);
+  } else if (digits.length === 13 && digits.startsWith('910')) {
+    digits = digits.slice(3);
   } else if (digits.length === 11 && digits.startsWith('0')) {
     digits = digits.slice(1);
   }

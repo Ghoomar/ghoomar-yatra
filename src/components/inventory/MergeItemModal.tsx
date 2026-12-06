@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
 import { filterInventoryItems } from '@/lib/inventory/search';
+import { standardFactor, normalizeUnit } from '@/lib/sops/costing/units';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay, findMatchedAliases, highlightMatchSegments } from '@/lib/inventory/display';
 import { X, GitMerge, AlertTriangle, ArrowRight, CheckCircle2, Search, Loader2 } from 'lucide-react';
@@ -67,24 +68,34 @@ export function MergeItemModal({
     return items.find((it) => (it.id || it.item_id) === selectedTargetId) || null;
   }, [items, selectedTargetId]);
 
-  // Preview calculations
+  // Preview calculations with standard unit compatibility & conversion
   const preview = useMemo(() => {
     if (!sourceItem || !selectedTarget) return null;
 
+    const sUnit = (sourceItem.unit_symbol || sourceItem.unit?.symbol || '').trim();
+    const tUnit = (selectedTarget.unit_symbol || selectedTarget.unit?.symbol || '').trim();
+    const sNorm = normalizeUnit(sUnit);
+    const tNorm = normalizeUnit(tUnit);
+    const unitFactor = sNorm === tNorm ? 1 : standardFactor(sUnit, tUnit);
+    const incompatibleUnits = Boolean(sUnit && tUnit && unitFactor == null);
+
+    const effFactor = unitFactor ?? 1;
     const srcStock = Number(sourceItem.current_stock ?? sourceItem.current_quantity ?? 0);
     const srcWac = Number(sourceItem.current_weighted_average_cost ?? sourceItem.weighted_average_cost ?? 0);
 
     const tgtStock = Number(selectedTarget.current_stock ?? selectedTarget.current_quantity ?? 0);
     const tgtWac = Number(selectedTarget.current_weighted_average_cost ?? selectedTarget.weighted_average_cost ?? 0);
 
-    const consolidatedStock = srcStock + tgtStock;
+    const convertedSrcStock = srcStock * effFactor;
+    const convertedSrcWac = srcWac / effFactor;
+    const consolidatedStock = convertedSrcStock + tgtStock;
     let consolidatedWac = tgtWac;
 
     if (consolidatedStock > 0) {
       if (tgtStock <= 0 || tgtWac <= 0) {
-        consolidatedWac = srcWac;
+        consolidatedWac = convertedSrcWac;
       } else {
-        consolidatedWac = ((tgtStock * tgtWac) + (srcStock * srcWac)) / consolidatedStock;
+        consolidatedWac = ((tgtStock * tgtWac) + (convertedSrcStock * convertedSrcWac)) / consolidatedStock;
       }
     }
 
@@ -95,6 +106,9 @@ export function MergeItemModal({
       tgtWac,
       consolidatedStock,
       consolidatedWac,
+      incompatibleUnits,
+      sUnit,
+      tUnit,
     };
   }, [sourceItem, selectedTarget]);
 
@@ -329,6 +343,13 @@ export function MergeItemModal({
                   <strong className="text-emerald-900">{formatSmartRate(preview.consolidatedWac, tgtUnit, locale, { unitSymbolHi: tgtUnitHi })}</strong>
                 </div>
               </div>
+              {preview.incompatibleUnits && (
+                <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium">
+                  {locale === 'hi'
+                    ? `असंगत इकाइयाँ (${preview.sUnit} → ${preview.tUnit}): सर्वर मर्ज से पहले सत्यापित रूपांतरण की जाँच करेगा।`
+                    : `Incompatible base units (${preview.sUnit} → ${preview.tUnit}): merge will be blocked unless an explicit unit conversion exists.`}
+                </div>
+              )}
               <div className="text-[10px] text-stone-500 pt-1">
                 ↳ {t('inventory.merge.autoAliasExplanation', { name: srcName })}
               </div>

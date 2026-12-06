@@ -1,21 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
+import { hasPermission } from '@/lib/rbac';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const auth = await resolveFinanceCallerAuth(request);
+    if (!auth || !auth.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { source_item_id, target_item_id } = body;
+    const allowed =
+      auth.isAdmin ||
+      hasPermission(auth.roleName, auth.permissionCodes, 'inventory.stock') ||
+      hasPermission(auth.roleName, auth.permissionCodes, 'admin.manage');
 
-    if (!source_item_id || !target_item_id) {
+    if (!allowed) {
+      return NextResponse.json({ error: 'Forbidden: Inventory management permission required.' }, { status: 403 });
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+    const { source_item_id, target_item_id } = body as Record<string, unknown>;
+
+    if (
+      typeof source_item_id !== 'string' ||
+      !UUID_RE.test(source_item_id) ||
+      typeof target_item_id !== 'string' ||
+      !UUID_RE.test(target_item_id)
+    ) {
       return NextResponse.json(
-        { error: 'Both source_item_id and target_item_id are required' },
+        { error: 'Valid source_item_id and target_item_id are required' },
         { status: 400 }
       );
     }
@@ -31,7 +50,7 @@ export async function POST(request: NextRequest) {
     const { data, error } = await admin.rpc('merge_inventory_items', {
       p_source_item_id: source_item_id,
       p_target_item_id: target_item_id,
-      p_performed_by: user.id,
+      p_performed_by: auth.user.id,
     });
 
     if (error) {

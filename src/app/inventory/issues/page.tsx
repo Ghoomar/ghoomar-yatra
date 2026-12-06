@@ -215,15 +215,32 @@ export default function StoreIssuesPage() {
     return map;
   }, [profiles]);
 
-  // Map of item_id -> string[] aliases for multi-lingual and alias search
+  // Map of item_id -> string[] aliases for multi-lingual and alias search (includes group-level aliases)
   const itemAliasesMap = useMemo(() => {
     const map: Record<string, string[]> = {};
+    const groupItems = new Map<string, string[]>();
+    items.forEach((it) => {
+      if (it.id && it.group_id) {
+        const list = groupItems.get(it.group_id) || [];
+        list.push(it.id);
+        groupItems.set(it.group_id, list);
+      }
+    });
     aliases.forEach((a) => {
-      if (!map[a.item_id]) map[a.item_id] = [];
-      if (a.alias && !map[a.item_id].includes(a.alias)) map[a.item_id].push(a.alias);
+      if (!a.alias) return;
+      if (a.item_id) {
+        if (!map[a.item_id]) map[a.item_id] = [];
+        if (!map[a.item_id].includes(a.alias)) map[a.item_id].push(a.alias);
+      }
+      if (a.group_id && !a.item_id) {
+        for (const itId of groupItems.get(a.group_id) || []) {
+          if (!map[itId]) map[itId] = [];
+          if (!map[itId].includes(a.alias)) map[itId].push(a.alias);
+        }
+      }
     });
     return map;
-  }, [aliases]);
+  }, [aliases, items]);
 
   // Selected Employee Details & Derived Context
   const selectedStaff = useMemo(() => {

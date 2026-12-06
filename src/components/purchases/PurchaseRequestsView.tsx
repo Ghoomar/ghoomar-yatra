@@ -1,6 +1,7 @@
 'use client';
 
-import { formatSmartQty } from '@/lib/units/display-format';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 
 import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -410,13 +411,13 @@ export function PurchaseRequestsView({
                     {s.item_name}
                   </div>
                   <div className="text-[10px] text-stone-400 mt-0.5">
-                    Stock: {s.current_stock} &middot; Par: {s.par_level} {s.unit_symbol}
+                    Stock: {formatSmartQty(s.current_stock, s.unit_symbol, locale)} &middot; Par: {formatSmartQty(s.par_level, s.unit_symbol, locale)}
                   </div>
                 </div>
 
                 <div className="mt-2 pt-2 border-t border-stone-100 flex items-center justify-between">
                   <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
-                    {t('purchases.orderQtyLabel', { qty: s.suggested_order_qty, unit: s.unit_symbol })}
+                    {formatSmartQty(s.suggested_order_qty, s.unit_symbol, locale)}
                   </span>
                   {s.line_cost != null && (
                     <span className="text-[11px] font-bold text-stone-700">
@@ -464,11 +465,13 @@ export function PurchaseRequestsView({
           ) : (
             <div className="space-y-3">
               {pendingLines.map((line) => {
+                const rawUnitSym = line.item?.unit?.symbol || 'units';
+                const rawUnitSymHi = line.item?.unit?.symbol_hi || null;
                 const baseUnit =
                   getLocalizedMasterSymbol(line.item?.unit, locale) ||
-                  line.item?.unit?.symbol ||
-                  'units';
-                const isGramOrMl = baseUnit === 'g' || baseUnit === 'ml';
+                  rawUnitSym;
+                const isGramOrMl = rawUnitSym === 'g' || rawUnitSym === 'ml';
+                const itemDisp = formatInventoryItemDisplay(line.item, { locale });
 
                 return (
                   <div
@@ -479,14 +482,14 @@ export function PurchaseRequestsView({
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-bold text-stone-900 text-xs sm:text-sm">
-                            {locale === 'hi' && line.item?.name_hi ? line.item.name_hi : line.item?.name}
+                            {itemDisp.canonicalName || (locale === 'hi' && line.item?.name_hi ? line.item.name_hi : line.item?.name)}
                           </span>
                           <span className="text-[10px] text-stone-400 font-mono">
                             {line.item?.item_code}
                           </span>
-                          {line.item?.brand_name && line.item.brand_name !== 'Generic' && (
+                          {itemDisp.brandLabel && (
                             <span className="text-[10px] px-1.5 py-0.2 rounded bg-stone-100 text-stone-700 border">
-                              {line.item.brand_name}
+                              {itemDisp.brandLabel}
                             </span>
                           )}
                           <Badge
@@ -529,7 +532,7 @@ export function PurchaseRequestsView({
                           {formatINR(Number(line.estimated_total) || 0)}
                         </span>
                         <span className="text-[10px] text-stone-500 font-mono block">
-                          Rate: {formatINR(Number(line.estimated_unit_rate) || 0)} / {baseUnit}
+                          Rate: {formatSmartRate(Number(line.estimated_unit_rate) || 0, rawUnitSym, locale, { unitSymbolHi: rawUnitSymHi })}
                         </span>
                       </div>
                     </div>
@@ -540,23 +543,23 @@ export function PurchaseRequestsView({
                         <span className="text-stone-400 block text-[10px]">{t('purchases.requests.qty')}</span>
                         <span className="font-bold font-mono text-stone-800">
                           {line.pack_quantity
-                            ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatSmartQty(line.requested_quantity, line.item?.unit?.symbol || 'units', locale, line.item?.unit?.symbol_hi)})`
-                            : formatSmartQty(line.requested_quantity, line.item?.unit?.symbol || 'units', locale, line.item?.unit?.symbol_hi)}
+                            ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatSmartQty(line.requested_quantity, rawUnitSym, locale, rawUnitSymHi)})`
+                            : formatSmartQty(line.requested_quantity, rawUnitSym, locale, rawUnitSymHi)}
                         </span>
                       </div>
 
                       <div>
                         <span className="text-stone-400 block text-[10px]">{t('purchases.requests.stockParLabel')}</span>
                         <span className="font-bold font-mono text-stone-800">
-                          {formatNumber(Number(line.current_stock))} /{' '}
-                          {line.max_par_snapshot != null ? `${formatNumber(Number(line.max_par_snapshot))} ${baseUnit}` : '—'}
+                          {formatSmartQty(Number(line.current_stock), rawUnitSym, locale, rawUnitSymHi)} /{' '}
+                          {line.max_par_snapshot != null ? formatSmartQty(Number(line.max_par_snapshot), rawUnitSym, locale, rawUnitSymHi) : '—'}
                         </span>
                       </div>
 
                       <div>
                         <span className="text-stone-400 block text-[10px]">30d Usage</span>
                         <span className="font-bold font-mono text-stone-800">
-                          {formatNumber(Number(line.usage_30d || 0))} {baseUnit}
+                          {formatSmartQty(Number(line.usage_30d || 0), rawUnitSym, locale, rawUnitSymHi)}
                         </span>
                       </div>
 
@@ -837,18 +840,22 @@ export function PurchaseRequestsView({
                     {/* Lines List in this Vendor Group */}
                     <div className="divide-y divide-stone-100 text-xs">
                       {group.lines.map((line) => {
-                        const baseUnit =
-                          getLocalizedMasterSymbol(line.item?.unit, locale) ||
-                          line.item?.unit?.symbol ||
-                          'units';
+                        const rawSym = line.item?.unit?.symbol || 'units';
+                        const rawSymHi = line.item?.unit?.symbol_hi || null;
+                        const readyDisp = formatInventoryItemDisplay(line.item, { locale });
 
                         return (
                           <div key={line.id} className="py-2 flex items-center justify-between gap-2">
                             <div className="space-y-0.5">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-semibold text-stone-900">
-                                  {locale === 'hi' && line.item?.name_hi ? line.item.name_hi : line.item?.name}
+                                  {readyDisp.canonicalName || (locale === 'hi' && line.item?.name_hi ? line.item.name_hi : line.item?.name)}
                                 </span>
+                                {readyDisp.brandLabel && (
+                                  <span className="text-[10px] px-1 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                                    {readyDisp.brandLabel}
+                                  </span>
+                                )}
                                 <span className="text-[10px] text-stone-400 font-mono">
                                   {line.item?.item_code}
                                 </span>
@@ -858,8 +865,8 @@ export function PurchaseRequestsView({
                               </div>
                               <span className="text-[11px] text-stone-500 font-mono block">
                                 {line.pack_quantity
-                                  ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatSmartQty(line.approved_quantity || line.requested_quantity, line.item?.unit?.symbol || 'units', locale, line.item?.unit?.symbol_hi)})`
-                                  : formatSmartQty(line.approved_quantity || line.requested_quantity, line.item?.unit?.symbol || 'units', locale, line.item?.unit?.symbol_hi)}
+                                  ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatSmartQty(line.approved_quantity || line.requested_quantity, rawSym, locale, rawSymHi)})`
+                                  : formatSmartQty(line.approved_quantity || line.requested_quantity, rawSym, locale, rawSymHi)}
                               </span>
                             </div>
 

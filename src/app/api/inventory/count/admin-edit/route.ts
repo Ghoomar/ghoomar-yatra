@@ -51,10 +51,19 @@ export async function POST(request: NextRequest) {
     });
 
     if (error) {
-      if (error.message?.includes('admin_edit_forbidden')) {
-        return NextResponse.json({ error: 'Forbidden: Admin role required.' }, { status: 403 });
+      const msg = error.message || '';
+      if (msg.includes('admin_edit_forbidden')) {
+        return NextResponse.json({ error: 'Forbidden: Admin role required.', error_code: 'forbidden' }, { status: 403 });
       }
-      return NextResponse.json({ error: error.message || 'Failed to update closing count.' }, { status: 400 });
+      const knownCodes = ['later_movements', 'quantity', 'not_finalized', 'scope', 'missing'];
+      const matchedCode = knownCodes.find((c) => msg.includes(`count_${c}`));
+      return NextResponse.json(
+        {
+          error: msg || 'Failed to update closing count.',
+          ...(matchedCode ? { error_code: matchedCode } : {}),
+        },
+        { status: 400 }
+      );
     }
 
     return NextResponse.json({ success: true, result: data });

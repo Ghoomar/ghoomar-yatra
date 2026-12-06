@@ -112,8 +112,11 @@ interface VendorItemRecord {
   inventory_item_id: string;
   item_code: string;
   item_name: string;
+  brand_name?: string | null;
   category_name?: string;
   unit_symbol?: string;
+  raw_unit_symbol?: string;
+  raw_unit_symbol_hi?: string | null;
   last_purchase_rate: number;
   last_purchase_date?: string;
   is_preferred?: boolean;
@@ -335,6 +338,7 @@ export default function VendorDetailPage({
           inventory_items (
             name,
             name_hi,
+            brand_name,
             item_code,
             inventory_categories (name, name_hi),
             units!inventory_items_unit_id_fkey (symbol, symbol_hi, name, name_hi)
@@ -351,8 +355,11 @@ export default function VendorDetailPage({
         inventory_item_id: vi.inventory_item_id,
         item_code: vi.inventory_items?.item_code || 'SKU',
         item_name: (locale === 'hi' && vi.inventory_items?.name_hi) ? vi.inventory_items.name_hi : (vi.inventory_items?.name || 'Item'),
+        brand_name: vi.inventory_items?.brand_name || null,
         category_name: getLocalizedMasterName(vi.inventory_items?.inventory_categories, locale) || vi.inventory_items?.inventory_categories?.name,
         unit_symbol: getLocalizedMasterSymbol(vi.inventory_items?.units, locale) || vi.inventory_items?.units?.symbol,
+        raw_unit_symbol: vi.inventory_items?.units?.symbol || '',
+        raw_unit_symbol_hi: vi.inventory_items?.units?.symbol_hi || null,
         last_purchase_rate: Number(vi.last_purchase_rate) || 0,
         last_purchase_date: vi.last_purchase_date,
         is_preferred: vi.is_preferred,
@@ -1463,18 +1470,22 @@ export default function VendorDetailPage({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {vendorItems.map((vi) => (
+                    {vendorItems.map((vi) => {
+                      const viDisp = formatInventoryItemDisplay({ name: vi.item_name, brand_name: vi.brand_name, item_code: vi.item_code }, { locale });
+                      const rawSym = vi.raw_unit_symbol || vi.unit_symbol || 'units';
+                      return (
                       <tr key={vi.id} className="hover:bg-stone-50/80 transition-colors">
                         <td className="py-3 px-3 font-mono font-medium text-stone-600 whitespace-nowrap">
                           {vi.item_code}
                         </td>
                         <td className="py-3 px-3 font-semibold text-stone-900 break-words max-w-[220px]">
-                          {vi.item_name}
+                          <span>{viDisp.canonicalName || vi.item_name}</span>
+                          {viDisp.brandLabel && <span className="ml-1.5 rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800">{viDisp.brandLabel}</span>}
                         </td>
                         <td className="py-3 px-3 text-stone-600 whitespace-nowrap">{vi.category_name || '—'}</td>
                         <td className="py-3 px-3 text-stone-600 whitespace-nowrap">{vi.unit_symbol || 'Units'}</td>
                         <td className="py-3 px-3 text-right font-semibold text-stone-900 whitespace-nowrap">
-                          {formatINR(vi.last_purchase_rate)}
+                          {formatSmartRate(vi.last_purchase_rate, rawSym, locale, { unitSymbolHi: vi.raw_unit_symbol_hi })}
                         </td>
                         <td className="py-3 px-3 text-stone-500 whitespace-nowrap">
                           {vi.last_purchase_date || '—'}
@@ -1487,7 +1498,8 @@ export default function VendorDetailPage({
                           )}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
