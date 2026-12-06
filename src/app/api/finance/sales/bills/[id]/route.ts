@@ -6,6 +6,7 @@ import { hasPermission } from '@/lib/rbac';
 import { getOrderBusinessUnit } from '@/lib/sales/business-units';
 import { loadCanonicalMenuLookup, resolveCanonicalMenuItem } from '@/lib/sales/canonical-menu';
 import { getCategoryColor } from '@/lib/constants/category-colors';
+import { isValidIndianPhone, normalizeIndianPhone } from '@/lib/validation/phone';
 
 const ALLOWED_BILL_STATUSES = new Set(['Success', 'Complimentary', 'Cancelled']);
 
@@ -393,9 +394,21 @@ export async function PATCH(
       body.customer_name !== undefined
         ? sanitizeNullableString(body.customer_name)
         : existingOrder.customer_name;
-    const nextCustomerPhone =
+    const rawCustomerPhone =
       body.customer_phone !== undefined
         ? sanitizeNullableString(body.customer_phone)
+        : existingOrder.customer_phone;
+    if (body.customer_phone !== undefined && rawCustomerPhone) {
+      if (!isValidIndianPhone(rawCustomerPhone, { required: false })) {
+        return NextResponse.json(
+          { error: 'Please enter a valid 10-digit mobile number.' },
+          { status: 400 }
+        );
+      }
+    }
+    const nextCustomerPhone =
+      body.customer_phone !== undefined
+        ? (rawCustomerPhone ? normalizeIndianPhone(rawCustomerPhone) : null)
         : existingOrder.customer_phone;
     const nextStatus =
       body.status !== undefined && body.status !== null

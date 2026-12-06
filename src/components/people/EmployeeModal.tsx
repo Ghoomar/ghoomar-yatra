@@ -18,6 +18,7 @@ import { OrgHierarchyModal } from '@/components/admin/OrgHierarchyModal';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { sanitizePhoneInput, isValidIndianPhone, getPhoneValidationMessage } from '@/lib/validation/phone';
 
 interface ShiftOption {
   id: string;
@@ -184,7 +185,7 @@ export function EmployeeModal({
           : ''
       );
       setName(employee.name || '');
-      setPhone(employee.phone || '');
+      setPhone(sanitizePhoneInput(employee.phone || ''));
       setEmail(employee.email || '');
       setGender(employee.gender || '');
       setDateOfBirth(employee.date_of_birth || '');
@@ -215,11 +216,11 @@ export function EmployeeModal({
       setBankAccount(bank.account_number || '');
 
       setEmergencyContactName(employee.emergency_contact_name || '');
-      setEmergencyMobile(employee.emergency_mobile || '');
+      setEmergencyMobile(sanitizePhoneInput(employee.emergency_mobile || ''));
       setEmergencyContactRelation(employee.emergency_contact_relation || '');
       setEmergencyContactAddress(employee.emergency_contact_address || '');
       setReferenceName(employee.reference_name || '');
-      setReferenceNumber(employee.reference_number || '');
+      setReferenceNumber(sanitizePhoneInput(employee.reference_number || ''));
 
       setAadhaarUploaded(Boolean(employee.aadhaar_uploaded));
       setPhotoUploaded(Boolean(employee.photo_uploaded));
@@ -282,6 +283,16 @@ export function EmployeeModal({
       setErrorMessage(t('people.modal.nameRequired'));
       return;
     }
+    if (!isValidIndianPhone(phone, { required: false })) {
+      setActiveTab('personal');
+      setErrorMessage(getPhoneValidationMessage(locale));
+      return;
+    }
+    if (!isValidIndianPhone(emergencyMobile, { required: false }) || !isValidIndianPhone(referenceNumber, { required: false })) {
+      setActiveTab('emergencyRef');
+      setErrorMessage(getPhoneValidationMessage(locale));
+      return;
+    }
 
     setSaving(true);
     setErrorMessage(null);
@@ -294,7 +305,7 @@ export function EmployeeModal({
         employee_code: employeeCode.trim() || null,
         petpooja_emp_id: petpoojaEmpId.trim() ? parseInt(petpoojaEmpId.trim(), 10) : null,
         name: name.trim(),
-        phone: phone.trim() || null,
+        phone: sanitizePhoneInput(phone) || null,
         email: email.trim() || null,
         gender: gender || null,
         date_of_birth: dateOfBirth || null,
@@ -320,11 +331,11 @@ export function EmployeeModal({
             }
           : null,
         emergency_contact_name: emergencyContactName.trim() || null,
-        emergency_mobile: emergencyMobile.trim() || null,
+        emergency_mobile: sanitizePhoneInput(emergencyMobile) || null,
         emergency_contact_relation: emergencyContactRelation.trim() || null,
         emergency_contact_address: emergencyContactAddress.trim() || null,
         reference_name: referenceName.trim() || null,
-        reference_number: referenceNumber.trim() || null,
+        reference_number: sanitizePhoneInput(referenceNumber) || null,
         aadhaar_uploaded: aadhaarUploaded,
         photo_uploaded: photoUploaded,
         pan_uploaded: panUploaded,
@@ -500,8 +511,11 @@ export function EmployeeModal({
                     <label className="block font-medium text-stone-700 mb-1">{t('people.modal.phone')}</label>
                     <input
                       type="tel"
+                      inputMode="numeric"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
                       placeholder={t('people.modal.phonePlaceholder')}
                       className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
                     />
@@ -923,8 +937,11 @@ export function EmployeeModal({
                       <label className="block font-medium text-stone-700 mb-1">{t('people.modal.emergencyMobile')}</label>
                       <input
                         type="tel"
+                        inputMode="numeric"
+                        pattern="[0-9]{10}"
+                        maxLength={10}
                         value={emergencyMobile}
-                        onChange={(e) => setEmergencyMobile(e.target.value)}
+                        onChange={(e) => setEmergencyMobile(sanitizePhoneInput(e.target.value))}
                         placeholder={t('people.modal.emergencyMobilePlaceholder')}
                         className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
                       />
@@ -970,8 +987,11 @@ export function EmployeeModal({
                       <label className="block font-medium text-stone-700 mb-1">{t('people.modal.referenceNumber')}</label>
                       <input
                         type="tel"
+                        inputMode="numeric"
+                        pattern="[0-9]{10}"
+                        maxLength={10}
                         value={referenceNumber}
-                        onChange={(e) => setReferenceNumber(e.target.value)}
+                        onChange={(e) => setReferenceNumber(sanitizePhoneInput(e.target.value))}
                         placeholder={t('people.modal.referenceNumberPlaceholder')}
                         className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
                       />

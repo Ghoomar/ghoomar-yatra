@@ -79,7 +79,23 @@
     "colCategory": "Category",
     "colAppStock": "App Stock",
     "colEstValue": "Est. Value",
-    "allUncountedZero": "All remaining uncounted items are already at 0 system stock."
+    "allUncountedZero": "All remaining uncounted items are already at 0 system stock.",
+    "adminEdit": "Edit",
+    "adminEditTitle": "Edit Finalized Closing Count",
+    "adminEditSaved": "Closing count updated and stock balance reconciled.",
+    "adminEditError": "Failed to update finalized closing count.",
+    "adminEditNote": "Admin correction: updates closing snapshot, stock balance, and count variance atomically.",
+    "purchaseHistoryTitle": "Purchase History ({month})",
+    "loadingPurchases": "Loading monthly purchases...",
+    "noPurchasesInMonth": "No purchases recorded in this month",
+    "purchasesLoadError": "Could not load monthly purchases.",
+    "colDate": "Date",
+    "colVendor": "Vendor",
+    "colPoInvoice": "PO / Invoice",
+    "colQty": "Qty",
+    "colRate": "Rate",
+    "colTotal": "Total",
+    "totalReconciled": "Monthly Total"
   },
   "catalogue": {
     "minimum": "Minimum stock",
@@ -525,6 +541,11 @@
     "lastCountedDate": "Last counted: {date}",
     "neverCounted": "Never counted"
   },
+  "search": {
+    "matchesAlias": "Matches:",
+    "alsoKnownAs": "Also known as:",
+    "moreAliases": "+{count} more"
+  },
   "assets": {
     "title": "Physical Assets & Equipment Register",
     "subtitle": "Kitchen machinery, generators, electronic displays, furniture, and fixed infrastructure assets.",
@@ -816,15 +837,15 @@
   },
   "merge": {
     "selectTargetWarning": "Please select a target canonical item to merge into.",
-    "confirmPrompt": "Are you sure you want to merge {source} into {target}? This action consolidates stock, reassigns purchase & movement history, updates recipes, creates a search alias, and deactivates the source item. It cannot be easily undone.",
+    "confirmPrompt": "Are you sure you want to merge {source} into {target}? This action consolidates stock, reassigns all purchase, count & movement history, updates recipes, adds a search alias, and permanently deletes the duplicate source record.",
     "failed": "Failed to merge items.",
     "successNotice": "Successfully merged {source} into {target}.",
     "modalTitle": "Merge Duplicate Inventory Item",
     "modalSubtitle": "Consolidate stock, WAC, PO lines, and recipe usages into one canonical item",
     "permanentNoticeTitle": "Irreversible Data Consolidation",
-    "permanentNoticeDesc": "This will transfer all historical purchase lines, stock movements, and recipe formulation links to the target item. A search alias will be automatically created, and the source item will be deactivated.",
+    "permanentNoticeDesc": "This will transfer all historical purchase lines, stock movements, counts, and recipe links to the target item, create a search alias, and permanently remove the duplicate source record.",
     "sourceItemHeader": "Source Duplicate Item",
-    "willBeDeactivated": "Will be deactivated",
+    "willBeDeactivated": "Will be merged & deleted",
     "currentStock": "Current Stock",
     "currentWac": "Moving WAC",
     "selectTargetLabel": "Select Target Canonical Item",

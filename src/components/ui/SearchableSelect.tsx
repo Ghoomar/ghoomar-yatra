@@ -22,7 +22,7 @@ export interface SearchableSelectProps<T = any> {
   className?: string;
   triggerClassName?: string;
   maxVisibleOptions?: number;
-  renderOption?: (option: T, state: { selected: boolean; highlighted: boolean }) => React.ReactNode;
+  renderOption?: (option: T, state: { selected: boolean; highlighted: boolean; query: string }) => React.ReactNode;
   renderSelected?: (option: T) => React.ReactNode;
   allowClear?: boolean;
   onClear?: () => void;
@@ -374,7 +374,7 @@ export function SearchableSelect<T = any>({
               >
                 <div className="flex-1 min-w-0 pr-2">
                   {renderOption ? (
-                    renderOption(opt, { selected: isSelected, highlighted: isHighlighted })
+                    renderOption(opt, { selected: isSelected, highlighted: isHighlighted, query })
                   ) : (
                     <div>
                       <div className="truncate font-medium">{getOptLabel(opt)}</div>

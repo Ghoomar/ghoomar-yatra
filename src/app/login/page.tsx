@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { ShieldCheck, Lock, User, AlertCircle, RefreshCw, Car } from 'lucide-react';
 import { RoleName } from '@/lib/types/database';
+import { isValidIndianPhone, normalizeIndianPhone } from '@/lib/validation/phone';
 
 function LoginForm() {
   const router = useRouter();
@@ -43,12 +44,15 @@ function LoginForm() {
 
       // 1. Authenticate based on identifier type
       if (!emailToAuth.includes('@')) {
+        if (!isValidIndianPhone(emailToAuth, { required: true })) {
+          throw new Error('Please enter a valid 10-digit mobile number or email address.');
+        }
         // Phone login flow: Authenticate via resolve-phone endpoint
         const resolveRes = await fetch('/api/auth/resolve-phone', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            phone: emailToAuth,
+            phone: normalizeIndianPhone(emailToAuth),
             password: password.trim(),
           }),
         });

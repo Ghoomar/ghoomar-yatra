@@ -59,7 +59,8 @@
     "optional": "Optional",
     "searchPlaceholder": "Type to search...",
     "noResultsFound": "No items found",
-    "showingResults": "Showing {count} of {total}"
+    "showingResults": "Showing {count} of {total}",
+    "invalidPhone": "Please enter a valid 10-digit mobile number."
   },
   "app": {
     "brandName": "Ghoomar Yatra",

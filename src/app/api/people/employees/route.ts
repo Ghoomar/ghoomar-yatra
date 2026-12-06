@@ -4,6 +4,7 @@ import { hasPermission } from '@/lib/rbac';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/salary-engine';
+import { isValidIndianPhone, normalizeIndianPhone } from '@/lib/validation/phone';
 
 const VALID_STATUSES = new Set(['Active', 'Inactive', 'Left', 'On Leave', 'Resigned', 'Terminated']);
 const EXIT_STATUSES = new Set(['Inactive', 'Left', 'Resigned', 'Terminated']);
@@ -280,6 +281,18 @@ export async function POST(request: NextRequest) {
     }
 
     const rawPhone = body.phone !== undefined ? body.phone : body.mobile;
+    if (!isValidIndianPhone(rawPhone != null ? String(rawPhone) : null, { required: false })) {
+      return NextResponse.json({ error: 'Please enter a valid 10-digit mobile number.' }, { status: 400 });
+    }
+    if (!isValidIndianPhone(body.emergency_mobile != null ? String(body.emergency_mobile) : null, { required: false })) {
+      return NextResponse.json({ error: 'Please enter a valid 10-digit emergency mobile number.' }, { status: 400 });
+    }
+    if (!isValidIndianPhone(body.reference_number != null ? String(body.reference_number) : null, { required: false })) {
+      return NextResponse.json({ error: 'Please enter a valid 10-digit reference mobile number.' }, { status: 400 });
+    }
+    const cleanPhone = rawPhone && String(rawPhone).trim() ? normalizeIndianPhone(String(rawPhone)) : null;
+    const cleanEmergencyMobile = body.emergency_mobile && String(body.emergency_mobile).trim() ? normalizeIndianPhone(String(body.emergency_mobile)) : null;
+    const cleanReferenceNumber = body.reference_number && String(body.reference_number).trim() ? normalizeIndianPhone(String(body.reference_number)) : null;
     const parsedPetpoojaId =
       body.petpooja_emp_id !== undefined && body.petpooja_emp_id !== null && String(body.petpooja_emp_id).trim() !== ''
         ? parseInt(String(body.petpooja_emp_id).trim(), 10)
@@ -294,7 +307,7 @@ export async function POST(request: NextRequest) {
       employee_code: body.employee_code ? String(body.employee_code).trim() : null,
       petpooja_emp_id: parsedPetpoojaId,
       name,
-      phone: rawPhone ? String(rawPhone).trim() : null,
+      phone: cleanPhone,
       email: body.email ? String(body.email).trim() : null,
       gender,
       date_of_birth: body.date_of_birth ? String(body.date_of_birth).trim() : null,
@@ -317,7 +330,7 @@ export async function POST(request: NextRequest) {
       is_attendance_exempt: Boolean(body.is_attendance_exempt),
       is_contractor_aggregate: Boolean(body.is_contractor_aggregate),
       bank_details: bankDetails !== undefined ? bankDetails : null,
-      emergency_mobile: body.emergency_mobile ? String(body.emergency_mobile).trim() : null,
+      emergency_mobile: cleanEmergencyMobile,
       emergency_contact_name: body.emergency_contact_name ? String(body.emergency_contact_name).trim() : null,
       emergency_contact_relation: body.emergency_contact_relation
         ? String(body.emergency_contact_relation).trim()
@@ -326,7 +339,7 @@ export async function POST(request: NextRequest) {
         ? String(body.emergency_contact_address).trim()
         : null,
       reference_name: body.reference_name ? String(body.reference_name).trim() : null,
-      reference_number: body.reference_number ? String(body.reference_number).trim() : null,
+      reference_number: cleanReferenceNumber,
       aadhaar_uploaded: Boolean(body.aadhaar_uploaded),
       photo_uploaded: Boolean(body.photo_uploaded),
       pan_uploaded: Boolean(body.pan_uploaded),
@@ -411,7 +424,10 @@ export async function PATCH(request: NextRequest) {
     }
     if (body.phone !== undefined || body.mobile !== undefined) {
       const pVal = body.phone !== undefined ? body.phone : body.mobile;
-      updatePayload.phone = pVal ? String(pVal).trim() : null;
+      if (!isValidIndianPhone(pVal != null ? String(pVal) : null, { required: false })) {
+        return NextResponse.json({ error: 'Please enter a valid 10-digit mobile number.' }, { status: 400 });
+      }
+      updatePayload.phone = pVal && String(pVal).trim() ? normalizeIndianPhone(String(pVal)) : null;
     }
     if (body.email !== undefined) updatePayload.email = body.email ? String(body.email).trim() : null;
     if (body.gender !== undefined) {
@@ -476,7 +492,10 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (body.emergency_mobile !== undefined) {
-      updatePayload.emergency_mobile = body.emergency_mobile ? String(body.emergency_mobile).trim() : null;
+      if (!isValidIndianPhone(body.emergency_mobile != null ? String(body.emergency_mobile) : null, { required: false })) {
+        return NextResponse.json({ error: 'Please enter a valid 10-digit emergency mobile number.' }, { status: 400 });
+      }
+      updatePayload.emergency_mobile = body.emergency_mobile && String(body.emergency_mobile).trim() ? normalizeIndianPhone(String(body.emergency_mobile)) : null;
     }
     if (body.emergency_contact_name !== undefined) {
       updatePayload.emergency_contact_name = body.emergency_contact_name
@@ -497,7 +516,10 @@ export async function PATCH(request: NextRequest) {
       updatePayload.reference_name = body.reference_name ? String(body.reference_name).trim() : null;
     }
     if (body.reference_number !== undefined) {
-      updatePayload.reference_number = body.reference_number ? String(body.reference_number).trim() : null;
+      if (!isValidIndianPhone(body.reference_number != null ? String(body.reference_number) : null, { required: false })) {
+        return NextResponse.json({ error: 'Please enter a valid 10-digit reference mobile number.' }, { status: 400 });
+      }
+      updatePayload.reference_number = body.reference_number && String(body.reference_number).trim() ? normalizeIndianPhone(String(body.reference_number)) : null;
     }
     if (body.aadhaar_uploaded !== undefined) updatePayload.aadhaar_uploaded = Boolean(body.aadhaar_uploaded);
     if (body.photo_uploaded !== undefined) updatePayload.photo_uploaded = Boolean(body.photo_uploaded);

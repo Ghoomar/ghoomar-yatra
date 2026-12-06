@@ -1,6 +1,7 @@
 'use client';
 
-import { formatQuantity } from '@/lib/sops/costing/units';
+import { formatSmartQty } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay, findMatchedAliases, highlightMatchSegments } from '@/lib/inventory/display';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -270,18 +271,29 @@ export default function StoreIssuesPage() {
     });
   }, [groups, items]);
 
-  // Group aliases lookup map
+  // Combined group + variant aliases lookup map
   const groupAliasesMap = useMemo(() => {
     const map: Record<string, string[]> = {};
+    const itemToGroup = new Map<string, string>();
+    items.forEach((it) => {
+      if (it.id && it.group_id) itemToGroup.set(it.id, it.group_id);
+    });
     aliases.forEach((a) => {
-      const key = a.group_id || a.item_id;
-      if (key) {
-        if (!map[key]) map[key] = [];
-        if (a.alias && !map[key].includes(a.alias)) map[key].push(a.alias);
+      if (!a.alias) return;
+      const keys = new Set<string>();
+      if (a.group_id) keys.add(a.group_id);
+      if (a.item_id) {
+        keys.add(a.item_id);
+        const grpId = itemToGroup.get(a.item_id);
+        if (grpId) keys.add(grpId);
       }
+      keys.forEach((k) => {
+        if (!map[k]) map[k] = [];
+        if (!map[k].includes(a.alias)) map[k].push(a.alias);
+      });
     });
     return map;
-  }, [aliases]);
+  }, [aliases, items]);
 
   // Eligible groups for Issue: Food Raw Material & Non-Food Consumables ONLY
   const eligibleIssueGroups = useMemo(() => {
@@ -1014,6 +1026,8 @@ export default function StoreIssuesPage() {
                         const hasPack = selectedItem?.secondary_unit_id && factor > 1;
                         const baseUnitSym = getLocalizedMasterSymbol(selectedItem?.unit || selectedGroup?.base_unit, locale) ||
                           selectedItem?.unit?.symbol || selectedGroup?.base_unit?.symbol || 'units';
+                        const rawBaseUnitSym = selectedItem?.unit?.symbol || selectedGroup?.base_unit?.symbol || 'units';
+                        const rawBaseUnitSymHi = selectedItem?.unit?.symbol_hi || selectedGroup?.base_unit?.symbol_hi || null;
                         const secUnitSym = getLocalizedMasterSymbol(selectedItem?.sec_unit, locale) || selectedItem?.sec_unit?.symbol || 'pack';
                         const lineBaseQty = (line.quantity || 0) * (line.use_pack_unit ? factor : 1);
                         const isOverStock = selectedItem && lineBaseQty > storeStock;
@@ -1028,10 +1042,15 @@ export default function StoreIssuesPage() {
                           >
                             {/* Ingredient & Brand Variant Selector */}
                             <div className="flex-1 w-full">
-                              <SearchableSelect
+                                <SearchableSelect
                                 options={eligibleIssueGroups}
                                 value={selectedGroup?.id || ''}
-                                getSearchableText={(grp) => buildSearchableText(grp, groupAliasesMap[grp.id] || [])}
+                                getSearchableText={(grp) => {
+                                  const variantText = (grp.variants || [])
+                                    .map((v: any) => `${v.name || ''} ${v.brand_name || ''} ${v.item_code || ''}`)
+                                    .join(' ');
+                                  return `${buildSearchableText(grp, groupAliasesMap[grp.id] || [])} ${variantText}`;
+                                }}
                                 onChange={(val) => {
                                   const grp = eligibleIssueGroups.find((g) => g.id === val);
                                   if (!grp) return;
@@ -1074,18 +1093,21 @@ export default function StoreIssuesPage() {
                                 labelKey={(grp) => getLocalizedMasterName(grp, locale) || grp.name}
                                 secondaryLabelKey={(grp) => {
                                   const grpQty = getGroupStockAtLocation(grp, sourceLocationId);
-                                  const unitSym = getLocalizedMasterSymbol(grp.base_unit, locale) || grp.base_unit?.symbol || 'units';
-                                  return grpQty <= 0 ? t('inventory.issues.outOfStock') : `${grpQty} ${unitSym}`;
+                                  const rawGrpSym = grp.base_unit?.symbol || 'units';
+                                  return grpQty <= 0 ? t('inventory.issues.outOfStock') : formatSmartQty(grpQty, rawGrpSym, locale, grp.base_unit?.symbol_hi);
                                 }}
                                 placeholder={t('inventory.issues.selectItem')}
                                 required
                                 className="w-full"
                                 triggerClassName="p-2 font-medium bg-white text-xs rounded-lg"
-                                renderOption={(grp) => {
+                                renderOption={(grp, state) => {
                                   const grpQty = getGroupStockAtLocation(grp, sourceLocationId);
-                                  const unitSym = getLocalizedMasterSymbol(grp.base_unit, locale) || grp.base_unit?.symbol || 'units';
+                                  const rawGrpSym = grp.base_unit?.symbol || 'units';
                                   const out = grpQty <= 0;
                                   const grpAliases = groupAliasesMap[grp.id] || [];
+                                  const aliasMatch = state.query?.trim()
+                                    ? findMatchedAliases(grp, state.query, groupAliasesMap)
+                                    : { matchedAliases: [], aliasOnlyMatch: false };
                                   return (
                                     <div className="w-full">
                                       <div className="flex items-center justify-between">
@@ -1097,23 +1119,36 @@ export default function StoreIssuesPage() {
                                             out ? 'bg-rose-100 text-rose-700 font-bold' : 'bg-emerald-50 text-emerald-800'
                                           }`}
                                         >
-                                          {out ? `[${t('inventory.issues.outOfStock')}]` : `${grpQty} ${unitSym}`}
+                                          {out ? `[${t('inventory.issues.outOfStock')}]` : formatSmartQty(grpQty, rawGrpSym, locale, grp.base_unit?.symbol_hi)}
                                         </span>
                                       </div>
-                                      {grpAliases.length > 0 && (
+                                      {aliasMatch.matchedAliases.length > 0 ? (
+                                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-amber-800">
+                                          <span className="rounded bg-amber-100/80 px-1.5 py-0.5 font-medium">
+                                            {aliasMatch.aliasOnlyMatch ? t('inventory.search.matchesAlias') : t('inventory.search.alsoKnownAs')}: &ldquo;
+                                            {highlightMatchSegments(aliasMatch.matchedAliases[0], state.query).map((seg, sIdx) =>
+                                              seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-amber-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
+                                            )}&rdquo;
+                                            {aliasMatch.matchedAliases.length > 1 ? ` ${t('inventory.search.moreAliases', { count: aliasMatch.matchedAliases.length - 1 })}` : ''}
+                                          </span>
+                                        </div>
+                                      ) : grpAliases.length > 0 ? (
                                         <div className="text-[10px] text-stone-400 truncate mt-0.5">
                                           {grpAliases.slice(0, 3).join(', ')}
                                         </div>
-                                      )}
+                                      ) : null}
                                     </div>
                                   );
                                 }}
                               />
-                              {selectedGroup && (
+                              {selectedGroup && (() => {
+                                const selDisp = selectedItem ? formatInventoryItemDisplay(selectedItem, { locale, includeGenericBrand: true }) : null;
+                                const selBrand = line.brand_name || selDisp?.brandLabel || selectedItem?.brand_name;
+                                return (
                                 <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px]">
-                                  {selectedItem && (
+                                  {selectedItem && selBrand && (
                                     <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 font-bold px-1.5 py-0.5">
-                                      {line.brand_name || selectedItem.brand_name || selectedItem.name}
+                                      {selBrand}
                                     </Badge>
                                   )}
                                   {groupVariants.length > 1 && (
@@ -1128,7 +1163,7 @@ export default function StoreIssuesPage() {
                                   )}
                                   {selectedItem ? (
                                     <span className={storeStock > 0 ? 'text-stone-500' : 'text-rose-600 font-bold'}>
-                                      {t('inventory.issues.available')}: {storeStock} {baseUnitSym}
+                                      {t('inventory.issues.available')}: {formatSmartQty(storeStock, rawBaseUnitSym, locale, rawBaseUnitSymHi)}
                                     </span>
                                   ) : (
                                     <button
@@ -1146,7 +1181,8 @@ export default function StoreIssuesPage() {
                                     </span>
                                   )}
                                 </div>
-                              )}
+                                );
+                              })()}
                             </div>
 
                             {/* Quantity Input */}
@@ -1177,7 +1213,7 @@ export default function StoreIssuesPage() {
                               />
                               {line.display_unit && line.display_unit !== baseUnitSym && (
                                 <span className="text-[9px] text-stone-500 font-mono block text-right mt-0.5 truncate">
-                                  = {formatQuantity(line.quantity || 0,baseUnitSym,locale)}
+                                  = {formatSmartQty(line.quantity || 0, rawBaseUnitSym, locale, rawBaseUnitSymHi)}
                                 </span>
                               )}
                             </div>
@@ -1411,6 +1447,8 @@ export default function StoreIssuesPage() {
                         const factor = Number(selectedItem?.conversion_factor || 1);
                         const hasPack = selectedItem?.secondary_unit_id && factor > 1;
                         const baseUnitSym = getLocalizedMasterSymbol(selectedItem?.unit, locale) || selectedItem?.unit?.symbol || 'units';
+                        const rawTransferUnitSym = selectedItem?.unit?.symbol || 'units';
+                        const rawTransferUnitSymHi = selectedItem?.unit?.symbol_hi || null;
                         const secUnitSym = getLocalizedMasterSymbol(selectedItem?.sec_unit, locale) || selectedItem?.sec_unit?.symbol || 'pack';
                         const lineBaseQty = (line.quantity || 0) * (line.use_pack_unit ? factor : 1);
                         const isOverStock = selectedItem && lineBaseQty > storeStock;
@@ -1433,47 +1471,68 @@ export default function StoreIssuesPage() {
                                   setTransferLines(updated);
                                 }}
                                 isOptionDisabled={(it) => getItemStockAtLocation(it, transferSrcLoc) <= 0}
-                                labelKey={(it) => getLocalizedMasterName(it, locale) || it.name}
+                                labelKey={(it) => {
+                                  const d = formatInventoryItemDisplay(it, { locale });
+                                  return d.brandLabel ? `${d.canonicalName} (${d.brandLabel})` : (d.canonicalName || getLocalizedMasterName(it, locale) || it.name);
+                                }}
                                 secondaryLabelKey={(it) => {
                                   const locQty = getItemStockAtLocation(it, transferSrcLoc);
-                                  const itUnitSym = getLocalizedMasterSymbol(it.unit, locale) || it.unit?.symbol || 'units';
-                                  return locQty <= 0 ? t('inventory.issues.outOfStock') : formatQuantity(locQty,itUnitSym,locale);
+                                  return locQty <= 0 ? t('inventory.issues.outOfStock') : formatSmartQty(locQty, it.unit?.symbol || 'units', locale, it.unit?.symbol_hi);
                                 }}
                                 placeholder={t('inventory.issues.selectItem')}
                                 required
                                 className="w-full"
                                 triggerClassName="p-2 font-medium bg-white text-xs rounded-lg"
-                                renderOption={(it) => {
+                                renderOption={(it, state) => {
                                   const locQty = getItemStockAtLocation(it, transferSrcLoc);
-                                  const itUnitSym = getLocalizedMasterSymbol(it.unit, locale) || it.unit?.symbol || 'units';
                                   const out = locQty <= 0;
+                                  const itDisp = formatInventoryItemDisplay(it, { locale });
                                   const itemAliases = itemAliasesMap[it.id] || [];
+                                  const aliasMatch = state.query?.trim()
+                                    ? findMatchedAliases(it, state.query, itemAliasesMap)
+                                    : { matchedAliases: [], aliasOnlyMatch: false };
                                   return (
                                     <div className="w-full">
                                       <div className="flex items-center justify-between">
-                                        <div className="truncate font-medium text-stone-900">
-                                          {getLocalizedMasterName(it, locale) || it.name}
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <span className="truncate font-medium text-stone-900">
+                                            {itDisp.canonicalName || getLocalizedMasterName(it, locale) || it.name}
+                                          </span>
+                                          {itDisp.brandLabel && (
+                                            <span className="rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800 shrink-0">
+                                              {itDisp.brandLabel}
+                                            </span>
+                                          )}
                                         </div>
                                         <span
                                           className={`text-[10px] px-1.5 py-0.5 rounded font-mono ml-2 shrink-0 ${
                                             out ? 'bg-rose-100 text-rose-700 font-bold' : 'bg-emerald-50 text-emerald-800'
                                           }`}
                                         >
-                                          {out ? `[${t('inventory.issues.outOfStock')}]` : formatQuantity(locQty,itUnitSym,locale)}
+                                          {out ? `[${t('inventory.issues.outOfStock')}]` : formatSmartQty(locQty, it.unit?.symbol || 'units', locale, it.unit?.symbol_hi)}
                                         </span>
                                       </div>
-                                      {itemAliases.length > 0 && (
+                                      {aliasMatch.matchedAliases.length > 0 ? (
+                                        <div className="mt-0.5 text-[10px] text-amber-800">
+                                          <span className="rounded bg-amber-100/80 px-1.5 py-0.5 font-medium">
+                                            {aliasMatch.aliasOnlyMatch ? t('inventory.search.matchesAlias') : t('inventory.search.alsoKnownAs')}: &ldquo;
+                                            {highlightMatchSegments(aliasMatch.matchedAliases[0], state.query).map((seg, sIdx) =>
+                                              seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-amber-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
+                                            )}&rdquo;
+                                          </span>
+                                        </div>
+                                      ) : itemAliases.length > 0 ? (
                                         <div className="text-[10px] text-stone-400 truncate mt-0.5">
                                           {itemAliases.slice(0, 3).join(', ')}
                                         </div>
-                                      )}
+                                      ) : null}
                                     </div>
                                   );
                                 }}
                               />
                               {selectedItem && (
                                 <div className="mt-1 text-[10px] text-stone-500">
-                                  {t('inventory.issues.available')}: {storeStock} {baseUnitSym}
+                                  {t('inventory.issues.available')}: {formatSmartQty(storeStock, rawTransferUnitSym, locale, rawTransferUnitSymHi)}
                                 </div>
                               )}
                             </div>
@@ -1662,11 +1721,11 @@ export default function StoreIssuesPage() {
                         <option value="">{t('inventory.issues.selectItem')}</option>
                         {eligibleIssueItems.map((it) => {
                           const locQty = getItemStockAtLocation(it, wasteLocId);
-                          const itUnitSym = getLocalizedMasterSymbol(it.unit, locale) || it.unit?.symbol || 'units';
+                          const itDisp = formatInventoryItemDisplay(it, { locale });
                           const out = locQty <= 0;
                           return (
                             <option key={it.id} value={it.id} disabled={out}>
-                              {getLocalizedMasterName(it, locale)} • {out ? `[${t('inventory.issues.outOfStock')}]` : formatQuantity(locQty,itUnitSym,locale)}
+                              {itDisp.canonicalName}{itDisp.brandLabel ? ` (${itDisp.brandLabel})` : ''} • {out ? `[${t('inventory.issues.outOfStock')}]` : formatSmartQty(locQty, it.unit?.symbol || 'units', locale, it.unit?.symbol_hi)}
                             </option>
                           );
                         })}
@@ -1695,7 +1754,7 @@ export default function StoreIssuesPage() {
                             />
                             {it && (
                               <span className="text-[10px] text-stone-500 block text-right mt-1">
-                                {t('inventory.issues.available')}: {formatQuantity(storeStock,itUnitSym,locale)}
+                                {t('inventory.issues.available')}: {formatSmartQty(storeStock, it?.unit?.symbol || 'units', locale, it?.unit?.symbol_hi)}
                               </span>
                             )}
                           </>
@@ -1851,9 +1910,19 @@ export default function StoreIssuesPage() {
                         {/* Header: Item & Badge */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <div className="font-bold text-stone-900 text-xs truncate">
-                              {getLocalizedMasterName(m.item, locale)}
-                            </div>
+                            {(() => {
+                              const mDisp = formatInventoryItemDisplay(m.item, { locale });
+                              return (
+                                <div className="flex flex-wrap items-center gap-1 font-bold text-stone-900 text-xs">
+                                  <span className="truncate">{mDisp.canonicalName || getLocalizedMasterName(m.item, locale)}</span>
+                                  {mDisp.brandLabel && (
+                                    <span className="rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800 shrink-0">
+                                      {mDisp.brandLabel}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
                             {m.item?.item_code && (
                               <span className="text-[10px] font-mono text-stone-400">
                                 [{m.item.item_code}]
@@ -1884,7 +1953,7 @@ export default function StoreIssuesPage() {
                         {/* Quantity & Valuation */}
                         <div className="flex items-center justify-between text-[11px] bg-stone-50 p-1.5 rounded-lg font-mono">
                           <span className="font-bold text-stone-800">
-                            {formatQuantity(Number(m.quantity),unitSym,locale)}
+                            {formatSmartQty(Number(m.quantity), m.item?.unit?.symbol || 'units', locale, m.item?.unit?.symbol_hi)}
                           </span>
                           <span className="font-bold text-stone-900">
                             {formatINR(Number(m.total_value) || 0)}

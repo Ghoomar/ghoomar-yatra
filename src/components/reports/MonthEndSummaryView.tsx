@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { formatDisplayDate, formatINR, formatNumber } from '@/lib/utils';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 
 interface PurchaseItem {
   id: string;
@@ -552,10 +553,10 @@ export default function MonthEndSummaryView() {
                                                 <span className="ml-1.5 font-mono text-[10px] text-stone-400">{it.sku}</span>
                                               </td>
                                               <td className="px-3 py-1.5 text-right font-mono text-stone-700 whitespace-nowrap">
-                                                {formatNumber(it.qty)} {it.unit}
+                                                {it.unit ? formatSmartQty(it.qty, it.unit, locale) : formatNumber(it.qty)}
                                               </td>
                                               <td className="px-3 py-1.5 text-right font-mono text-stone-600 hidden sm:table-cell whitespace-nowrap">
-                                                {formatINR(it.avg_rate)}
+                                                {it.unit ? formatSmartRate(it.avg_rate, it.unit, locale, { forQty: it.qty }) : formatINR(it.avg_rate)}
                                               </td>
                                               <td className="px-3 py-1.5 text-right font-mono font-semibold text-stone-900 whitespace-nowrap">
                                                 {formatINR(it.total)}
@@ -1180,10 +1181,10 @@ export default function MonthEndSummaryView() {
                               {cat.items.map(it => (
                                 <tr key={it.item_id}>
                                   <td className="px-3 py-1.5 text-stone-800">{getLocalizedMasterName(it, locale)}</td>
-                                  <td className="px-3 py-1.5 text-right font-mono">{formatNumber(it.qty)} {it.unit}</td>
+                                  <td className="px-3 py-1.5 text-right font-mono">{formatSmartQty(it.qty, it.unit, locale)}</td>
                                   <td className="px-3 py-1.5 text-right font-mono font-semibold">{formatINR(it.value)}</td>
                                   <td className="px-3 py-1.5 text-right font-mono hidden sm:table-cell">
-                                    {it.avg_qty_per_pax !== null ? `${it.avg_qty_per_pax.toFixed(4)} ${it.unit}` : tr('noData')}
+                                    {it.avg_qty_per_pax !== null ? formatSmartQty(it.avg_qty_per_pax, it.unit, locale) : tr('noData')}
                                   </td>
                                   <td className="px-3 py-1.5 text-right font-mono hidden sm:table-cell">
                                     {fmtMoney(it.avg_cost_per_pax)}

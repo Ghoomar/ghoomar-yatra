@@ -1,7 +1,8 @@
 'use client';
 
 import { PurchaseDetails } from './PurchaseDetails';
-import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -138,12 +139,13 @@ export function PurchaseModal({
           const qVal = usePack ? (l.pack_quantity ?? l.quantity) : l.quantity;
           const rVal = usePack ? (l.pack_rate ?? l.rate) : l.rate;
 
+          const itemDisp = formatInventoryItemDisplay(matchedItem || { name: l.item_name, brand_name_snapshot: l.brand_name_snapshot }, { locale });
           return {
             line_id: l.id,
             item_id: l.item_id,
-            item_name: (locale === 'hi' && matchedItem?.name_hi) ? matchedItem.name_hi : (l.item_name || matchedItem?.name || 'Item'),
-            brand_name: l.brand_name_snapshot || matchedItem?.brand_name || 'Generic',
-            group_name: getLocalizedMasterName(matchedItem,locale) || l.item_name,
+            item_name: itemDisp.canonicalName || ((locale === 'hi' && matchedItem?.name_hi) ? matchedItem.name_hi : (l.item_name || matchedItem?.name || 'Item')),
+            brand_name: l.brand_name_snapshot || itemDisp.brandLabel || matchedItem?.brand_name || 'Generic',
+            group_name: (matchedGroup ? getLocalizedMasterName(matchedGroup, locale) : '') || itemDisp.canonicalName || getLocalizedMasterName(matchedItem,locale) || l.item_name,
             base_unit_canonical: canonicalUnit,
             base_unit_symbol: baseUnitDisplay,
             use_pack: usePack,
@@ -311,12 +313,13 @@ export function PurchaseModal({
     const itemPkgs = packagingUnits.filter((p) => (p.inventory_item_id || p.item_id) === variantItem.id);
     const defaultPkg = itemPkgs.find((p) => p.is_default) || itemPkgs[0];
 
-    // Empty numerical inputs by default (no prefilled 1s or rates)
+    const varDisp = formatInventoryItemDisplay(variantItem, { locale });
+    const grpName = parentGroup ? getLocalizedMasterName(parentGroup, locale) : varDisp.canonicalName;
     let newLine: PurchaseLineForm = {
       item_id: variantItem.id,
-      item_name: (locale === 'hi' && variantItem.name_hi) ? variantItem.name_hi : variantItem.name,
-      brand_name: variantItem.brand_name || variantItem.variant_name || (locale === 'hi' ? 'सामान्य' : 'Generic'),
-      group_name: getLocalizedMasterName(variantItem, locale),
+      item_name: varDisp.canonicalName || ((locale === 'hi' && variantItem.name_hi) ? variantItem.name_hi : variantItem.name),
+      brand_name: varDisp.brandLabel || variantItem.brand_name || (locale === 'hi' ? 'सामान्य' : 'Generic'),
+      group_name: grpName || varDisp.canonicalName,
       base_unit_canonical: canonicalUnit,
       base_unit_symbol: baseUnitDisplay,
       quantity: '',
@@ -418,13 +421,26 @@ export function PurchaseModal({
         await applyVariantToLine(activeLineIndex,existing,group);
         return;
       }
+      const groupAliasList = [
+        ...(aliasesMap[group.id] || []),
+        ...(group.variants || []).flatMap((v: any) => aliasesMap[v.id] || []),
+      ];
+      if (groupAliasList.some((al) => al.trim().toLowerCase() === cleanBrand.toLowerCase())) {
+        setErrorMessage(
+          locale === 'hi'
+            ? `"${cleanBrand}" पहले से एक उपनाम/पहचान शब्द के रूप में जुड़ा है; इसे नया ब्रांड नहीं बनाया जा सकता।`
+            : `"${cleanBrand}" is already registered as an alias/variant spelling and cannot be added as a separate brand.`
+        );
+        setShowAddBrandModal(false);
+        return;
+      }
       const baseUnitId = group.base_unit_id || group.base_unit?.id || group.variants?.[0]?.unit_id;
       const categoryId = group.category_id || group.variants?.[0]?.category_id;
       const invClass = group.inventory_class || group.variants?.[0]?.inventory_class || 'Food Raw Material';
       const uniqueSuffix = `${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 1000)}`;
       const itemCode = `ITM-${cleanBrand.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'RAW'}-${uniqueSuffix}`;
-      const itemName = `${group.name} — ${cleanBrand}`;
-      const itemNameHi = group.name_hi ? `${group.name_hi} — ${cleanBrand}` : null;
+      const itemName = group.name;
+      const itemNameHi = group.name_hi || null;
 
       const { data: newItem, error: insErr } = await supabase
         .from('inventory_items')
@@ -434,7 +450,7 @@ export function PurchaseModal({
           name: itemName,
           name_hi: itemNameHi,
           brand_name: cleanBrand,
-          variant_name: cleanBrand,
+          variant_name: null,
           category_id: categoryId,
           inventory_class: invClass,
           unit_id: baseUnitId,
@@ -548,7 +564,7 @@ export function PurchaseModal({
           item_code: itemCode,
           name: cleanName,
           brand_name: 'Generic',
-          variant_name: cleanName,
+          variant_name: null,
           category_id: newItemCategoryId,
           unit_id: newItemUnitId,
           inventory_class: invClass,
@@ -1110,7 +1126,7 @@ export function PurchaseModal({
                                 <div className="text-[10px] text-stone-500 pt-0.5 flex items-center gap-2">
                                   {line.use_pack && q > 0 && (
                                     <span className="font-mono text-amber-900">
-                                      ↳ {q} {line.pack_unit} = <strong>{formatQuantity(baseQty, line.base_unit_symbol, locale)}</strong> @ {formatUnitRate(baseRate, line.base_unit_symbol || '')}
+                                      ↳ {q} {line.pack_unit} = <strong>{formatSmartQty(baseQty, line.base_unit_canonical || line.base_unit_symbol, locale, line.base_unit_symbol)}</strong> @ {formatSmartRate(baseRate, line.base_unit_canonical || line.base_unit_symbol, locale, { forQty: baseQty, unitSymbolHi: line.base_unit_symbol })}
                                     </span>
                                   )}
                                   {line.previous_rate && (
@@ -1213,7 +1229,7 @@ export function PurchaseModal({
                               onClick={() => handleOpenBrandSelector(idx)}
                               className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-semibold shrink-0 flex items-center gap-1 transition-colors cursor-pointer border border-amber-300"
                             >
-                              <span>{line.brand_name || 'Generic'}</span>
+                              <span>{!line.brand_name || line.brand_name === 'Generic' ? t('purchases.discovery.generic') : line.brand_name}</span>
                               <ChevronDown className="h-2.5 w-2.5 text-amber-700" />
                             </button>
                           </div>
@@ -1291,7 +1307,7 @@ export function PurchaseModal({
                           <div className="flex items-center justify-between text-[10px] text-stone-500 pt-1 border-t border-stone-100">
                             {line.use_pack && q > 0 ? (
                               <span className="font-mono text-amber-900 truncate">
-                                ↳ {q} {line.pack_unit} = <strong>{formatQuantity(baseQty, line.base_unit_symbol, locale)}</strong> @ {formatUnitRate(baseRate, line.base_unit_symbol || '')}
+                                ↳ {q} {line.pack_unit} = <strong>{formatSmartQty(baseQty, line.base_unit_canonical || line.base_unit_symbol, locale, line.base_unit_symbol)}</strong> @ {formatSmartRate(baseRate, line.base_unit_canonical || line.base_unit_symbol, locale, { forQty: baseQty, unitSymbolHi: line.base_unit_symbol })}
                               </span>
                             ) : <span />}
                             {line.previous_rate && (
@@ -1408,17 +1424,23 @@ export function PurchaseModal({
             </div>
 
             <div className="space-y-1.5 max-h-60 overflow-y-auto">
-              {(brandSelectGroup.variants || []).map((v: any) => (
+              {(brandSelectGroup.variants || []).map((v: any) => {
+                const vDisp = formatInventoryItemDisplay(v, { locale, includeGenericBrand: true });
+                return (
                 <button
                   key={v.id}
                   type="button"
                   onClick={() => applyVariantToLine(activeLineIndex, v, brandSelectGroup)}
                   className="w-full p-2.5 text-left text-xs font-semibold text-stone-800 bg-stone-50 hover:bg-amber-100/70 hover:text-amber-900 rounded-lg border border-stone-200 transition-colors flex items-center justify-between"
                 >
-                  <span>{getLocalizedMasterName(v,locale)}</span>
-                  <span className="text-[10px] font-mono text-stone-400">{v.item_code}</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">{vDisp.canonicalName || getLocalizedMasterName(v,locale)}</span>
+                    {vDisp.brandLabel && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 shrink-0">{vDisp.brandLabel}</span>}
+                  </div>
+                  <span className="text-[10px] font-mono text-stone-400 shrink-0">{v.item_code}</span>
                 </button>
-              ))}
+                );
+              })}
 
               {/* + Add New Brand Option */}
               <button

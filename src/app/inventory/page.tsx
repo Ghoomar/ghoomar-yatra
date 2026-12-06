@@ -1,7 +1,9 @@
 'use client';
 
 import { Fragment } from 'react';
-import { formatQuantity, formatUnitRate, normalizedQuantity } from '@/lib/sops/costing/units';
+import { normalizedQuantity } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay, findMatchedAliases, highlightMatchSegments } from '@/lib/inventory/display';
 import { useTableSort, SortHeader, ordered } from '@/components/ui/TableSort';
 
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
@@ -380,12 +382,16 @@ function InventoryContent() {
     const filtered = consumableItems
       .map((item) => {
         const itemAliases = itemAliasesMap[item.item_id] || [];
-        let matchedAlias: string | null = null;
-        if (tokens.length > 0) {
-          const found = itemAliases.find((al) => tokens.some((tok) => al.toLowerCase().includes(tok)));
-          if (found) matchedAlias = found;
-        }
-        return { ...item, matched_alias: matchedAlias, aliases: itemAliases };
+        const aliasRes = search.trim()
+          ? findMatchedAliases({ id: item.item_id, name: item.name, name_hi: item.name_hi, item_code: item.item_code }, search, itemAliasesMap)
+          : { matchedAliases: [], aliasOnlyMatch: false };
+        return {
+          ...item,
+          matched_alias: aliasRes.matchedAliases[0] || null,
+          matched_aliases: aliasRes.matchedAliases,
+          alias_only_match: aliasRes.aliasOnlyMatch,
+          aliases: itemAliases,
+        };
       })
       .filter((item) => {
         const matchesClass = filterClass === 'ALL' || item.inventory_class === filterClass;
@@ -884,26 +890,43 @@ function InventoryContent() {
                     <tbody className="block md:table-row-group">{filteredItems.map(i=>{
                       const isActive=i.is_active!==false;
                       const qty=selectedLocationId==='ALL'?Number(i.current_quantity):itemLocQtyLookup[i.item_id]?.[selectedLocationId] || 0;
-                      const symbol=locale==='hi' && i.unit_symbol_hi || i.unit_symbol || '';
+                      const rawUnitSymbol=i.unit_symbol || '';
+                      const rawUnitSymbolHi=i.unit_symbol_hi || null;
+                      const disp=formatInventoryItemDisplay(i,{locale});
                       const category=locale==='hi' && i.category_name_hi || i.category_name;
                       const low=Number(i.minimum_stock)>0 && Number(i.current_quantity)<=Number(i.minimum_stock);
                       const open=expandedSku===i.item_id;
+                      const matchedAliases: string[] = i.matched_aliases || [];
                       return <Fragment key={i.item_id}><tr className={`grid grid-cols-2 items-baseline gap-1 border-t border-stone-100 py-2 md:table-row ${!isActive?'opacity-60':''}`}>
                         <td className="col-span-2 py-1 md:w-[30%] md:p-2"><button type="button" className="text-left" aria-expanded={open}
-                          onClick={()=>setExpandedSku(open?'':i.item_id)}><span className="font-semibold text-stone-900">{getLocalizedMasterName(i,locale)}</span>
+                          onClick={()=>setExpandedSku(open?'':i.item_id)}>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-stone-900">{disp.canonicalName || getLocalizedMasterName(i,locale)}</span>
+                            {disp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{disp.brandLabel}</span>}
+                          </div>
                           <small className="block font-mono text-amber-700">{i.item_code} {open?'▴':'▾'}</small></button>
-                          {i.matched_alias && <small className="text-stone-500">{i.matched_alias}</small>}</td>
+                          {matchedAliases.length > 0 && (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-amber-800">
+                              <span className="rounded bg-amber-100/80 px-1.5 py-0.5 font-medium">
+                                {i.alias_only_match ? t('inventory.search.matchesAlias') : t('inventory.search.alsoKnownAs')}: &ldquo;
+                                {highlightMatchSegments(matchedAliases[0], search).map((seg, sIdx) =>
+                                  seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-amber-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
+                                )}&rdquo;
+                                {matchedAliases.length > 1 ? ` ${t('inventory.search.moreAliases', { count: matchedAliases.length - 1 })}` : ''}
+                              </span>
+                            </div>
+                          )}</td>
                         <td className="text-xs text-stone-600 md:p-2">{category}</td>
-                        <td className="font-semibold whitespace-nowrap tabular-nums md:p-2">{formatQuantity(qty,symbol,locale)}</td>
-                        <td className="text-xs tabular-nums md:p-2">{!hasCostAccess?'🔒':!i.is_costed?t('inventory.catalogue.uncosted'):formatUnitRate(Number(i.wac_cost),symbol)}</td>
+                        <td className="font-semibold whitespace-nowrap tabular-nums md:p-2">{formatSmartQty(qty,rawUnitSymbol,locale,rawUnitSymbolHi)}</td>
+                        <td className="text-xs tabular-nums md:p-2">{!hasCostAccess?'🔒':!i.is_costed?t('inventory.catalogue.uncosted'):formatSmartRate(Number(i.wac_cost),rawUnitSymbol,locale,{unitSymbolHi:rawUnitSymbolHi})}</td>
                         <td className="tabular-nums md:p-2">{!hasCostAccess?'🔒':i.is_costed?formatINR(qty*Number(i.wac_cost)):'—'}</td>
                         <td className="md:p-2"><Badge variant={low?'danger':'success'}>{t(`inventory.stock.statuses.${low?'low':'sufficient'}`)}</Badge></td>
                       </tr>
                       {open && <tr className="block md:table-row"><td colSpan={6} className="block bg-stone-50 p-3 md:table-cell">
                         <div className="flex flex-wrap items-center gap-3 text-xs"><Link className="font-semibold text-amber-800 underline" href={`/inventory/${i.item_id}`}>{i.item_code}</Link>
-                          <span>{t('inventory.stock.table.minMax')} {formatQuantity(Number(i.minimum_stock),symbol,locale)} / {i.max_stock_level==null?'—':formatQuantity(Number(i.max_stock_level),symbol,locale)}</span>
+                          <span>{t('inventory.stock.table.minMax')} {formatSmartQty(Number(i.minimum_stock),rawUnitSymbol,locale,rawUnitSymbolHi)} / {i.max_stock_level==null?'—':formatSmartQty(Number(i.max_stock_level),rawUnitSymbol,locale,rawUnitSymbolHi)}</span>
                           <span>{t(`inventory.abc.${i.abc_class==='high_control'?'highControlShort':i.abc_class==='frequent_monitoring'?'frequentShort':'routineShort'}`)}</span>
-                          {(itemLocationStockMap[i.item_id] || []).filter(l=>l.quantity!==0).map(l=><span key={l.location_id}>{l.location_code} · {formatQuantity(l.quantity,symbol,locale)}</span>)}
+                          {(itemLocationStockMap[i.item_id] || []).filter(l=>l.quantity!==0).map(l=><span key={l.location_id}>{l.location_code} · {formatSmartQty(l.quantity,rawUnitSymbol,locale,rawUnitSymbolHi)}</span>)}
                         </div>
                         <div className="mt-2 flex flex-wrap items-center gap-1">
                                 <Button
@@ -1118,7 +1141,9 @@ function InventoryContent() {
                     <tbody className="divide-y divide-stone-100">
                       {filteredMovements.map((m) => {
                         const qty = Number(m.quantity) || 0;
-                        const unitSymbol = getLocalizedMasterSymbol(m.item?.unit, locale) || (locale === 'hi' ? 'इकाई' : 'units');
+                        const rawUnitSymbol = m.item?.unit?.symbol || (locale === 'hi' ? 'इकाई' : 'units');
+                        const rawUnitSymbolHi = m.item?.unit?.symbol_hi || null;
+                        const mDisp = formatInventoryItemDisplay(m.item, { locale });
 
                         return (
                           <tr key={m.id} className="hover:bg-stone-50/80 transition-colors">
@@ -1126,7 +1151,10 @@ function InventoryContent() {
                               {m.business_date}
                             </td>
                             <td className="py-3 px-3">
-                              <div className="font-semibold text-stone-900">{getLocalizedMasterName(m.item, locale) || 'Unknown Item'}</div>
+                              <div className="flex flex-wrap items-center gap-1.5 font-semibold text-stone-900">
+                                <span>{mDisp.canonicalName || getLocalizedMasterName(m.item, locale) || 'Unknown Item'}</span>
+                                {mDisp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{mDisp.brandLabel}</span>}
+                              </div>
                               <div className="font-mono text-[10px] text-stone-400">{m.item?.item_code}</div>
                             </td>
                             <td className="py-3 px-3 text-center whitespace-nowrap">
@@ -1153,11 +1181,11 @@ function InventoryContent() {
                             </td>
                             <td className="py-3 px-3 text-right font-mono font-bold whitespace-nowrap">
                               <span className={qty > 0 ? 'text-emerald-700' : qty < 0 ? 'text-rose-600' : 'text-stone-700'}>
-                                {qty > 0 ? '+' : ''}{formatQuantity(qty,unitSymbol,locale)}
+                                {qty > 0 ? '+' : ''}{formatSmartQty(qty, rawUnitSymbol, locale, rawUnitSymbolHi)}
                               </span>
                             </td>
                             <td className="py-3 px-3 text-right text-stone-700 font-medium whitespace-nowrap">
-                              {m.unit_cost == null ? '—' : formatUnitRate(Number(m.unit_cost),unitSymbol)}
+                              {m.unit_cost == null ? '—' : formatSmartRate(Number(m.unit_cost), rawUnitSymbol, locale, { forQty: qty, unitSymbolHi: rawUnitSymbolHi })}
                             </td>
                             <td className="py-3 px-3 text-right font-bold text-stone-900 whitespace-nowrap">
                               {formatINR(Number(m.total_value) || 0)}

@@ -1,6 +1,7 @@
 'use client';
 
-import { formatQuantity,formatUnitRate } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 import { ordered, SortHeader, useTableSort } from '@/components/ui/TableSort';
 
 import React, { useState, useEffect, useMemo, use } from 'react';
@@ -81,6 +82,10 @@ interface PurchaseHeaderWithLines {
     rate: number;
     total_amount: number;
     unit_symbol?: string;
+    raw_unit_symbol?: string;
+    raw_unit_symbol_hi?: string | null;
+    brand_name?: string | null;
+    variant_name?: string | null;
     packaging_unit_id?: string | null;
     brand_name_snapshot?: string | null;
     pack_unit_snapshot?: string | null;
@@ -230,6 +235,8 @@ export default function VendorDetailPage({
               name,
               name_hi,
               item_code,
+              brand_name,
+              variant_name,
               units!inventory_items_unit_id_fkey (symbol, symbol_hi)
             )
           ),
@@ -254,6 +261,10 @@ export default function VendorDetailPage({
           rate: Number(l.rate) || 0,
           total_amount: Number(l.total_amount) || 0,
           unit_symbol: (locale === 'hi' && l.inventory_items?.units?.symbol_hi) ? l.inventory_items.units.symbol_hi : (l.inventory_items?.units?.symbol || ''),
+          raw_unit_symbol: l.inventory_items?.units?.symbol || '',
+          raw_unit_symbol_hi: l.inventory_items?.units?.symbol_hi || null,
+          brand_name: l.inventory_items?.brand_name || null,
+          variant_name: l.inventory_items?.variant_name || null,
           packaging_unit_id: l.packaging_unit_id,
           brand_name_snapshot: l.brand_name_snapshot,
           pack_unit_snapshot: l.pack_unit_snapshot,
@@ -1203,25 +1214,36 @@ export default function VendorDetailPage({
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-stone-100">
-                                      {p.lines.map((l) => (
+                                      {p.lines.map((l) => {
+                                        const lDisp = formatInventoryItemDisplay({
+                                          name: l.item_name,
+                                          item_code: l.item_code,
+                                          brand_name: l.brand_name,
+                                          brand_name_snapshot: l.brand_name_snapshot,
+                                          variant_name: l.variant_name,
+                                        }, { locale });
+                                        const rawSym = l.raw_unit_symbol || l.unit_symbol || '';
+                                        return (
                                         <tr key={l.id}>
                                           <td className="py-1.5 px-2 font-mono text-stone-500 whitespace-nowrap">
                                             {l.item_code}
                                           </td>
                                           <td className="py-1.5 px-2 font-medium text-stone-800 break-words">
-                                            {l.item_name}
+                                            <span>{lDisp.canonicalName || l.item_name}</span>
+                                            {lDisp.brandLabel && <span className="ml-1.5 rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800">{lDisp.brandLabel}</span>}
                                           </td>
                                           <td className="py-1.5 px-2 text-right text-stone-700 whitespace-nowrap">
-                                            {formatQuantity(l.quantity,l.unit_symbol,locale)}
+                                            {formatSmartQty(l.quantity, rawSym, locale, l.raw_unit_symbol_hi)}
                                           </td>
                                           <td className="py-1.5 px-2 text-right text-stone-700 whitespace-nowrap">
-                                            {formatUnitRate(l.rate,l.unit_symbol || '')}
+                                            {formatSmartRate(l.rate, rawSym, locale, { forQty: l.quantity, unitSymbolHi: l.raw_unit_symbol_hi })}
                                           </td>
                                           <td className="py-1.5 px-2 text-right font-bold text-stone-900 whitespace-nowrap">
                                             {formatINR(l.total_amount)}
                                           </td>
                                         </tr>
-                                      ))}
+                                        );
+                                      })}
                                     </tbody>
                                   </table>
                                 </div>

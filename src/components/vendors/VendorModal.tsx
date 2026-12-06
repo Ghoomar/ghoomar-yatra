@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Vendor } from '@/lib/types/database';
 import { X, Building2, AlertCircle, Plus } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
+import { sanitizePhoneInput, isValidIndianPhone, getPhoneValidationMessage } from '@/lib/validation/phone';
 
 interface VendorModalProps {
   isOpen: boolean;
@@ -71,9 +72,9 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
           setShopName('');
           setShowShopName(false);
         }
-        setPhone(vendor.phone || '');
+        setPhone(sanitizePhoneInput(vendor.phone || ''));
         setAddress(vendor.address || '');
-        setAlternatePhone(vendor.alternate_phone || '');
+        setAlternatePhone(sanitizePhoneInput(vendor.alternate_phone || ''));
         setShowAltPhone(Boolean(vendor.alternate_phone));
         setPaymentTerms(vendor.payment_terms || 'Net 7 Days');
         setShowPaymentTerms(Boolean(vendor.payment_terms && vendor.payment_terms !== 'Net 7 Days'));
@@ -164,6 +165,16 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
       nameInputRef.current?.focus();
       return;
     }
+    if (!isValidIndianPhone(phone, { required: false })) {
+      setErrorMessage(getPhoneValidationMessage(locale));
+      phoneInputRef.current?.focus();
+      return;
+    }
+    if (!isValidIndianPhone(alternatePhone, { required: false })) {
+      setErrorMessage(getPhoneValidationMessage(locale));
+      altPhoneInputRef.current?.focus();
+      return;
+    }
 
     setSaving(true);
     setErrorMessage(null);
@@ -182,8 +193,8 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
         name: finalName,
         contact_person: finalContact || undefined,
         vendor_code: vendorCode.trim() || undefined,
-        phone: phone.trim() || undefined,
-        alternate_phone: alternatePhone.trim() || undefined,
+        phone: sanitizePhoneInput(phone) || undefined,
+        alternate_phone: sanitizePhoneInput(alternatePhone) || undefined,
         address: address.trim() || undefined,
         payment_terms: paymentTerms || 'Net 7 Days',
         payment_frequency: vendor?.payment_frequency || 'Weekly',
@@ -291,9 +302,11 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
             <input
               ref={phoneInputRef}
               type="tel"
-              inputMode="tel"
+              inputMode="numeric"
+              pattern="[0-9]{10}"
+              maxLength={10}
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
               onKeyDown={(e) => handleKeyDown(e, 'phone')}
               enterKeyHint={getEnterKeyHint('phone')}
               placeholder={t('purchases.vendors.modal.phonePlaceholder')}
@@ -380,9 +393,11 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
               <input
                 ref={altPhoneInputRef}
                 type="tel"
-                inputMode="tel"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                maxLength={10}
                 value={alternatePhone}
-                onChange={(e) => setAlternatePhone(e.target.value)}
+                onChange={(e) => setAlternatePhone(sanitizePhoneInput(e.target.value))}
                 onKeyDown={(e) => handleKeyDown(e, 'altPhone')}
                 enterKeyHint={getEnterKeyHint('altPhone')}
                 placeholder={t('purchases.vendors.modal.phonePlaceholder')}

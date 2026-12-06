@@ -1,6 +1,6 @@
 'use client';
 
-import { formatQuantity } from '@/lib/sops/costing/units';
+import { formatSmartQty } from '@/lib/units/display-format';
 
 import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -540,8 +540,8 @@ export function PurchaseRequestsView({
                         <span className="text-stone-400 block text-[10px]">{t('purchases.requests.qty')}</span>
                         <span className="font-bold font-mono text-stone-800">
                           {line.pack_quantity
-                            ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatQuantity(line.requested_quantity,baseUnit,locale)})`
-                            : formatQuantity(line.requested_quantity,baseUnit,locale)}
+                            ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatSmartQty(line.requested_quantity, line.item?.unit?.symbol || 'units', locale, line.item?.unit?.symbol_hi)})`
+                            : formatSmartQty(line.requested_quantity, line.item?.unit?.symbol || 'units', locale, line.item?.unit?.symbol_hi)}
                         </span>
                       </div>
 
@@ -858,8 +858,8 @@ export function PurchaseRequestsView({
                               </div>
                               <span className="text-[11px] text-stone-500 font-mono block">
                                 {line.pack_quantity
-                                  ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatQuantity(line.approved_quantity || line.requested_quantity,baseUnit,locale)})`
-                                  : formatQuantity(line.approved_quantity || line.requested_quantity,baseUnit,locale)}
+                                  ? `${line.pack_quantity} ${line.pack_unit_snapshot} (${formatSmartQty(line.approved_quantity || line.requested_quantity, line.item?.unit?.symbol || 'units', locale, line.item?.unit?.symbol_hi)})`
+                                  : formatSmartQty(line.approved_quantity || line.requested_quantity, line.item?.unit?.symbol || 'units', locale, line.item?.unit?.symbol_hi)}
                               </span>
                             </div>
 

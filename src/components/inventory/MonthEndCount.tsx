@@ -1,16 +1,30 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, ClipboardCheck, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  ClipboardCheck,
+  Edit2,
+  Loader2,
+  Search,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { DatePicker } from '@/components/ui/DatePicker';
+import { DatePicker, formatDisplayDate } from '@/components/ui/DatePicker';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { createClient } from '@/lib/supabase/client';
 import { getTodayBusinessDate, formatINR } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
-import { formatQuantity, type ExplicitConversion } from '@/lib/sops/costing/units';
+import { type ExplicitConversion } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate, convertForDisplay } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 import { countUnits, type CountSku, type CountPack, type CountUnit } from '@/lib/inventory/count-units';
+import { useAppRole } from '@/components/layout/AppShell';
 
 const classes = ['CONSUMABLES', 'All', 'Food Raw Material', 'Non-Food Consumable', 'Physical Asset', 'Uniform'];
 type Location = { id: string; name: string; name_hi?: string };
@@ -32,19 +46,54 @@ type Review = {
   stamp: string; variances: number; value: number; missing: ReviewMissing[];
   counted_count?: number; total_count?: number; uncounted_zero_count?: number;
 };
-type ClosedCount = { id: string; business_date: string; closing_location: string | null; closing_class: string; closing_measured_on: string; approved_at: string };
-type HistoryLine = { item_id: string; name: string; name_hi?: string; sku: string; symbol: string; opening: number; purchases: number; physical: number; consumption: number; expected: number; entered: boolean };
+type ClosedCount = {
+  id: string; business_date: string; closing_location: string | null;
+  closing_class: string; closing_measured_on: string; approved_at: string;
+};
+type HistoryLine = {
+  item_id: string; name: string; name_hi?: string; sku: string; symbol: string;
+  opening: number; purchases: number; physical: number; consumption: number; expected: number; entered: boolean;
+};
+type MonthlyPurchaseLine = {
+  id: string;
+  purchase_id: string;
+  purchase_date: string;
+  purchase_number: string | null;
+  invoice_number: string | null;
+  vendor_name: string;
+  vendor_name_hi?: string | null;
+  quantity: number;
+  rate: number | null;
+  total_amount: number | null;
+  pack_unit_snapshot?: string | null;
+  pack_quantity?: number | null;
+  pack_rate?: number | null;
+};
+type MonthlyPurchaseResult = {
+  month: string;
+  item_id: string;
+  base_unit_symbol: string;
+  base_unit_symbol_hi?: string | null;
+  lines: MonthlyPurchaseLine[];
+  total_quantity: number;
+  total_amount: number | null;
+  has_cost_access: boolean;
+};
 type Catalogue = {
   items: CountSku[]; units: CountUnit[]; locations: Location[]; packs: CountPack[];
   conversions: ExplicitConversion[]; aliases: Record<string, string[]>;
 };
+
 const panel = 'rounded-xl border border-stone-200 bg-white p-4 sm:p-6 space-y-4';
 const field = 'min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-base';
 
 async function loadCatalogue(): Promise<Catalogue> {
   const db = createClient();
   const [items, units, locations, packs, conversions, aliases] = await Promise.all([
-    db.from('inventory_items').select('id,name,name_hi,item_code,unit_id,group_id,brand_name,variant_name,secondary_unit_id,conversion_factor').order('name'),
+    db.from('inventory_items')
+      .select('id,name,name_hi,item_code,unit_id,group_id,brand_name,variant_name,secondary_unit_id,conversion_factor')
+      .eq('is_active', true)
+      .order('name'),
     db.from('units').select('id,symbol,symbol_hi'),
     db.from('inventory_locations').select('*').eq('is_active', true).order('name'),
     db.from('item_packaging_units').select('id,inventory_item_id,pack_unit_name,pack_unit_id,pack_size_in_base_units').eq('is_active', true),
@@ -74,6 +123,9 @@ async function operation(action: string, args: Record<string,unknown>) {
 
 export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const { t, locale } = useI18n();
+  const { role } = useAppRole();
+  const isAdmin = role === 'Admin';
+
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -99,6 +151,21 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
+
+  // Requirement 3: Accordion Purchase History State & Cache
+  const [expandedHistoryItems, setExpandedHistoryItems] = useState<Set<string>>(new Set());
+  const [purchaseCache, setPurchaseCache] = useState<Record<string, MonthlyPurchaseResult>>({});
+  const [loadingPurchases, setLoadingPurchases] = useState<Set<string>>(new Set());
+  const [purchaseErrors, setPurchaseErrors] = useState<Record<string, string>>({});
+
+  // Requirement 2: Admin-Only Finalized Count Edit Modal State
+  const [adminEditingRow, setAdminEditingRow] = useState<HistoryLine | null>(null);
+  const [adminEditQty, setAdminEditQty] = useState('');
+  const [adminEditUnitId, setAdminEditUnitId] = useState('');
+  const [adminEditSaving, setAdminEditSaving] = useState(false);
+  const [adminEditError, setAdminEditError] = useState('');
+  const [adminEditSuccess, setAdminEditSuccess] = useState('');
+
   const guard = useRef(false);
   const pending = useRef<{ key: string; request: string } | null>(null);
   const search = useRef<HTMLButtonElement>(null);
@@ -118,19 +185,36 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     }).catch(() => { if (active) setError('load'); });
     return () => { active = false; };
   }, [reload]);
+
   useEffect(() => { if (item) { amount.current?.focus(); amount.current?.select(); } }, [item, editing]);
+
+  const refreshHistory = useCallback(() => {
+    if (!selectedCount) return;
+    operation('history', { id: selectedCount })
+      .then((rows) => {
+        setHistory(rows);
+        setHistoryError(false);
+      })
+      .catch(() => setHistoryError(true));
+  }, [selectedCount]);
 
   useEffect(() => {
     if (!selectedCount) return;
     let active = true;
-    const refresh = () => {
-      operation('history',{id:selectedCount}).then(rows => { if (active) { setHistory(rows); setHistoryError(false); } })
-        .catch(() => { if (active) setHistoryError(true); });
-    };
-    refresh();
-    window.addEventListener('focus',refresh);
-    return () => { active=false; window.removeEventListener('focus',refresh); };
-  },[selectedCount,reload]);
+    setExpandedHistoryItems(new Set());
+    setAdminEditSuccess('');
+    operation('history',{id:selectedCount}).then(rows => { if (active) { setHistory(rows); setHistoryError(false); } })
+      .catch(() => { if (active) setHistoryError(true); });
+    const onFocus = () => { if (active) refreshHistory(); };
+    window.addEventListener('focus', onFocus);
+    return () => { active=false; window.removeEventListener('focus', onFocus); };
+  }, [selectedCount, reload, refreshHistory]);
+
+  const selectedClosedCount = useMemo(
+    () => closed.find((c) => c.id === selectedCount) || null,
+    [closed, selectedCount]
+  );
+  const selectedClosingMonth = selectedClosedCount?.business_date?.slice(0, 7) || '';
 
   const groups = useMemo(() => (catalogue?.items || [])
     .filter(i => {
@@ -141,14 +225,51 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     })
     .map(i => ({ id: i.id, name: i.name, name_hi: i.name_hi, group_code: i.item_code,
       base_unit_id: i.unit_id, inventory_class: '', variants:[i] })), [catalogue, draft, picker, nonzeroMissingIds]);
+
   const aliases = useMemo(() => Object.fromEntries((catalogue?.items || []).map(i => [i.id, [
     ...(catalogue?.aliases[i.id] || []), ...(catalogue?.aliases[i.group_id || ''] || []),
   ]])), [catalogue]);
+
   const units = useMemo(() => item && catalogue ? countUnits(item,catalogue.units,catalogue.packs,catalogue.conversions,locale) : [],
     [item,catalogue,locale]);
   const byId = useMemo(() => new Map(catalogue?.items.map(i => [i.id,i])),[catalogue]);
   const unitMap = useMemo(() => new Map(catalogue?.units.map(u => [u.id,u])),[catalogue]);
-  const fmt = (id: string, value: number | string) => formatQuantity(Number(value),unitMap.get(draft?.scope[id] || '')?.symbol,locale);
+
+  const adminEditSku = useMemo(
+    () => (adminEditingRow ? byId.get(adminEditingRow.item_id) || null : null),
+    [adminEditingRow, byId]
+  );
+  const adminEditUnits = useMemo(() => {
+    if (!adminEditingRow || !catalogue) return [];
+    if (adminEditSku) {
+      return countUnits(adminEditSku, catalogue.units, catalogue.packs, catalogue.conversions, locale);
+    }
+    const matchingUnit = catalogue.units.find(
+      (u) => u.symbol.toLowerCase() === (adminEditingRow.symbol || '').toLowerCase()
+    );
+    if (!matchingUnit) return [];
+    return countUnits(
+      {
+        id: adminEditingRow.item_id,
+        name: adminEditingRow.name,
+        name_hi: adminEditingRow.name_hi,
+        item_code: adminEditingRow.sku,
+        unit_id: matchingUnit.id,
+        group_id: null,
+        secondary_unit_id: null,
+        conversion_factor: null,
+      },
+      catalogue.units,
+      catalogue.packs,
+      catalogue.conversions,
+      locale
+    );
+  }, [adminEditingRow, adminEditSku, catalogue, locale]);
+
+  const fmt = (id: string, value: number | string) => {
+    const u = unitMap.get(draft?.scope[id] || '');
+    return formatSmartQty(Number(value), u?.symbol, locale, u?.symbol_hi);
+  };
   const className = (cls: string) => cls === 'CONSUMABLES' ? t('inventory.count.consumablesOnly') :
     cls === 'All' ? t('inventory.count.allClasses') : t(`inventory.classes.${cls}`);
   const locationName = (id: string | null) => id ? getLocalizedMasterName(catalogue?.locations.find(l => l.id === id),locale) : t('inventory.count.allLocations');
@@ -156,6 +277,121 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const savedAt = (d: Draft) => tr('lastSaved',{ time: new Date(d.saved).toLocaleString(locale === 'hi' ? 'hi-IN-u-nu-latn' : 'en-IN') });
   const clearEntry = () => { setItem(null); setQuantity(''); setEditing(false); setPicker(null); };
   const exit = () => { clearEntry(); setDraft(null); setReview(null); setUnitConflicts([]); setReload(v => v+1); };
+
+  const toggleHistoryAccordion = async (itemId: string) => {
+    if (!selectedClosingMonth) return;
+    const cacheKey = `${itemId}:${selectedClosingMonth}`;
+    const isCurrentlyOpen = expandedHistoryItems.has(itemId);
+
+    setExpandedHistoryItems((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) next.delete(itemId);
+      else next.add(itemId);
+      return next;
+    });
+
+    if (isCurrentlyOpen || purchaseCache[cacheKey] || loadingPurchases.has(cacheKey)) {
+      return;
+    }
+
+    setLoadingPurchases((prev) => new Set(prev).add(cacheKey));
+    setPurchaseErrors((prev) => {
+      const next = { ...prev };
+      delete next[cacheKey];
+      return next;
+    });
+
+    try {
+      const res = await fetch(
+        `/api/inventory/${encodeURIComponent(itemId)}/monthly-purchases?month=${encodeURIComponent(selectedClosingMonth)}`,
+        { credentials: 'include' }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || tr('purchasesLoadError'));
+      }
+      setPurchaseCache((prev) => ({ ...prev, [cacheKey]: json }));
+    } catch (err: any) {
+      setPurchaseErrors((prev) => ({
+        ...prev,
+        [cacheKey]: err?.message || tr('purchasesLoadError'),
+      }));
+    } finally {
+      setLoadingPurchases((prev) => {
+        const next = new Set(prev);
+        next.delete(cacheKey);
+        return next;
+      });
+    }
+  };
+
+  const openAdminEdit = (e: React.MouseEvent, row: HistoryLine) => {
+    e.stopPropagation();
+    if (!isAdmin) return;
+    const sku = byId.get(row.item_id);
+    const matchingUnit = sku
+      ? unitMap.get(sku.unit_id)
+      : catalogue?.units.find((u) => u.symbol.toLowerCase() === (row.symbol || '').toLowerCase());
+
+    const disp = convertForDisplay(row.physical, row.symbol);
+    let defaultUnitId = matchingUnit?.id || '';
+    let defaultQty = String(row.physical);
+
+    if (disp.wasScaled && catalogue) {
+      const scaledUnit = catalogue.units.find(
+        (u) => u.symbol.toLowerCase() === disp.unit.toLowerCase()
+      );
+      if (scaledUnit) {
+        defaultUnitId = scaledUnit.id;
+        defaultQty = String(Math.round(disp.value * 1000) / 1000);
+      }
+    }
+
+    setAdminEditingRow(row);
+    setAdminEditQty(defaultQty);
+    setAdminEditUnitId(defaultUnitId);
+    setAdminEditError('');
+  };
+
+  const handleAdminEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !adminEditingRow || !selectedCount) return;
+
+    const numQty = Number(adminEditQty);
+    if (!Number.isFinite(numQty) || numQty < 0 || !adminEditUnitId) {
+      setAdminEditError(tr('errors.quantity'));
+      return;
+    }
+
+    setAdminEditSaving(true);
+    setAdminEditError('');
+    try {
+      const res = await fetch('/api/inventory/count/admin-edit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          count_id: selectedCount,
+          item_id: adminEditingRow.item_id,
+          quantity: numQty,
+          unit_id: adminEditUnitId,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || tr('adminEditError'));
+      }
+
+      setAdminEditingRow(null);
+      setAdminEditSuccess(tr('adminEditSaved'));
+      refreshHistory();
+      setReload((v) => v + 1);
+    } catch (err: any) {
+      setAdminEditError(err?.message || tr('adminEditError'));
+    } finally {
+      setAdminEditSaving(false);
+    }
+  };
 
   async function act(action: string, args: Record<string,unknown> = {}) {
     if (guard.current) return;
@@ -210,6 +446,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const valid = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(quantity) && Number.isFinite(Number(quantity)) && !!choice;
   const previous = item && draft ? draft.totals[item.id] : undefined;
   const remaining = draft ? Object.keys(draft.scope).length - Object.keys(draft.totals).length : 0;
+
   return <main className="mx-auto max-w-3xl space-y-4 pb-10">
     <h1 className="flex items-center gap-2 text-2xl font-bold"><ClipboardCheck className="h-6 w-6 text-amber-600" />{tr('title')}</h1>
     {error && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{tr('errors.' + error)}
@@ -234,38 +471,372 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           onChange={e=>{setHistory(null); setHistoryError(false); setSelectedCount(e.target.value);}}>
           <option value="">{tr('choosePeriod')}</option>{closed.map(c=><option key={c.id} value={c.id}>
             {c.business_date.slice(0,7)} · {locationName(c.closing_location)} · {className(c.closing_class)}</option>)}</select></label>
-        {selectedCount && <><p>{tr('physicalDate')} · {closed.find(c=>c.id===selectedCount)?.closing_measured_on}</p>
-          <Button variant="outline" onClick={()=>setReload(x=>x+1)}>{t('common.refresh')}</Button></>}
+        {selectedCount && <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-stone-600">{tr('physicalDate')} · {closed.find(c=>c.id===selectedCount)?.closing_measured_on}</p>
+          <Button variant="outline" size="sm" onClick={()=>setReload(x=>x+1)}>{t('common.refresh')}</Button>
+        </div>}
+        {adminEditSuccess && (
+          <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs font-medium text-emerald-800">
+            {adminEditSuccess}
+          </p>
+        )}
         {historyError && <p role="alert">{tr('errors.load')}</p>}
-        {history && history.map(row=><article key={row.item_id} className="border-t pt-3">
-          <strong>{getLocalizedMasterName(row,locale)}</strong> <small>{row.sku}</small>
-          <p className="text-sm">{tr(row.entered?'entered':'omitted')}</p>
-          <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">{([
-            ['opening',row.opening],['purchases',row.purchases],['physical',row.physical],
-            ['consumption',row.consumption],['variance',row.physical-row.expected]
-          ] as const).map(([key,value])=><div key={key}><dt className="text-xs">{tr(key)}</dt>
-            <dd className={key==='consumption' && value<0?'font-bold text-amber-800':'font-semibold'}>{formatQuantity(value,row.symbol,locale)}</dd></div>)}</dl>
-          {row.consumption<0 && <p className="text-sm text-amber-800">{tr('surplus')}</p>}
-        </article>)}
+        {history && history.map((row) => {
+          const sku = byId.get(row.item_id);
+          const display = formatInventoryItemDisplay(
+            {
+              name: row.name,
+              name_hi: row.name_hi,
+              item_code: row.sku,
+              brand_name: sku?.brand_name,
+              variant_name: sku?.variant_name,
+            },
+            { locale, includeCode: true }
+          );
+          const isExpanded = expandedHistoryItems.has(row.item_id);
+          const cacheKey = `${row.item_id}:${selectedClosingMonth}`;
+          const purchaseData = purchaseCache[cacheKey];
+          const isLoadingPur = loadingPurchases.has(cacheKey);
+          const purchaseErr = purchaseErrors[cacheKey];
+
+          return (
+            <article key={row.item_id} className="border-t border-stone-200 pt-3">
+              <div
+                role="button"
+                tabIndex={0}
+                aria-expanded={isExpanded}
+                onClick={() => toggleHistoryAccordion(row.item_id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleHistoryAccordion(row.item_id);
+                  }
+                }}
+                className="w-full text-left rounded-lg p-1.5 -m-1.5 hover:bg-stone-50/90 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {isExpanded ? (
+                        <ChevronDown className="h-4 w-4 text-amber-700 shrink-0" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-stone-400 shrink-0" />
+                      )}
+                      <strong className="text-stone-900">{display.canonicalName}</strong>
+                      {display.brandLabel && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-semibold">
+                          {display.brandLabel}
+                        </span>
+                      )}
+                      <small className="font-mono text-stone-400">{row.sku}</small>
+                    </div>
+                    <p className="text-xs text-stone-500 pl-5 mt-0.5">{tr(row.entered ? 'entered' : 'omitted')}</p>
+                  </div>
+
+                  {isAdmin && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={(e) => openAdminEdit(e, row)}
+                      className="h-7 px-2.5 text-xs shrink-0 border-amber-300 text-amber-900 hover:bg-amber-50 gap-1"
+                    >
+                      <Edit2 className="h-3 w-3" />
+                      <span>{tr('adminEdit')}</span>
+                    </Button>
+                  )}
+                </div>
+
+                <dl className="mt-2 pl-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {([
+                    ['opening', row.opening],
+                    ['purchases', row.purchases],
+                    ['physical', row.physical],
+                    ['consumption', row.consumption],
+                    ['variance', row.physical - row.expected],
+                  ] as const).map(([key, value]) => (
+                    <div key={key}>
+                      <dt className="text-xs text-stone-500">{tr(key)}</dt>
+                      <dd className={key === 'consumption' && value < 0 ? 'font-bold text-amber-800' : 'font-semibold text-stone-900'}>
+                        {formatSmartQty(value, row.symbol, locale)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {row.consumption < 0 && <p className="text-xs text-amber-800 pl-5 mt-1">{tr('surplus')}</p>}
+              </div>
+
+              {/* Smooth Accordion Purchase History Panel */}
+              <div
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+                  isExpanded ? 'grid-rows-[1fr] opacity-100 mt-2.5' : 'grid-rows-[0fr] opacity-0'
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <div className="ml-0 sm:ml-5 rounded-xl border border-stone-200 bg-stone-50/80 p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-stone-200/80">
+                      <span className="font-bold text-stone-800 flex items-center gap-1.5">
+                        <ShoppingBag className="h-3.5 w-3.5 text-amber-600" />
+                        {tr('purchaseHistoryTitle', { month: selectedClosingMonth })}
+                      </span>
+                      {purchaseData && (
+                        <span className="font-mono font-semibold text-stone-700">
+                          {formatSmartQty(purchaseData.total_quantity, purchaseData.base_unit_symbol || row.symbol, locale)}
+                        </span>
+                      )}
+                    </div>
+
+                    {isLoadingPur ? (
+                      <div className="py-4 flex items-center justify-center gap-2 text-stone-500">
+                        <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
+                        <span>{tr('loadingPurchases')}</span>
+                      </div>
+                    ) : purchaseErr ? (
+                      <p role="alert" className="py-2 text-rose-700">{purchaseErr}</p>
+                    ) : !purchaseData || purchaseData.lines.length === 0 ? (
+                      <p className="py-3 text-center text-stone-500 italic">{tr('noPurchasesInMonth')}</p>
+                    ) : (
+                      <>
+                        {/* Desktop table */}
+                        <div className="hidden sm:block overflow-x-auto rounded-lg border border-stone-200 bg-white">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-stone-50 text-stone-500 border-b border-stone-200">
+                              <tr>
+                                <th className="px-2.5 py-1.5 font-semibold">{tr('colDate')}</th>
+                                <th className="px-2.5 py-1.5 font-semibold">{tr('colVendor')}</th>
+                                <th className="px-2.5 py-1.5 font-semibold">{tr('colPoInvoice')}</th>
+                                <th className="px-2.5 py-1.5 font-semibold text-right">{tr('colQty')}</th>
+                                <th className="px-2.5 py-1.5 font-semibold text-right">{tr('colRate')}</th>
+                                <th className="px-2.5 py-1.5 font-semibold text-right">{tr('colTotal')}</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-stone-100">
+                              {purchaseData.lines.map((pl) => {
+                                const unitSym = purchaseData.base_unit_symbol || row.symbol;
+                                const vendorLabel = getLocalizedMasterName(
+                                  { name: pl.vendor_name, name_hi: pl.vendor_name_hi },
+                                  locale
+                                );
+                                const refLabel = pl.invoice_number
+                                  ? `${pl.purchase_number || ''} / ${pl.invoice_number}`.replace(/^ \/ /, '')
+                                  : pl.purchase_number || '—';
+                                return (
+                                  <tr key={pl.id} className="hover:bg-stone-50/70">
+                                    <td className="px-2.5 py-1.5 font-mono text-stone-700 whitespace-nowrap">
+                                      {formatDisplayDate(pl.purchase_date, 'short')}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 font-medium text-stone-900">{vendorLabel}</td>
+                                    <td className="px-2.5 py-1.5 font-mono text-stone-600 whitespace-nowrap">{refLabel}</td>
+                                    <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-stone-900 whitespace-nowrap">
+                                      {formatSmartQty(pl.quantity, unitSym, locale)}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 text-right font-mono text-stone-600 whitespace-nowrap">
+                                      {pl.rate != null ? formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity }) : '—'}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-stone-900 whitespace-nowrap">
+                                      {pl.total_amount != null ? formatINR(pl.total_amount) : '—'}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                            <tfoot className="bg-stone-100/90 border-t border-stone-200 font-bold text-stone-900">
+                              <tr>
+                                <td colSpan={3} className="px-2.5 py-1.5">{tr('totalReconciled')}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap">
+                                  {formatSmartQty(purchaseData.total_quantity, purchaseData.base_unit_symbol || row.symbol, locale)}
+                                </td>
+                                <td className="px-2.5 py-1.5"></td>
+                                <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap">
+                                  {purchaseData.total_amount != null ? formatINR(purchaseData.total_amount) : '—'}
+                                </td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+
+                        {/* Mobile cards (375px clean) */}
+                        <div className="sm:hidden space-y-2">
+                          {purchaseData.lines.map((pl) => {
+                            const unitSym = purchaseData.base_unit_symbol || row.symbol;
+                            const vendorLabel = getLocalizedMasterName(
+                              { name: pl.vendor_name, name_hi: pl.vendor_name_hi },
+                              locale
+                            );
+                            const refLabel = pl.invoice_number
+                              ? `${pl.purchase_number || ''} / ${pl.invoice_number}`.replace(/^ \/ /, '')
+                              : pl.purchase_number || '—';
+                            return (
+                              <div key={pl.id} className="rounded-lg border border-stone-200 bg-white p-2.5 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-stone-900 truncate">{vendorLabel}</span>
+                                  <span className="font-mono font-bold text-stone-900 shrink-0">
+                                    {pl.total_amount != null ? formatINR(pl.total_amount) : '—'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500">
+                                  <span className="font-mono">{formatDisplayDate(pl.purchase_date, 'short')} · {refLabel}</span>
+                                  <span className="font-mono text-stone-700">
+                                    {formatSmartQty(pl.quantity, unitSym, locale)}
+                                    {pl.rate != null ? ` @ ${formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity })}` : ''}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                          <div className="flex items-center justify-between rounded-lg bg-stone-200/70 px-2.5 py-1.5 font-bold text-stone-900">
+                            <span>{tr('totalReconciled')}</span>
+                            <span className="font-mono">
+                              {formatSmartQty(purchaseData.total_quantity, purchaseData.base_unit_symbol || row.symbol, locale)}
+                              {purchaseData.total_amount != null ? ` · ${formatINR(purchaseData.total_amount)}` : ''}
+                            </span>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </article>
+          );
+        })}
       </section>}
     </>}
+
+    {/* Admin-Only Finalized Count Edit Modal */}
+    {isAdmin && adminEditingRow && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={tr('adminEditTitle')}
+        className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-3"
+      >
+        <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden">
+          <div className="flex items-center justify-between border-b border-stone-200 bg-stone-50 px-4 py-3">
+            <div>
+              <h2 className="text-base font-bold text-stone-900">{tr('adminEditTitle')}</h2>
+              <p className="text-xs text-stone-600">
+                {getLocalizedMasterName(adminEditingRow, locale)}{' '}
+                <span className="font-mono text-stone-400">{adminEditingRow.sku}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label={t('common.close')}
+              onClick={() => setAdminEditingRow(null)}
+              className="rounded-lg p-1 text-stone-500 hover:bg-stone-200/70"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <form onSubmit={handleAdminEditSubmit} className="p-4 space-y-4">
+            <p className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-950">
+              {tr('adminEditNote')}
+            </p>
+
+            {adminEditError && (
+              <div role="alert" className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800">
+                {adminEditError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-[1fr_minmax(7rem,42%)] gap-2.5">
+              <label className="text-xs font-semibold text-stone-700">
+                {tr('correctTotal')}
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  required
+                  autoFocus
+                  disabled={adminEditSaving}
+                  value={adminEditQty}
+                  onChange={(e) => setAdminEditQty(e.target.value)}
+                  className={field + ' mt-1 text-lg font-bold'}
+                />
+              </label>
+
+              <label className="text-xs font-semibold text-stone-700">
+                {tr('unit')}
+                <select
+                  disabled={adminEditSaving}
+                  value={adminEditUnitId}
+                  onChange={(e) => setAdminEditUnitId(e.target.value)}
+                  className={field + ' mt-1'}
+                >
+                  {adminEditUnits.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {(() => {
+              const selUnit = adminEditUnits.find((u) => u.id === adminEditUnitId);
+              const q = Number(adminEditQty);
+              if (selUnit && Number.isFinite(q) && q >= 0) {
+                return (
+                  <p className="text-xs text-stone-600 font-medium">
+                    {tr('newTotal', {
+                      quantity: formatSmartQty(q * selUnit.factor, adminEditingRow.symbol, locale),
+                    })}
+                  </p>
+                );
+              }
+              return null;
+            })()}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-stone-100">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={adminEditSaving}
+                onClick={() => setAdminEditingRow(null)}
+              >
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" variant="amber" disabled={adminEditSaving}>
+                {adminEditSaving ? tr('saving') : tr('replace')}
+              </Button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )}
+
     {draft && <>
       <section className={panel}><div className="flex flex-wrap items-center justify-between gap-2"><strong>{draft.date.slice(0,7)} · {locationName(draft.location)} · {className(draft.class)}</strong>
         <Button size="sm" variant="outline" disabled={busy} onClick={exit}>{tr('exit')}</Button></div>
         <div className="flex flex-wrap justify-between gap-2 text-sm"><b>{progress(draft)}</b><span role="status">{busy ? tr('saving') : savedAt(draft)}</span></div>
         <progress className="h-2 w-full accent-amber-600" max={Object.keys(draft.scope).length} value={Object.keys(draft.totals).length} aria-label={progress(draft)} />
         {!review && <button type="button" ref={search} className="flex min-h-12 w-full items-center gap-2 rounded-lg border border-stone-300 px-3 text-left text-stone-700" disabled={busy} onClick={()=>setPicker('all')}><Search size={18}/>{t('purchases.bills.searchItemPlaceholder')}</button>}
-        {item && <form className="space-y-3 rounded-xl bg-amber-50 p-4" onSubmit={e=>{e.preventDefault(); if(valid && choice) act(editing?'replace':'add',{
-          item:item.id,quantity:quantity.replace(/^\./,'0.').replace(/\.$/,''),unit:choice.id,factor:String(choice.factor) });}}>
-          <h2 className="font-bold">{getLocalizedMasterName(item,locale)} <small className="font-mono">{item.item_code}</small></h2>
-          <p>{previous === undefined ? tr('notCounted') : tr('previous',{quantity:fmt(item.id,previous)})}</p>
-          <div className="grid grid-cols-[1fr_minmax(6rem,40%)] gap-2">
-            <label>{editing ? tr('correctTotal') : tr('newQuantity')}<input ref={amount} disabled={busy} inputMode="decimal" autoComplete="off" value={quantity} onChange={e=>setQuantity(e.target.value)} className={field + ' text-xl font-semibold'} /></label>
-            <label>{t('inventory.closing.unit')}<select disabled={busy} value={unitId} onChange={e=>setUnitId(e.target.value)} className={field}>{units.map(u=><option key={u.id} value={u.id}>{u.label}</option>)}</select></label></div>
-          {valid && choice && <p aria-live="polite">{tr('newTotal',{quantity:fmt(item.id,(editing?0:Number(previous || 0)) + Number(quantity)*choice.factor)})}</p>}
-          <Button variant="amber" type="submit" disabled={!valid || busy}>{tr(editing?'replace':'add')}</Button>
-          <Button type="button" variant="ghost" disabled={busy} onClick={clearEntry}>{t('common.cancel')}</Button>
-        </form>}
+        {item && (() => {
+          const itemDisp = formatInventoryItemDisplay(item, { locale, includeCode: true });
+          return (
+            <form className="space-y-3 rounded-xl bg-amber-50 p-4" onSubmit={e=>{e.preventDefault(); if(valid && choice) act(editing?'replace':'add',{
+              item:item.id,quantity:quantity.replace(/^\./,'0.').replace(/\.$/,''),unit:choice.id,factor:String(choice.factor) });}}>
+              <h2 className="font-bold flex items-center gap-1.5 flex-wrap">
+                <span>{itemDisp.canonicalName}</span>
+                {itemDisp.brandLabel && (
+                  <span className="text-[11px] font-semibold bg-white px-1.5 py-0.5 rounded border border-amber-200 text-stone-700">
+                    {itemDisp.brandLabel}
+                  </span>
+                )}
+                <small className="font-mono text-stone-500">{item.item_code}</small>
+              </h2>
+              <p>{previous === undefined ? tr('notCounted') : tr('previous',{quantity:fmt(item.id,previous)})}</p>
+              <div className="grid grid-cols-[1fr_minmax(6rem,40%)] gap-2">
+                <label>{editing ? tr('correctTotal') : tr('newQuantity')}<input ref={amount} disabled={busy} inputMode="decimal" autoComplete="off" value={quantity} onChange={e=>setQuantity(e.target.value)} className={field + ' text-xl font-semibold'} /></label>
+                <label>{t('inventory.closing.unit')}<select disabled={busy} value={unitId} onChange={e=>setUnitId(e.target.value)} className={field}>{units.map(u=><option key={u.id} value={u.id}>{u.label}</option>)}</select></label></div>
+              {valid && choice && <p aria-live="polite">{tr('newTotal',{quantity:fmt(item.id,(editing?0:Number(previous || 0)) + Number(quantity)*choice.factor)})}</p>}
+              <Button variant="amber" type="submit" disabled={!valid || busy}>{tr(editing?'replace':'add')}</Button>
+              <Button type="button" variant="ghost" disabled={busy} onClick={clearEntry}>{t('common.cancel')}</Button>
+            </form>
+          );
+        })()}
       </section>
       {unitConflicts.length > 0 && (
         <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 sm:p-5 space-y-3" role="alert">
@@ -295,10 +866,26 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
         </section>
       )}
       <section className={panel}><h2 className="font-bold">{tr('counted',{count:Object.keys(draft.totals).length})}</h2>
-        {Object.entries(draft.totals).map(([id,qty])=>{const sku=byId.get(id);return <div key={id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2">
-          <div><b>{getLocalizedMasterName(sku,locale)}</b><small className="block font-mono">{sku?.item_code}</small></div><strong>{fmt(id,qty)}</strong>
-          {!review && <div><Button size="sm" variant="ghost" disabled={busy || !sku} onClick={()=>sku && select(sku,true)}>{tr('edit')}</Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={()=>act('remove',{item:id})}>{tr('remove')}</Button></div>}</div>;})}
+        {Object.entries(draft.totals).map(([id,qty])=>{
+          const sku=byId.get(id);
+          const skuDisp = formatInventoryItemDisplay(sku, { locale, includeCode: true });
+          return <div key={id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2">
+            <div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <b>{skuDisp.canonicalName || getLocalizedMasterName(sku,locale)}</b>
+                {skuDisp.brandLabel && (
+                  <span className="text-[10px] font-semibold bg-stone-100 text-stone-700 px-1.5 py-0.5 rounded border border-stone-200">
+                    {skuDisp.brandLabel}
+                  </span>
+                )}
+              </div>
+              <small className="block font-mono text-stone-400">{sku?.item_code}</small>
+            </div>
+            <strong>{fmt(id,qty)}</strong>
+            {!review && <div><Button size="sm" variant="ghost" disabled={busy || !sku} onClick={()=>sku && select(sku,true)}>{tr('edit')}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={()=>act('remove',{item:id})}>{tr('remove')}</Button></div>}
+          </div>;
+        })}
         {remaining>0 && <Button variant="outline" disabled={busy} onClick={()=>setPicker('remaining')}>{tr('remaining',{count:remaining})}</Button>}
       </section>
       {review && (
@@ -360,7 +947,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                               </td>
                               <td className="px-3 py-2 text-stone-600 hidden sm:table-cell">{catName}</td>
                               <td className="px-3 py-2 text-right font-mono font-semibold text-stone-900 whitespace-nowrap">
-                                {row.unit_symbol ? formatQuantity(Number(row.expected), row.unit_symbol, locale) : fmt(row.id, row.expected)}
+                                {row.unit_symbol ? formatSmartQty(Number(row.expected), row.unit_symbol, locale) : fmt(row.id, row.expected)}
                               </td>
                               <td className="px-3 py-2 text-right font-mono text-stone-700 whitespace-nowrap">
                                 {formatINR(estVal)}

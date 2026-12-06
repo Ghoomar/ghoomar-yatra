@@ -11,6 +11,7 @@ import {
   validRegistration,
   normalizeRegistration,
 } from "@/lib/marketing/domain";
+import { sanitizePhoneInput, isValidIndianPhone } from "@/lib/validation/phone";
 import {
   marketingRead,
   useMarketingMutation,
@@ -251,13 +252,13 @@ export function TaxiArrivalModal({
 
   // Phone lookup handler (to check if driver exists when registering new driver)
   const handlePhoneCheck = async (rawPhone: string) => {
-    setPhone(rawPhone);
+    const cleanPhone = sanitizePhoneInput(rawPhone);
+    setPhone(cleanPhone);
     setPhoneLookupMessage(null);
-    const digitsOnly = rawPhone.replace(/\D/g, "");
-    if (digitsOnly.length >= 10) {
+    if (cleanPhone.length === 10) {
       setPhoneLookupBusy(true);
       try {
-        const normalized = normalizePhone(rawPhone);
+        const normalized = normalizePhone(cleanPhone);
         const found = await marketingRead<{ drivers: Driver[] }>("lookup", {
           search: normalized,
         });
@@ -295,15 +296,19 @@ export function TaxiArrivalModal({
         if (!targetDriverId && !name.trim()) {
           throw new Error("DRIVER_NAME_REQUIRED");
         }
+        const cleanPhone = sanitizePhoneInput(phone);
         if (!targetDriverId) {
-          normalizePhone(phone);
+          if (!isValidIndianPhone(cleanPhone, { required: true })) {
+            throw new Error("INVALID_PHONE");
+          }
+          normalizePhone(cleanPhone);
         }
 
         const registered = await mutate<{
           driver: Driver;
           vehicle: Vehicle;
         }>("register", {
-          ...(targetDriverId ? { driver_id: targetDriverId } : { name: name.trim(), phone }),
+          ...(targetDriverId ? { driver_id: targetDriverId } : { name: name.trim(), phone: cleanPhone }),
           ...(targetVehicleId
             ? { vehicle_id: targetVehicleId }
             : {
@@ -556,6 +561,9 @@ export function TaxiArrivalModal({
                             </label>
                             <input
                               type="tel"
+                              inputMode="numeric"
+                              pattern="[0-9]{10}"
+                              maxLength={10}
                               value={phone}
                               onChange={(e) => handlePhoneCheck(e.target.value)}
                               placeholder="9876543210"
@@ -660,6 +668,9 @@ export function TaxiArrivalModal({
                         </label>
                         <input
                           type="tel"
+                          inputMode="numeric"
+                          pattern="[0-9]{10}"
+                          maxLength={10}
                           value={phone}
                           onChange={(e) => handlePhoneCheck(e.target.value)}
                           placeholder="9876543210"

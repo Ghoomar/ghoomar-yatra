@@ -1,6 +1,6 @@
 'use client';
 
-import { formatQuantity } from '@/lib/sops/costing/units';
+import { formatSmartQty } from '@/lib/units/display-format';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -670,7 +670,7 @@ function PeriodicStockCount() {
                             </Badge>
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-stone-600">
-                            {formatQuantity(row.expected_qty,row.unit_symbol,locale)}
+                            {formatSmartQty(row.expected_qty, row.unit_symbol, locale)}
                           </td>
                           <td className="py-2.5 px-3 text-right">
                             <input
@@ -689,10 +689,10 @@ function PeriodicStockCount() {
                               <span className="text-emerald-600">0.000</span>
                             ) : isShortage ? (
                               <span className="text-red-600 flex items-center justify-end gap-0.5">
-                                <AlertTriangle className="h-3 w-3" /> {formatQuantity(varianceQuantity,row.unit_symbol,locale)}
+                                <AlertTriangle className="h-3 w-3" /> {formatSmartQty(varianceQuantity, row.unit_symbol, locale)}
                               </span>
                             ) : (
-                              <span className="text-emerald-700">+{formatQuantity(varianceQuantity,row.unit_symbol,locale)}</span>
+                              <span className="text-emerald-700">+{formatSmartQty(varianceQuantity, row.unit_symbol, locale)}</span>
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-stone-700 font-semibold">

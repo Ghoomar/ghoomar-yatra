@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useI18n } from '@/lib/i18n/context';
 import { formatINR } from '@/lib/utils';
-import { formatQuantity } from '@/lib/sops/costing/units';
+import { formatSmartQty } from '@/lib/units/display-format';
 import {
   Ban,
   ShieldAlert,
@@ -364,7 +364,7 @@ export function CrossReportInsightsPanel({
                                 </span>
                               </td>
                               <td className="py-2 px-3 text-right font-mono font-bold text-rose-700">
-                                {formatQuantity(rm.wasted_qty, rm.unit_symbol, locale)}
+                                {formatSmartQty(rm.wasted_qty, rm.unit_symbol, locale)}
                               </td>
                               <td className="py-2 px-3 text-right font-mono font-bold text-stone-900">
                                 {rm.estimated_cost != null ? formatINR(rm.estimated_cost) : '—'}

@@ -5,6 +5,7 @@ import {
   MARKETING_CLIENT_VERSION,
   type MarketingConfig,
 } from "@/lib/marketing/domain";
+import { sanitizePhoneInput, isValidIndianPhone } from "@/lib/validation/phone";
 
 export async function marketingRead<T>(
   mode: string,
@@ -213,14 +214,25 @@ export function ActionForm({
   const { t } = useI18n();
   const { mutate, busy, error } = useMarketingMutation();
   const [done, setDone] = useState(false);
+  const [validationError, setValidationError] = useState("");
   return (
     <form
       className="space-y-3 rounded-xl border p-4"
       onSubmit={async (event) => {
         event.preventDefault();
         setDone(false);
+        setValidationError("");
         const form = event.currentTarget;
-        const data = Object.fromEntries(new FormData(form));
+        const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
+        const phoneField = fields.find((f) => f.name === "phone");
+        if (phoneField) {
+          const cleanPhone = sanitizePhoneInput(data.phone || "");
+          if (!isValidIndianPhone(cleanPhone, { required: phoneField.required ?? true })) {
+            setValidationError(t("common.labels.invalidPhone"));
+            return;
+          }
+          data.phone = cleanPhone;
+        }
         try {
           await mutate(action, { ...base, ...data });
           setDone(true);
@@ -248,6 +260,22 @@ export function ActionForm({
                   </option>
                 ))}
               </select>
+            ) : field.name === "phone" ? (
+              <input
+                name={field.name}
+                type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                maxLength={10}
+                defaultValue={sanitizePhoneInput(field.value || "")}
+                onInput={(e) => {
+                  const el = e.currentTarget;
+                  el.value = sanitizePhoneInput(el.value);
+                }}
+                required={field.required ?? true}
+                placeholder="9876543210"
+                className={inputClass}
+              />
             ) : (
               <input
                 name={field.name}
@@ -264,6 +292,11 @@ export function ActionForm({
           </Field>
         ))}
       </div>
+      {validationError && (
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-800">
+          {validationError}
+        </p>
+      )}
       <ErrorMessage code={error} />
       {done && <p role="status">{t("marketing.saved")}</p>}
       <button className={buttonClass} disabled={disabled || busy}>

@@ -3,6 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
+import { formatSmartQty } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Package, X, Check, AlertTriangle, Layers } from 'lucide-react';
@@ -64,8 +66,7 @@ export function BrandVariantModal({
           const packUnitName = defaultPack.pack_unit_name.toLowerCase().includes('box')
             ? `${packCount} boxes`
             : `${packCount} ${defaultPack.pack_unit_name}`;
-          const baseUnitSym = getLocalizedMasterSymbol(v.unit, locale) || v.unit?.symbol || 'units';
-          packSubtitle = `${packUnitName} (${stock} ${baseUnitSym})`;
+          packSubtitle = `${packUnitName} (${formatSmartQty(stock, v.unit?.symbol || 'units', locale, v.unit?.symbol_hi)})`;
         }
       }
 
@@ -150,6 +151,8 @@ export function BrandVariantModal({
   const baseUnitSymbol = activeVariantData
     ? getLocalizedMasterSymbol(activeVariantData.item.unit, locale) || activeVariantData.item.unit?.symbol || 'units'
     : 'units';
+  const rawBaseUnitSymbol = activeVariantData?.item.unit?.symbol || 'units';
+  const rawBaseUnitSymbolHi = activeVariantData?.item.unit?.symbol_hi || null;
 
   if (!isOpen || !group) return null;
 
@@ -203,7 +206,10 @@ export function BrandVariantModal({
             <div className="space-y-2">
               {sortedVariants.map(({ item, stock, isAvailable, packSubtitle }) => {
                 const isSelected = activeVariantData?.item.id === item.id;
-                const brandDisplay = item.brand_name || item.name;
+                const vDisp = formatInventoryItemDisplay(item, { locale, includeGenericBrand: true });
+                const brandDisplay = vDisp.brandLabel || vDisp.canonicalName || item.name;
+                const itemRawSym = item.unit?.symbol || 'units';
+                const itemRawSymHi = item.unit?.symbol_hi || null;
 
                 return (
                   <button
@@ -245,7 +251,7 @@ export function BrandVariantModal({
                               <span className="font-medium text-emerald-800">{packSubtitle}</span>
                             ) : (
                               <span className="font-medium text-emerald-800">
-                                {stock} {baseUnitSymbol}
+                                {formatSmartQty(stock, itemRawSym, locale, itemRawSymHi)}
                               </span>
                             )
                           ) : (
@@ -266,7 +272,7 @@ export function BrandVariantModal({
                             : 'bg-stone-200 text-stone-600 border-stone-300'
                         }`}
                       >
-                        {isAvailable ? `${stock} ${baseUnitSymbol}` : t('inventory.issues.unavailable')}
+                        {isAvailable ? formatSmartQty(stock, itemRawSym, locale, itemRawSymHi) : t('inventory.issues.unavailable')}
                       </Badge>
                     </div>
                   </button>
@@ -285,7 +291,7 @@ export function BrandVariantModal({
                 <span className="text-[11px] text-stone-500">
                   {t('inventory.issues.available')}:{' '}
                   <strong className="text-stone-900 font-mono">
-                    {availableStock} {baseUnitSymbol}
+                    {formatSmartQty(availableStock, rawBaseUnitSymbol, locale, rawBaseUnitSymbolHi)}
                   </strong>
                 </span>
               </div>
@@ -325,7 +331,7 @@ export function BrandVariantModal({
                 <div className="flex items-center justify-between text-stone-600">
                   <span>{t('inventory.issues.equivalentBase')}</span>
                   <span className="font-mono font-bold text-stone-900">
-                    {calculatedBaseQty.toFixed(3)} {baseUnitSymbol}
+                    {formatSmartQty(calculatedBaseQty, rawBaseUnitSymbol, locale, rawBaseUnitSymbolHi)}
                   </span>
                 </div>
 
@@ -336,7 +342,7 @@ export function BrandVariantModal({
                       isOverStock ? 'text-rose-600' : 'text-emerald-700'
                     }`}
                   >
-                    {(availableStock - calculatedBaseQty).toFixed(3)} {baseUnitSymbol}
+                    {formatSmartQty(availableStock - calculatedBaseQty, rawBaseUnitSymbol, locale, rawBaseUnitSymbolHi)}
                   </span>
                 </div>
 

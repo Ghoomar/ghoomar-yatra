@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { isValidIndianPhone, normalizeIndianPhone } from '@/lib/validation/phone';
 
 async function verifyAdminCaller(request: Request) {
   const authHeader = request.headers.get('authorization');
@@ -65,7 +66,10 @@ export async function POST(request: Request) {
 
     const cleanEmail = email.trim().toLowerCase();
     const cleanFullName = fullName.trim();
-    const cleanPhone = phone?.trim() || null;
+    if (!isValidIndianPhone(phone, { required: false })) {
+      return NextResponse.json({ error: 'Please enter a valid 10-digit mobile number.' }, { status: 400 });
+    }
+    const cleanPhone = phone?.trim() ? normalizeIndianPhone(phone) : null;
     const activeFlag = isActive !== false;
 
     // Use official server-side Supabase Auth Admin API
@@ -220,7 +224,12 @@ export async function PUT(request: Request) {
       updated_at: new Date().toISOString(),
     };
     if (fullName) updatePayload.full_name = fullName.trim();
-    if (phone !== undefined) updatePayload.phone = phone?.trim() || null;
+    if (phone !== undefined) {
+      if (!isValidIndianPhone(phone, { required: false })) {
+        return NextResponse.json({ error: 'Please enter a valid 10-digit mobile number.' }, { status: 400 });
+      }
+      updatePayload.phone = phone?.trim() ? normalizeIndianPhone(phone) : null;
+    }
     if (roleId) updatePayload.role_id = roleId;
     if (isActive !== undefined) updatePayload.is_active = Boolean(isActive);
 

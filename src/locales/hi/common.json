@@ -59,7 +59,8 @@
     "optional": "छोड़ सकते हैं",
     "searchPlaceholder": "खोजने के लिए टाइप करें...",
     "noResultsFound": "कोई सामान नहीं मिला",
-    "showingResults": "{total} में से {count} दिखा रहे हैं"
+    "showingResults": "{total} में से {count} दिखा रहे हैं",
+    "invalidPhone": "कृपया ठीक 10 अंकों का वैध मोबाइल नंबर दर्ज करें।"
   },
   "app": {
     "brandName": "घूमर यात्रा",

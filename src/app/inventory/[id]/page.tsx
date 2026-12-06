@@ -1,6 +1,7 @@
 'use client';
 
-import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 
 import React, { useState, useEffect, useMemo, use } from 'react';
 import Link from 'next/link';
@@ -117,7 +118,9 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
   }
 
   const { item, locationStocks, aliases, packagingUnits, vendorItems, purchaseLines, countItems = [], hasCostAccess, recipeDependencies = {} } = data;
-  const unitSymbol = getLocalizedMasterSymbol(item.unit, locale) || item.unit?.symbol || '';
+  const rawUnitSymbol = item.unit?.symbol || '';
+  const rawUnitSymbolHi = item.unit?.symbol_hi || null;
+  const itemDisp = formatInventoryItemDisplay(item, { locale });
   const isCosted = Boolean(item.is_costed);
   const wac = item.current_weighted_average_cost != null ? Number(item.current_weighted_average_cost) : null;
   const valuation = item.total_valuation != null ? Number(item.total_valuation) : null;
@@ -187,9 +190,16 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                   </span>
                 )}
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                {locale === 'hi' && item.name_hi ? item.name_hi : item.name}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                  {itemDisp.canonicalName || (locale === 'hi' && item.name_hi ? item.name_hi : item.name)}
+                </h1>
+                {itemDisp.brandLabel && (
+                  <span className="rounded-md bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-xs font-bold text-amber-200">
+                    {itemDisp.brandLabel}
+                  </span>
+                )}
+              </div>
               {locale === 'hi' && item.name && item.name_hi && (
                 <p className="text-xs text-stone-400 font-mono">{item.name}</p>
               )}
@@ -202,7 +212,7 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                   {t('inventory.detail.totalStock')}
                 </span>
                 <div className="text-2xl font-black font-mono text-white">
-                  {formatQuantity(totalStock,unitSymbol,locale)}
+                  {formatSmartQty(totalStock, rawUnitSymbol, locale, rawUnitSymbolHi)}
                 </div>
               </div>
             </div>
@@ -245,7 +255,7 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                   </span>
                 ) : (
                   <span className="text-base font-mono font-bold text-stone-900">
-                    {formatUnitRate(wac || 0,unitSymbol)}
+                    {formatSmartRate(wac || 0, rawUnitSymbol, locale, { unitSymbolHi: rawUnitSymbolHi })}
                   </span>
                 )}
               </div>
@@ -273,13 +283,13 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
               <div className="p-3 bg-stone-50 rounded-xl border border-stone-200/70">
                 <span className="text-[11px] text-stone-500 block mb-0.5">{t('inventory.stock.table.min')}</span>
                 <span className="text-sm font-mono font-bold text-stone-900">
-                  {formatQuantity(Number(item.minimum_stock || 0),unitSymbol,locale)}
+                  {formatSmartQty(Number(item.minimum_stock || 0), rawUnitSymbol, locale, rawUnitSymbolHi)}
                 </span>
               </div>
               <div className="p-3 bg-stone-50 rounded-xl border border-stone-200/70">
                 <span className="text-[11px] text-stone-500 block mb-0.5">{t('inventory.abc.maxStock')}</span>
                 <span className="text-sm font-mono font-bold text-stone-900">
-                  {item.max_stock_level != null ? formatQuantity(Number(item.max_stock_level),unitSymbol,locale) : '—'}
+                  {item.max_stock_level != null ? formatSmartQty(Number(item.max_stock_level), rawUnitSymbol, locale, rawUnitSymbolHi) : '—'}
                 </span>
               </div>
               <div className="p-3 bg-stone-50 rounded-xl border border-stone-200/70">
@@ -322,7 +332,7 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                             {getLocalizedMasterName(ls.location, locale) || ls.location?.name || 'Location'}
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-stone-900">
-                            {formatQuantity(Number(ls.quantity),unitSymbol,locale)}
+                            {formatSmartQty(Number(ls.quantity), rawUnitSymbol, locale, rawUnitSymbolHi)}
                           </td>
                         </tr>
                       ))}
@@ -368,7 +378,7 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                         )}
                       </div>
                       <div className="text-[11px] text-stone-600 font-mono">
-                        1 {pkg.pack_unit_name} = {formatQuantity(pkg.pack_size_in_base_units,unitSymbol,locale)}
+                        1 {pkg.pack_unit_name} = {formatSmartQty(pkg.pack_size_in_base_units, rawUnitSymbol, locale, rawUnitSymbolHi)}
                       </div>
                       {pkg.vendor && (
                         <div className="text-[10px] text-stone-500">
@@ -402,7 +412,7 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                         )}
                         {hasCostAccess && vi.last_purchase_rate != null ? (
                           <span className="font-mono font-bold text-stone-900">
-                            {formatUnitRate(vi.last_purchase_rate,unitSymbol)}
+                            {formatSmartRate(vi.last_purchase_rate, rawUnitSymbol, locale, { unitSymbolHi: rawUnitSymbolHi })}
                           </span>
                         ) : (
                           <span className="text-[10px] text-stone-400">—</span>
@@ -456,11 +466,11 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                             )}
                           </td>
                           <td className="py-2 px-2 text-right font-mono font-bold text-stone-800">
-                            {formatQuantity(Number(pl.quantity),unitSymbol,locale)}
+                            {formatSmartQty(Number(pl.quantity), rawUnitSymbol, locale, rawUnitSymbolHi)}
                           </td>
                           {hasCostAccess && (
                             <td className="py-2 px-2.5 text-right font-mono text-stone-900">
-                              {formatUnitRate(pl.rate || 0,unitSymbol)}
+                              {formatSmartRate(pl.rate || 0, rawUnitSymbol, locale, { forQty: Number(pl.quantity), unitSymbolHi: rawUnitSymbolHi })}
                             </td>
                           )}
                         </tr>
@@ -557,11 +567,11 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                           </span>
                         </td>
                         <td className="py-2 px-2 text-right font-mono font-bold text-stone-800">
-                          {formatQuantity(Number(m.quantity),unitSymbol,locale)}
+                          {formatSmartQty(Number(m.quantity), rawUnitSymbol, locale, rawUnitSymbolHi)}
                         </td>
                         {hasCostAccess && (
                           <td className="py-2 px-2 text-right font-mono text-stone-600">
-                            {m.unit_cost != null ? formatUnitRate(m.unit_cost,unitSymbol) : '—'}
+                            {m.unit_cost != null ? formatSmartRate(m.unit_cost, rawUnitSymbol, locale, { forQty: Number(m.quantity), unitSymbolHi: rawUnitSymbolHi }) : '—'}
                           </td>
                         )}
                         <td className="py-2 px-2.5 text-stone-500 truncate max-w-[180px]">
@@ -597,10 +607,10 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                       {countItems.map((ci: any) => (
                         <tr key={ci.id} className="hover:bg-stone-50/50">
                           <td className="py-2 px-2.5 font-mono text-stone-700">{ci.count?.business_date || '—'}</td>
-                          <td className="py-2 px-2 text-right font-mono">{formatQuantity(Number(ci.expected_quantity),unitSymbol,locale)}</td>
-                          <td className="py-2 px-2 text-right font-mono font-bold text-stone-800">{formatQuantity(Number(ci.physical_quantity),unitSymbol,locale)}</td>
+                          <td className="py-2 px-2 text-right font-mono">{formatSmartQty(Number(ci.expected_quantity), rawUnitSymbol, locale, rawUnitSymbolHi)}</td>
+                          <td className="py-2 px-2 text-right font-mono font-bold text-stone-800">{formatSmartQty(Number(ci.physical_quantity), rawUnitSymbol, locale, rawUnitSymbolHi)}</td>
                           <td className={`py-2 px-2 text-right font-mono font-bold ${Number(ci.variance_quantity) < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                            {Number(ci.variance_quantity)>0?'+':''}{formatQuantity(Number(ci.variance_quantity),unitSymbol,locale)}
+                            {Number(ci.variance_quantity)>0?'+':''}{formatSmartQty(Number(ci.variance_quantity), rawUnitSymbol, locale, rawUnitSymbolHi)}
                           </td>
                           {hasCostAccess && (
                             <td className="py-2 px-2 text-right font-mono text-stone-700">

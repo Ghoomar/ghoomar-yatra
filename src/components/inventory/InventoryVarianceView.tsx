@@ -1,6 +1,6 @@
 'use client';
 
-import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useI18n } from '@/lib/i18n/context';
@@ -352,7 +352,7 @@ export function InventoryVarianceView() {
                                   </span>
                                 </td>
                                 <td className="py-2 px-3 text-right font-mono font-bold text-rose-700">
-                                  {formatQuantity(rm.wasted_qty, rm.unit_symbol, locale)}
+                                  {formatSmartQty(rm.wasted_qty, rm.unit_symbol, locale)}
                                 </td>
                                 <td className="py-2 px-3 text-right font-mono font-bold text-stone-900">
                                   {rm.estimated_cost != null ? formatINR(rm.estimated_cost) : '—'}
@@ -435,21 +435,21 @@ export function InventoryVarianceView() {
                       </td>
                       <td className="py-2.5 px-4 text-stone-500">{item.category_name}</td>
                       <td className="py-2.5 px-4 text-right font-medium text-stone-700">
-                        {formatQuantity(item.theoretical_consumption,item.unit_symbol,locale)}
+                        {formatSmartQty(item.theoretical_consumption, item.unit_symbol, locale)}
                       </td>
                       <td className="py-2.5 px-4 text-right font-medium text-stone-700">
-                        {formatQuantity(item.actual_consumption,item.unit_symbol,locale)}
+                        {formatSmartQty(item.actual_consumption, item.unit_symbol, locale)}
                       </td>
                       <td className={`py-2.5 px-4 text-right font-bold ${
                         item.variance_qty > 0 ? 'text-rose-700' : item.variance_qty < 0 ? 'text-emerald-700' : 'text-stone-500'
                       }`}>
-                        {item.variance_qty > 0 ? '+' : ''}{formatQuantity(item.variance_qty,item.unit_symbol,locale)}
+                        {item.variance_qty > 0 ? '+' : ''}{formatSmartQty(item.variance_qty, item.unit_symbol, locale)}
                       </td>
                       <td className="py-2.5 px-4 text-right text-stone-600 font-medium">
                         {item.variance_pct > 0 ? '+' : ''}{item.variance_pct.toFixed(1)}%
                       </td>
                       <td className="py-2.5 px-4 text-right text-stone-500 font-mono">
-                        {item.unit_cost != null ? formatUnitRate(item.unit_cost,item.unit_symbol) : '—'}
+                        {item.unit_cost != null ? formatSmartRate(item.unit_cost, item.unit_symbol, locale) : '—'}
                       </td>
                       <td className={`py-2.5 px-4 text-right font-bold ${
                         (item.variance_cost || 0) > 0 ? 'text-rose-700' : (item.variance_cost || 0) < 0 ? 'text-emerald-700' : 'text-stone-500'

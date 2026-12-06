@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Save, RotateCcw, ShieldAlert, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useI18n } from '@/lib/i18n/context';
+import { sanitizePhoneInput, isValidIndianPhone } from '@/lib/validation/phone';
 
 export interface EditableBillData {
   id: string;
@@ -63,7 +64,7 @@ export function EditBillModal({ isOpen, onClose, bill, onSaved }: EditBillModalP
     setArea(bill.area || '');
     setPaymentType(bill.payment_type || '');
     setCustomerName(bill.customer_name || '');
-    setCustomerPhone(bill.customer_phone || '');
+    setCustomerPhone(sanitizePhoneInput(bill.customer_phone || ''));
     setReason(bill.manual_edit?.reason || '');
     setNotes(bill.manual_edit?.override_notes || '');
     setError(null);
@@ -91,6 +92,10 @@ export function EditBillModal({ isOpen, onClose, bill, onSaved }: EditBillModalP
       setError(t('finance.sales.editBill.invalidPax'));
       return;
     }
+    if (!isValidIndianPhone(customerPhone, { required: false })) {
+      setError(t('common.labels.invalidPhone'));
+      return;
+    }
     if (reason.trim().length < 3) {
       setError(t('finance.sales.editBill.reasonRequired'));
       return;
@@ -109,7 +114,7 @@ export function EditBillModal({ isOpen, onClose, bill, onSaved }: EditBillModalP
           area: area || null,
           payment_type: paymentType || null,
           customer_name: customerName || null,
-          customer_phone: customerPhone || null,
+          customer_phone: sanitizePhoneInput(customerPhone) || null,
           notes: notes || null,
           reason: reason.trim(),
         }),
@@ -295,9 +300,13 @@ export function EditBillModal({ isOpen, onClose, bill, onSaved }: EditBillModalP
                 {t('finance.sales.editBill.customerPhoneLabel')}
               </label>
               <input
-                type="text"
+                type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                maxLength={10}
                 value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
+                onChange={(e) => setCustomerPhone(sanitizePhoneInput(e.target.value))}
+                placeholder="9876543210"
                 className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
               />
             </div>

@@ -1,6 +1,7 @@
 'use client';
 
-import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import dynamic from 'next/dynamic';
@@ -1727,12 +1728,21 @@ async function fetchPagedRows<T = any>(
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F0ECE3]">
-                    {inventoryMovements.map((m) => (
+                    {inventoryMovements.map((m) => {
+                      const mDisp = formatInventoryItemDisplay(m.item, { locale });
+                      const rawUnitSym = m.item?.unit?.symbol || '';
+                      const rawUnitSymHi = m.item?.unit?.symbol_hi || null;
+                      return (
                       <tr key={m.id} className="hover:bg-[#FAF8F5]/80">
                         <td className="py-2 px-3 text-stone-500 font-mono">
                           {new Date(m.created_at).toLocaleTimeString(locale === 'hi' ? 'hi-IN' : 'en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })}
                         </td>
-                        <td className="py-2 px-3 font-semibold text-stone-900">{getLocalizedMasterName(m.item, locale)}</td>
+                        <td className="py-2 px-3 font-semibold text-stone-900">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{mDisp.canonicalName || getLocalizedMasterName(m.item, locale)}</span>
+                            {mDisp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{mDisp.brandLabel}</span>}
+                          </div>
+                        </td>
                         <td className="py-2 px-3 text-stone-600">{getLocalizedMasterName(m.department, locale) || (locale === 'hi' ? 'केंद्रीय स्टोर' : 'Central Store')}</td>
                         <td className="py-2 px-3 text-stone-600">{m.responsible_person?.name || '—'}</td>
                         <td className="py-2 px-3">
@@ -1741,12 +1751,13 @@ async function fetchPagedRows<T = any>(
                           </Badge>
                         </td>
                         <td className="py-2 px-3 text-right font-bold text-stone-900">
-                          {formatQuantity(Number(m.quantity),getLocalizedMasterSymbol(m.item?.unit,locale),locale)}
+                          {formatSmartQty(Number(m.quantity), rawUnitSym, locale, rawUnitSymHi)}
                         </td>
-                        <td className="py-2 px-3 text-right text-stone-700">{formatUnitRate(Number(m.unit_cost || 0),getLocalizedMasterSymbol(m.item?.unit,locale))}</td>
+                        <td className="py-2 px-3 text-right text-stone-700">{formatSmartRate(Number(m.unit_cost || 0), rawUnitSym, locale, { forQty: Number(m.quantity), unitSymbolHi: rawUnitSymHi })}</td>
                         <td className="py-2 px-3 text-right font-bold text-stone-900">{formatINR(Number(m.total_value || 0))}</td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

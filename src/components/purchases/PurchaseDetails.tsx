@@ -5,7 +5,8 @@ import { createClient } from '@/lib/supabase/client';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { formatINR } from '@/lib/utils';
-import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 export interface PurchaseInvoiceRecord {
   id: string;
   purchase_number: string;
@@ -34,6 +35,10 @@ export interface PurchaseInvoiceRecord {
     rate: number;
     total_amount: number;
     unit_symbol?: string;
+    raw_unit_symbol?: string;
+    raw_unit_symbol_hi?: string | null;
+    brand_name?: string | null;
+    variant_name?: string | null;
     packaging_unit_id?: string | null;
     brand_name_snapshot?: string | null;
     pack_unit_snapshot?: string | null;
@@ -51,23 +56,47 @@ export function PurchaseDetails({ invoice, children }: { invoice: PurchaseInvoic
   useEffect(() => {
     let active = true;
     setLines(null); setFailed(false);
-    createClient().from('purchase_lines').select('*,item:inventory_items(name,name_hi,item_code,unit:units!inventory_items_unit_id_fkey(symbol,symbol_hi))')
+    createClient().from('purchase_lines').select('*,item:inventory_items(name,name_hi,item_code,brand_name,variant_name,unit:units!inventory_items_unit_id_fkey(symbol,symbol_hi))')
       .eq('purchase_id',invoice.id).order('id').then(({data,error}) => {
         if (!active) return;
         setFailed(!!error);
-        if (data) setLines(data.map(l => ({...l,item_name:getLocalizedMasterName(l.item,locale),item_code:l.item.item_code,unit_symbol:getLocalizedMasterSymbol(l.item.unit,locale)})));
+        if (data) setLines(data.map(l => ({
+          ...l,
+          item_name: getLocalizedMasterName(l.item,locale),
+          item_code: l.item?.item_code || '',
+          unit_symbol: getLocalizedMasterSymbol(l.item?.unit,locale),
+          raw_unit_symbol: l.item?.unit?.symbol || '',
+          raw_unit_symbol_hi: l.item?.unit?.symbol_hi || null,
+          brand_name: l.item?.brand_name || null,
+          variant_name: l.item?.variant_name || null,
+        })));
       });
     return () => { active = false; };
   }, [invoice.id,locale]);
   return <section className="space-y-3 border-l-2 border-amber-400 bg-stone-50 p-3 text-xs">
     <div className="font-semibold">{invoice.vendor_name} · {invoice.purchase_number} {invoice.invoice_number && ' / '+invoice.invoice_number}</div>
     {failed && <p role="alert">{t('purchases.bills.errLoad')}</p>}
-    {lines?.map(l => <div key={l.id} className="flex items-start justify-between gap-3 border-b border-stone-200 pb-1.5">
-      <div><strong>{l.item_name}</strong> <small>{l.item_code}</small>
-        <div>{formatQuantity(l.quantity,l.unit_symbol,locale)} · {formatUnitRate(l.rate,l.unit_symbol || '')}</div>
-        {l.pack_unit_snapshot && <small>{l.brand_name_snapshot} {formatQuantity(l.pack_quantity || 0,l.pack_unit_snapshot,locale)} · {formatUnitRate(l.pack_rate || 0,l.pack_unit_snapshot)}</small>}
-      </div><b>{formatINR(l.total_amount)}</b>
-    </div>)}
+    {lines?.map(l => {
+      const disp = formatInventoryItemDisplay({
+        name: l.item_name,
+        item_code: l.item_code,
+        brand_name: l.brand_name,
+        brand_name_snapshot: l.brand_name_snapshot,
+        variant_name: l.variant_name,
+      }, { locale });
+      const rawUnit = l.raw_unit_symbol || l.unit_symbol || '';
+      return <div key={l.id} className="flex items-start justify-between gap-3 border-b border-stone-200 pb-1.5">
+        <div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <strong>{disp.canonicalName || l.item_name}</strong>
+            {disp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{disp.brandLabel}</span>}
+            <small className="font-mono text-stone-500">{l.item_code}</small>
+          </div>
+          <div>{formatSmartQty(l.quantity, rawUnit, locale, l.raw_unit_symbol_hi)} · {formatSmartRate(l.rate, rawUnit, locale, { forQty: l.quantity, unitSymbolHi: l.raw_unit_symbol_hi })}</div>
+          {l.pack_unit_snapshot && <small>{disp.brandLabel ? `${disp.brandLabel} · ` : ''}{formatSmartQty(l.pack_quantity || 0, l.pack_unit_snapshot, locale)} · {formatSmartRate(l.pack_rate || 0, l.pack_unit_snapshot, locale, { scaleBaseSubUnit: false })}</small>}
+        </div><b>{formatINR(l.total_amount)}</b>
+      </div>;
+    })}
     <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
       {([['discovery.subtotal',invoice.total_amount],['discovery.freight',invoice.conveyance_amount],['discovery.discount',invoice.discount_amount],
         ['discovery.tax',invoice.tax_amount],['bills.invoiceTotal',invoice.net_amount],['bills.paidSoFar',invoice.allocated_amount],

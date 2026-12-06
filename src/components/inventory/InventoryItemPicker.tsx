@@ -1,12 +1,22 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
-import { Search } from 'lucide-react';
+import { Search, Sparkles } from 'lucide-react';
 import { filterLogicalIngredientGroups, type LogicalIngredientGroup } from '@/lib/inventory/search';
+import {
+  formatInventoryItemDisplay,
+  findMatchedAliases,
+  highlightMatchSegments,
+} from '@/lib/inventory/display';
 import { useI18n } from '@/lib/i18n/context';
-import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 
-export function InventoryItemPicker<T extends LogicalIngredientGroup>({ groups, aliases, onClose, onSelect, emptyAction }: {
+export function InventoryItemPicker<T extends LogicalIngredientGroup>({
+  groups,
+  aliases,
+  onClose,
+  onSelect,
+  emptyAction,
+}: {
   groups: T[];
   aliases: Record<string, string[]>;
   onClose: () => void;
@@ -16,11 +26,29 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({ groups, 
   const { t, locale } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const [limit, setLimit] = useState(30);
-  const filteredParentGroups = useMemo(() => searchQuery.trim()
-    ? filterLogicalIngredientGroups(groups, searchQuery, aliases)
-    : groups.slice(0, limit), [groups, searchQuery, aliases, limit]);
+
+  const trimmedQuery = searchQuery.trim();
+  const filteredParentGroups = useMemo(
+    () =>
+      trimmedQuery
+        ? filterLogicalIngredientGroups(groups, trimmedQuery, aliases)
+        : groups.slice(0, limit),
+    [groups, trimmedQuery, aliases, limit]
+  );
+
   return (
-    <div role="dialog" aria-modal="true" aria-label={t('purchases.bills.searchItemPlaceholder')} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }} className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-3">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('purchases.bills.searchItemPlaceholder')}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-3"
+    >
       <div className="bg-white rounded-xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[85vh]">
         <div className="p-3 border-b border-stone-200 flex items-center gap-2 bg-stone-50">
           <Search className="h-4 w-4 text-stone-400 shrink-0" />
@@ -30,7 +58,7 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({ groups, 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('purchases.bills.searchItemPlaceholder')}
-            className="w-full bg-transparent text-xs sm:text-sm text-stone-900 focus:outline-none"
+            className="w-full bg-transparent text-sm text-stone-900 focus:outline-none"
           />
           <button
             type="button"
@@ -42,41 +70,135 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({ groups, 
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-stone-100 p-1" onScroll={event => {
-          const list = event.currentTarget;
-          if (!searchQuery.trim() && limit < groups.length && list.scrollHeight - list.scrollTop - list.clientHeight < 100) {
-            setLimit(limit + 30);
-          }
-        }}>
+        <div
+          className="flex-1 overflow-y-auto divide-y divide-stone-100 p-1.5"
+          onScroll={(event) => {
+            const list = event.currentTarget;
+            if (
+              !trimmedQuery &&
+              limit < groups.length &&
+              list.scrollHeight - list.scrollTop - list.clientHeight < 100
+            ) {
+              setLimit(limit + 30);
+            }
+          }}
+        >
           {filteredParentGroups.length === 0 ? (
             <div className="p-4 text-center space-y-3">
               <p className="text-xs text-stone-500">
                 {t('purchases.discovery.noMatches', { query: searchQuery })}
               </p>
-              
               {emptyAction?.(searchQuery)}
             </div>
           ) : (
             filteredParentGroups.map((grp) => {
-              const variantCount = (grp.variants || []).length;
+              const variants = grp.variants || [];
+              const variantCount = variants.length;
+              const singleItem = variantCount === 1 ? variants[0] : null;
+              const display = formatInventoryItemDisplay(
+                singleItem || { name: grp.name, name_hi: grp.name_hi, item_code: grp.group_code },
+                { locale, includeCode: true }
+              );
+
+              const aliasMatch = trimmedQuery
+                ? findMatchedAliases(
+                    {
+                      id: grp.id,
+                      name: display.canonicalName,
+                      name_hi: grp.name_hi,
+                      item_code: grp.group_code,
+                      variants: variants.map((v) => ({
+                        id: v.id,
+                        name: v.name,
+                        name_hi: v.name_hi,
+                        item_code: v.item_code,
+                        brand_name: v.brand_name,
+                      })),
+                    },
+                    trimmedQuery,
+                    aliases
+                  )
+                : { matchedAliases: [], aliasOnlyMatch: false };
+
+              // Collect distinct non-generic brands for multi-variant rows
+              const multiBrands =
+                variantCount > 1
+                  ? Array.from(
+                      new Set(
+                        variants
+                          .map((v) => (v.brand_name || '').trim())
+                          .filter((b) => b && b.toLowerCase() !== 'generic' && b.toLowerCase() !== 'सामान्य')
+                      )
+                    )
+                  : [];
+
               return (
                 <button
                   key={grp.id}
                   type="button"
                   onClick={() => onSelect(grp)}
-                  className="w-full text-left p-2.5 hover:bg-amber-50/50 flex items-center justify-between rounded-lg transition-colors group"
+                  className="w-full text-left p-2.5 hover:bg-amber-50/70 flex items-start justify-between gap-2 rounded-lg transition-colors group"
                 >
-                  <div>
-                    <div className="font-semibold text-stone-900 text-xs sm:text-sm group-hover:text-amber-900">
-                      {getLocalizedMasterName(variantCount === 1 ? grp.variants![0] : grp, locale)}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-bold text-stone-900 text-sm leading-snug group-hover:text-amber-950">
+                        {display.canonicalName}
+                      </span>
+                      {display.brandLabel && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-semibold">
+                          {display.brandLabel}
+                        </span>
+                      )}
+                      {variantCount > 1 && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                          {t('purchases.discovery.variants', { count: variantCount })}
+                        </span>
+                      )}
                     </div>
-                    <div className="text-[10px] text-stone-400 mt-0.5">
+
+                    {/* Prominent staff-friendly matched alias hint */}
+                    {aliasMatch.matchedAliases.length > 0 && (
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100/90 text-amber-950 border border-amber-300 text-[11px] font-medium">
+                          <Sparkles className="h-3 w-3 text-amber-700 shrink-0" />
+                          <span className="text-amber-800 font-semibold">
+                            {aliasMatch.aliasOnlyMatch
+                              ? t('inventory.search.matchesAlias')
+                              : t('inventory.search.alsoKnownAs')}
+                          </span>{' '}
+                          <span>
+                            &ldquo;
+                            {highlightMatchSegments(aliasMatch.matchedAliases[0], trimmedQuery).map((seg, i) =>
+                              seg.highlight ? (
+                                <mark key={i} className="bg-amber-300/80 text-stone-950 rounded px-0.5 font-bold">
+                                  {seg.text}
+                                </mark>
+                              ) : (
+                                <span key={i}>{seg.text}</span>
+                              )
+                            )}
+                            &rdquo;
+                          </span>
+                          {aliasMatch.matchedAliases.length > 1 && (
+                            <span className="text-[10px] text-amber-700 font-semibold ml-0.5">
+                              {t('inventory.search.moreAliases', { count: aliasMatch.matchedAliases.length - 1 })}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* De-emphasized SKU / metadata */}
+                    <div className="text-[10px] text-stone-400 font-mono truncate">
                       {variantCount > 1
-                        ? t('purchases.discovery.variants', { count: variantCount })
-                        : [grp.variants?.[0]?.item_code, grp.variants?.[0]?.brand_name, grp.variants?.[0]?.variant_name].filter(Boolean).join(' · ')}
+                        ? multiBrands.length > 0
+                          ? multiBrands.join(' · ')
+                          : grp.group_code
+                        : [display.sku, display.variantLabel].filter(Boolean).join(' · ')}
                     </div>
                   </div>
-                  <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+
+                  <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded border border-amber-200 shrink-0 mt-0.5">
                     {variantCount > 1 ? t('purchases.bills.selectBrand') : t('purchases.bills.select')}
                   </span>
                 </button>

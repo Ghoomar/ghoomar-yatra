@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
 import { filterInventoryItems } from '@/lib/inventory/search';
-import { formatINR } from '@/lib/utils';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay, findMatchedAliases, highlightMatchSegments } from '@/lib/inventory/display';
 import { X, GitMerge, AlertTriangle, ArrowRight, CheckCircle2, Search, Loader2 } from 'lucide-react';
 
 interface MergeItemModalProps {
@@ -149,8 +150,12 @@ export function MergeItemModal({
   };
 
   const srcCode = sourceItem.item_code || 'ITEM';
-  const srcName = (locale === 'hi' && sourceItem.name_hi) ? sourceItem.name_hi : sourceItem.name;
+  const srcDisp = formatInventoryItemDisplay(sourceItem, { locale });
+  const srcName = srcDisp.canonicalName || ((locale === 'hi' && sourceItem.name_hi) ? sourceItem.name_hi : sourceItem.name);
   const srcUnit = sourceItem.unit_symbol || sourceItem.unit?.symbol || '';
+  const srcUnitHi = sourceItem.unit_symbol_hi || sourceItem.unit?.symbol_hi || null;
+  const srcStock = Number(sourceItem.current_stock ?? sourceItem.current_quantity ?? 0);
+  const srcWac = Number(sourceItem.current_weighted_average_cost ?? sourceItem.weighted_average_cost ?? 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -206,13 +211,18 @@ export function MergeItemModal({
               </span>
               <Badge variant="outline" className="font-mono">{srcCode}</Badge>
             </div>
-            <div className="text-sm font-bold text-stone-900">{srcName}</div>
+            <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-stone-900">
+              <span>{srcName}</span>
+              {srcDisp.brandLabel && (
+                <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{srcDisp.brandLabel}</span>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-2 text-stone-600 text-[11px]">
               <div>
-                {t('inventory.merge.currentStock')}: <span className="font-semibold text-stone-900">{sourceItem.current_stock ?? sourceItem.current_quantity ?? 0} {srcUnit}</span>
+                {t('inventory.merge.currentStock')}: <span className="font-semibold text-stone-900">{formatSmartQty(srcStock, srcUnit, locale, srcUnitHi)}</span>
               </div>
               <div>
-                {t('inventory.merge.currentWac')}: <span className="font-semibold text-stone-900">{formatINR(Number(sourceItem.current_weighted_average_cost ?? sourceItem.weighted_average_cost ?? 0))}/{srcUnit}</span>
+                {t('inventory.merge.currentWac')}: <span className="font-semibold text-stone-900">{formatSmartRate(srcWac, srcUnit, locale, { unitSymbolHi: srcUnitHi })}</span>
               </div>
             </div>
           </div>
@@ -243,10 +253,15 @@ export function MergeItemModal({
                 candidateItems.map((c) => {
                   const cId = c.id || c.item_id;
                   const isSelected = selectedTargetId === cId;
-                  const cName = (locale === 'hi' && c.name_hi) ? c.name_hi : c.name;
+                  const cDisp = formatInventoryItemDisplay(c, { locale });
+                  const cName = cDisp.canonicalName || ((locale === 'hi' && c.name_hi) ? c.name_hi : c.name);
                   const cUnit = c.unit_symbol || c.unit?.symbol || '';
-                  const cStock = c.current_stock ?? c.current_quantity ?? 0;
+                  const cUnitHi = c.unit_symbol_hi || c.unit?.symbol_hi || null;
+                  const cStock = Number(c.current_stock ?? c.current_quantity ?? 0);
                   const cWac = Number(c.current_weighted_average_cost ?? c.weighted_average_cost ?? 0);
+                  const aliasRes = targetSearch.trim()
+                    ? findMatchedAliases({ id: cId, name: c.name, name_hi: c.name_hi, item_code: c.item_code }, targetSearch, aliasesMap)
+                    : { matchedAliases: [], aliasOnlyMatch: false };
 
                   return (
                     <button
@@ -258,15 +273,23 @@ export function MergeItemModal({
                       }`}
                     >
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-[10px] text-stone-500">{c.item_code}</span>
                           <span className="font-semibold text-stone-900">{cName}</span>
-                          {c.brand_name && c.brand_name !== 'Generic' && (
-                            <span className="text-[10px] text-amber-700 bg-amber-50 px-1 rounded">({c.brand_name})</span>
+                          {cDisp.brandLabel && (
+                            <span className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-medium">{cDisp.brandLabel}</span>
                           )}
                         </div>
+                        {aliasRes.matchedAliases.length > 0 && (
+                          <div className="text-[10px] text-amber-800 mt-0.5">
+                            {aliasRes.aliasOnlyMatch ? t('inventory.search.matchesAlias') : t('inventory.search.alsoKnownAs')}: &ldquo;
+                            {highlightMatchSegments(aliasRes.matchedAliases[0], targetSearch).map((seg, sIdx) =>
+                              seg.highlight ? <mark key={sIdx} className="bg-amber-200/90 text-amber-950 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
+                            )}&rdquo;
+                          </div>
+                        )}
                         <div className="text-[10px] text-stone-500 mt-0.5">
-                          {t('inventory.merge.stock')}: {cStock} {cUnit} • {formatINR(cWac)}/{cUnit}
+                          {t('inventory.merge.stock')}: {formatSmartQty(cStock, cUnit, locale, cUnitHi)} • {formatSmartRate(cWac, cUnit, locale, { unitSymbolHi: cUnitHi })}
                         </div>
                       </div>
                       {isSelected && <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />}
@@ -278,33 +301,40 @@ export function MergeItemModal({
           </div>
 
           {/* Merge Result Preview */}
-          {selectedTarget && preview && (
+          {selectedTarget && preview && (() => {
+            const tgtDisp = formatInventoryItemDisplay(selectedTarget, { locale });
+            const tgtUnit = selectedTarget.unit_symbol || selectedTarget.unit?.symbol || srcUnit;
+            const tgtUnitHi = selectedTarget.unit_symbol_hi || selectedTarget.unit?.symbol_hi || null;
+            return (
             <div className="p-3.5 bg-emerald-50/70 rounded-xl border border-emerald-200 space-y-2">
               <div className="flex items-center gap-1.5 text-emerald-800 font-bold">
                 <ArrowRight className="h-4 w-4" />
                 <span>{t('inventory.merge.previewHeader')}</span>
               </div>
-              <div className="text-xs text-emerald-950 font-semibold">
-                {selectedTarget.name} ({selectedTarget.item_code})
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-emerald-950 font-semibold">
+                <span>{tgtDisp.canonicalName || selectedTarget.name}</span>
+                {tgtDisp.brandLabel && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-900">{tgtDisp.brandLabel}</span>}
+                <span className="font-mono text-stone-600">({selectedTarget.item_code})</span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-emerald-200/60">
                 <div>
                   <span className="text-stone-600">{t('inventory.merge.consolidatedStock')}:</span>{' '}
-                  <strong className="text-emerald-900">{preview.consolidatedStock.toFixed(3)} {srcUnit}</strong>
+                  <strong className="text-emerald-900">{formatSmartQty(preview.consolidatedStock, tgtUnit, locale, tgtUnitHi)}</strong>
                   <div className="text-[10px] text-stone-500">
-                    ({preview.tgtStock} tgt + {preview.srcStock} src)
+                    ({formatSmartQty(preview.tgtStock, tgtUnit, locale, tgtUnitHi)} + {formatSmartQty(preview.srcStock, srcUnit, locale, srcUnitHi)})
                   </div>
                 </div>
                 <div>
                   <span className="text-stone-600">{t('inventory.merge.newMovingWac')}:</span>{' '}
-                  <strong className="text-emerald-900">{formatINR(preview.consolidatedWac)}/{srcUnit}</strong>
+                  <strong className="text-emerald-900">{formatSmartRate(preview.consolidatedWac, tgtUnit, locale, { unitSymbolHi: tgtUnitHi })}</strong>
                 </div>
               </div>
               <div className="text-[10px] text-stone-500 pt-1">
                 ↳ {t('inventory.merge.autoAliasExplanation', { name: srcName })}
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Footer */}

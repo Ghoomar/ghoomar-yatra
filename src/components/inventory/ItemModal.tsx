@@ -52,6 +52,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   const [itemCode, setItemCode] = useState('');
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [brandName, setBrandName] = useState('Generic');
   const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [categoryId, setCategoryId] = useState('');
   const [inventoryClass, setInventoryClass] = useState('Food Raw Material');
@@ -313,6 +314,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
       setItemCode(item.item_code || '');
       setName(item.name || '');
       setNameHi(item.name_hi || '');
+      setBrandName(item.brand_name || 'Generic');
       setIsCustomHindi(Boolean(item.name_hi_is_custom));
       setCategoryId(item.category_id || '');
       setInventoryClass(item.inventory_class || 'Food Raw Material');
@@ -333,6 +335,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
     } else {
       setName('');
       setNameHi('');
+      setBrandName('Generic');
       setIsCustomHindi(false);
       setCategoryId('');
       setInventoryClass('Food Raw Material');
@@ -466,6 +469,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
         item_code: itemCode.trim() || null,
         name: name.trim(),
         name_hi: nameHi && nameHi.trim() ? nameHi.trim() : null,
+        brand_name: brandName.trim() || 'Generic',
         name_hi_is_custom: isCustomHindi,
         category_id: categoryId || null,
         inventory_class: inventoryClass,
@@ -614,7 +618,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
               required
             />
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.code')}</label>
                 <input
@@ -623,6 +627,17 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                   onChange={(e) => setItemCode(e.target.value)}
                   placeholder={t('inventory.modal.codePlaceholder')}
                   className="w-full rounded-md border border-stone-300 bg-stone-50 p-2 font-mono text-stone-900 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-stone-700 mb-1">{t('purchases.bills.brandName')}</label>
+                <input
+                  type="text"
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                  placeholder={t('purchases.discovery.brandExample')}
+                  className="w-full rounded-md border border-stone-300 bg-white p-2 text-stone-900 focus:outline-none focus:border-amber-500"
                 />
               </div>
 

@@ -11,7 +11,8 @@ import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { purchasePeriod } from '@/lib/date/purchase-period';
 import { DatePicker, formatDisplayDate } from '@/components/ui/DatePicker';
 import { useTableSort, SortHeader } from '@/components/ui/TableSort';
-import { formatQuantity, formatUnitRate } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { formatInventoryItemDisplay, findMatchedAliases, highlightMatchSegments } from '@/lib/inventory/display';
 import { PurchaseDetails, type PurchaseInvoiceRecord } from './PurchaseDetails';
 export type { PurchaseInvoiceRecord } from './PurchaseDetails';
 
@@ -56,7 +57,9 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
   const sort = useTableSort('purchase_date',false);
   const item = items.find(i => i.id === itemId);
   const vendor = vendors.find(v => v.vendor_id === vendorId);
-  const unit = getLocalizedMasterSymbol(item?.unit,locale) || '';
+  const rawUnit = item?.unit?.symbol || '';
+  const rawUnitHi = item?.unit?.symbol_hi || null;
+  const itemDisplay = item ? formatInventoryItemDisplay(item, { locale }) : null;
   const shownColumns = item ? historyColumns : columns;
   const labelFor = (key:string) => t(['qty','rate','lineTotal'].includes(key) ? `purchases.invoices.${key}` : `purchases.invoices.table.${key}`);
   const period = useMemo(() => purchasePeriod(query,getTodayBusinessDate()),[query]);
@@ -133,21 +136,45 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
         </select>
       </div>
       {period && <small>{formatDisplayDate(period[0],locale)} — {formatDisplayDate(period[1],locale)}</small>}
-      {[[t('purchases.discovery.items'),suggestions.map(({item})=>[item.id,getLocalizedMasterName(item,locale)+' · '+item.item_code]),'item'],
-        [t('purchases.tabs.vendors'),matchingVendors.map(v=>[v.vendor_id,v.vendor_name]),'vendor']].map(([title,options,kind]:any) => options.length>0 && <div key={kind} className="flex flex-wrap items-center gap-1.5 text-xs">
-          <b>{title}</b>{options.map(([id,label]:string[]) => <button type="button" key={id} onClick={()=>select(id,kind)} className="rounded-md bg-stone-100 px-2 py-1.5 hover:bg-amber-100">{label}</button>)}
-        </div>)}
+      {suggestions.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <b>{t('purchases.discovery.items')}</b>
+        {suggestions.map(({item: sug}) => {
+          const sugDisp = formatInventoryItemDisplay(sug, { locale });
+          const aliasMatch = query ? findMatchedAliases(sug, query, aliasesMap) : { matchedAliases: [], aliasOnlyMatch: false };
+          return <button type="button" key={sug.id} onClick={()=>select(sug.id,'item')} className="inline-flex flex-wrap items-center gap-1 rounded-md bg-stone-100 px-2 py-1.5 hover:bg-amber-100 text-left">
+            <span className="font-medium text-stone-900">{sugDisp.canonicalName || getLocalizedMasterName(sug,locale)}</span>
+            {sugDisp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800">{sugDisp.brandLabel}</span>}
+            <span className="text-stone-500 font-mono text-[10px]">{sug.item_code}</span>
+            {aliasMatch.matchedAliases.length > 0 && <span className="rounded bg-amber-200/70 px-1 py-0.5 text-[10px] text-amber-950">
+              {aliasMatch.aliasOnlyMatch ? t('inventory.search.matchesAlias') : t('inventory.search.alsoKnownAs')}: &ldquo;
+              {highlightMatchSegments(aliasMatch.matchedAliases[0], query).map((seg, sIdx) =>
+                seg.highlight ? <mark key={sIdx} className="bg-amber-300 rounded px-0.5">{seg.text}</mark> : <span key={sIdx}>{seg.text}</span>
+              )}&rdquo;
+            </span>}
+          </button>;
+        })}
+      </div>}
+      {matchingVendors.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <b>{t('purchases.tabs.vendors')}</b>
+        {matchingVendors.map(v => <button type="button" key={v.vendor_id} onClick={()=>select(v.vendor_id,'vendor')} className="rounded-md bg-stone-100 px-2 py-1.5 hover:bg-amber-100">{v.vendor_name}</button>)}
+      </div>}
     </section>
     {(item || vendor) && <section className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
-      <div className="flex items-center justify-between"><h3 className="font-bold">{item ? getLocalizedMasterName(item,locale) : vendor.vendor_name}</h3><button onClick={()=>select('','item')}>{t('purchases.vendors.filter.reset')}</button></div>
+      <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-bold">{item ? (itemDisplay?.canonicalName || getLocalizedMasterName(item,locale)) : vendor.vendor_name}</h3>
+          {itemDisplay?.brandLabel && <span className="rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">{itemDisplay.brandLabel}</span>}
+        </div>
+        <button onClick={()=>select('','item')}>{t('purchases.vendors.filter.reset')}</button>
+      </div>
       <dl className="mt-2 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
         {item && stats && <>
           {metric('purchases.discovery.lastDate',formatDisplayDate(stats.last_date,locale) || '—')}
-          {metric('purchases.discovery.lastQty',stats.last_qty==null?'—':formatQuantity(stats.last_qty,unit,locale))}
-          {metric('purchases.discovery.lastRate',stats.last_rate==null?'—':formatUnitRate(stats.last_rate,unit))}
+          {metric('purchases.discovery.lastQty',stats.last_qty==null?'—':formatSmartQty(stats.last_qty,rawUnit,locale,rawUnitHi))}
+          {metric('purchases.discovery.lastRate',stats.last_rate==null?'—':formatSmartRate(stats.last_rate,rawUnit,locale,{forQty:stats.last_qty,unitSymbolHi:rawUnitHi}))}
           {metric('purchases.discovery.frequency',stats.frequency==null?'—':Number(stats.frequency).toLocaleString('en-IN',{maximumFractionDigits:1}))}
-          {metric('purchases.discovery.quantity',formatQuantity(stats.quantity || 0,unit,locale))}
-          {metric('purchases.discovery.weighted',stats.rate==null?'—':formatUnitRate(stats.rate,unit))}
+          {metric('purchases.discovery.quantity',formatSmartQty(stats.quantity || 0,rawUnit,locale,rawUnitHi))}
+          {metric('purchases.discovery.weighted',stats.rate==null?'—':formatSmartRate(stats.rate,rawUnit,locale,{forQty:stats.quantity,unitSymbolHi:rawUnitHi}))}
           {metric('purchases.kpi.totalPurchased',formatINR(stats.amount))}
           {metric('purchases.tabs.vendors',(stats.vendors || []).join(', ') || '—')}
         </>}
@@ -171,7 +198,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
             <td className="p-1 xl:p-2"><button className="flex items-center gap-1 font-semibold text-amber-800" aria-expanded={open} onClick={()=>setExpanded(open?'':id)}>
               <ChevronRight size={14} className={open?'rotate-90':''}/>{row.purchase_number}</button>{row.invoice_number && <small>{row.invoice_number}</small>}</td>
             <td className="p-1 font-medium"><button onClick={()=>select(row.vendor_id,'vendor')}>{locale==='hi' && row.vendor_name_hi || row.vendor_name}</button></td>
-            <td className="p-1">{formatDisplayDate(row.purchase_date,locale)}</td>{item ? <>{[[labelFor('qty'),formatQuantity(row.quantity || 0,unit,locale)],[labelFor('rate'),formatUnitRate(row.rate || 0,unit)],[labelFor('lineTotal'),formatINR(row.line_amount)]].map(([label,value])=><td key={label} className="p-1 tabular-nums"><small className="block text-stone-500 xl:hidden">{label}</small>{value}</td>)}</> : <><td className="p-1">{row.item_count} {t(row.item_count===1?'purchases.bills.singleItem':'purchases.bills.multipleItems')}</td>
+            <td className="p-1">{formatDisplayDate(row.purchase_date,locale)}</td>{item ? <>{[[labelFor('qty'),formatSmartQty(row.quantity || 0,rawUnit,locale,rawUnitHi)],[labelFor('rate'),formatSmartRate(row.rate || 0,rawUnit,locale,{forQty:row.quantity || 0,unitSymbolHi:rawUnitHi})],[labelFor('lineTotal'),formatINR(row.line_amount)]].map(([label,value])=><td key={label} className="p-1 tabular-nums"><small className="block text-stone-500 xl:hidden">{label}</small>{value}</td>)}</> : <><td className="p-1">{row.item_count} {t(row.item_count===1?'purchases.bills.singleItem':'purchases.bills.multipleItems')}</td>
             {numbers.map((n,i)=><td key={i} className="p-1 font-semibold tabular-nums"><small className="block font-normal text-stone-500 xl:hidden">{t(`purchases.invoices.table.${columns[i+4][1]}`)}</small>{formatINR(n)}</td>)}
             <td className="p-1"><span className="rounded bg-stone-100 px-1.5 py-1">{t(`purchases.bills.${row.payment_status==='cancelled'?'cancelledBadge':row.payment_status}`)}</span></td></>}
           </tr>

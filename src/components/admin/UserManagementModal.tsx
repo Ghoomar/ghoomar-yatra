@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { X, UserPlus, Edit2, Shield, AlertCircle, Eye, EyeOff, KeyRound, Sparkles } from 'lucide-react';
+import { useI18n } from '@/lib/i18n/context';
+import { sanitizePhoneInput, isValidIndianPhone } from '@/lib/validation/phone';
 
 interface Role {
   id: string;
@@ -35,6 +37,7 @@ export function UserManagementModal({
   roles,
   onSaved,
 }: UserManagementModalProps) {
+  const { t } = useI18n();
   const isEdit = Boolean(user?.id);
 
   const [fullName, setFullName] = useState('');
@@ -54,7 +57,7 @@ export function UserManagementModal({
       if (user) {
         setFullName(user.full_name || '');
         setEmail(user.email || '');
-        setPhone(user.phone || '');
+        setPhone(sanitizePhoneInput(user.phone || ''));
         setRoleId(user.role_id || '');
         setIsActive(user.is_active !== false);
         setPassword('');
@@ -93,6 +96,10 @@ export function UserManagementModal({
       setErrorMessage('Please assign an operational role to this user.');
       return;
     }
+    if (!isValidIndianPhone(phone, { required: false })) {
+      setErrorMessage(t('common.labels.invalidPhone'));
+      return;
+    }
     if (!isEdit && (!password || password.length < 6)) {
       setErrorMessage('An initial password of at least 6 characters is required.');
       return;
@@ -113,7 +120,7 @@ export function UserManagementModal({
           body: JSON.stringify({
             userId: user.id,
             fullName: fullName.trim(),
-            phone: phone.trim() || null,
+            phone: sanitizePhoneInput(phone) || null,
             roleId,
             isActive,
             newPassword: password.trim() || undefined,
@@ -131,7 +138,7 @@ export function UserManagementModal({
           body: JSON.stringify({
             fullName: fullName.trim(),
             email: email.trim().toLowerCase(),
-            phone: phone.trim() || null,
+            phone: sanitizePhoneInput(phone) || null,
             roleId,
             isActive,
             password: password.trim(),
@@ -224,9 +231,12 @@ export function UserManagementModal({
             <label className="block text-stone-700 font-medium mb-1">Mobile Phone (Optional)</label>
             <input
               type="tel"
+              inputMode="numeric"
+              pattern="[0-9]{10}"
+              maxLength={10}
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="98XXXXXXXX"
+              onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+              placeholder="9876543210"
               className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
             />
           </div>

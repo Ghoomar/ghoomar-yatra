@@ -1,6 +1,6 @@
 'use client';
 
-import { formatQuantity } from '@/lib/sops/costing/units';
+import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -142,13 +142,13 @@ export function ItemMovementDrawer({ isOpen, onClose, item }: ItemMovementDrawer
           <div className="p-3 bg-white rounded-lg border border-stone-200">
             <div className="text-[10px] text-stone-500 uppercase tracking-wider font-semibold">{t('inventory.drawer.stockOnHand')}</div>
             <div className="text-lg font-bold text-stone-900 mt-0.5">
-              {formatQuantity(currentQty,unitDisplay,locale)}
+              {formatSmartQty(currentQty, unitDisplay, locale)}
             </div>
           </div>
           <div className="p-3 bg-white rounded-lg border border-stone-200">
             <div className="text-[10px] text-stone-500 uppercase tracking-wider font-semibold">{t('inventory.drawer.wacCost')}</div>
             <div className="text-lg font-bold text-stone-900 mt-0.5">
-              {formatINR(wacCost)}
+              {formatSmartRate(wacCost, unitDisplay, locale)}
             </div>
           </div>
           <div className="p-3 bg-white rounded-lg border border-stone-200">
@@ -185,7 +185,7 @@ export function ItemMovementDrawer({ isOpen, onClose, item }: ItemMovementDrawer
                     </div>
                     <span className="font-mono font-bold text-sm text-stone-900">
                       {m.movement_type === 'count_adjustment' && Number(m.quantity) > 0 ? '+' : ''}
-                      {formatQuantity(Number(m.quantity),unitDisplay,locale)}
+                      {formatSmartQty(Number(m.quantity), unitDisplay, locale)}
                     </span>
                   </div>
 
