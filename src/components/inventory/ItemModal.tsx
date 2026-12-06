@@ -161,6 +161,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
   const [editPkgBrand, setEditPkgBrand] = useState('');
   const [editPkgMode, setEditPkgMode] = useState<'direct' | 'nested'>('direct');
   const [editPkgSize, setEditPkgSize] = useState('');
+  const [editPkgUnitSymbol, setEditPkgUnitSymbol] = useState('');
   const [editPkgParentId, setEditPkgParentId] = useState('');
   const [editPkgUnitsPerParent, setEditPkgUnitsPerParent] = useState('');
   const [editPkgIsDefault, setEditPkgIsDefault] = useState(false);
@@ -291,6 +292,14 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
     return f !== null ? Number((qty * f).toFixed(6)) : qty;
   }, [pkgDirectSize, pkgDirectUnitSymbol, baseSymbol]);
 
+  const computedEditDirectBaseSize = useMemo(() => {
+    const qty = Number(editPkgSize);
+    if (!Number.isFinite(qty) || qty <= 0) return null;
+    const sym = editPkgUnitSymbol || baseSymbol;
+    const f = getStandardConversionFactor(sym, baseSymbol);
+    return f !== null ? Number((qty * f).toFixed(6)) : qty;
+  }, [editPkgSize, editPkgUnitSymbol, baseSymbol]);
+
   const activePackagings = useMemo(
     () => (isEdit ? packagingsList : pendingPackagings).filter((p) => p.is_active !== false),
     [isEdit, packagingsList, pendingPackagings]
@@ -397,7 +406,18 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
     setEditPkgName(pkg.pack_unit_name || '');
     setEditPkgBrand(pkg.brand_name || brandName || 'Generic');
     setEditPkgMode(pkg.parent_packaging_unit_id ? 'nested' : 'direct');
-    setEditPkgSize(String(pkg.pack_size_in_base_units || ''));
+    const rawSize = Number(pkg.pack_size_in_base_units) || 0;
+    const dim = getUnitDimensionSimple(baseSymbol);
+    if (dim === 'mass' && baseSymbol.toLowerCase() === 'g' && rawSize >= 1000 && rawSize % 100 === 0) {
+      setEditPkgSize(String(rawSize / 1000));
+      setEditPkgUnitSymbol('kg');
+    } else if (dim === 'volume' && baseSymbol.toLowerCase() === 'ml' && rawSize >= 1000 && rawSize % 100 === 0) {
+      setEditPkgSize(String(rawSize / 1000));
+      setEditPkgUnitSymbol('L');
+    } else {
+      setEditPkgSize(String(rawSize || ''));
+      setEditPkgUnitSymbol(baseSymbol);
+    }
     setEditPkgParentId(pkg.parent_packaging_unit_id || '');
     setEditPkgUnitsPerParent(pkg.units_per_parent != null ? String(pkg.units_per_parent) : '');
     setEditPkgIsDefault(Boolean(pkg.is_default));
@@ -419,7 +439,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
               const p = pendingPackagings.find((x) => x.id === editPkgParentId);
               return p ? Number(p.pack_size_in_base_units) * Number(editPkgUnitsPerParent) : 0;
             })()
-          : Number(editPkgSize);
+          : (computedEditDirectBaseSize || 0);
       if (!nextSize || nextSize <= 0) {
         setPkgFeedback({ type: 'err', text: t('inventory.modal.packSizeRequired') });
         return;
@@ -462,8 +482,8 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
         body.parent_packaging_unit_id = editPkgParentId;
         body.units_per_parent = Number(editPkgUnitsPerParent);
       } else {
-        const s = Number(editPkgSize);
-        if (!Number.isFinite(s) || s <= 0) throw new Error(t('inventory.modal.packSizeRequired'));
+        const s = computedEditDirectBaseSize;
+        if (!s || !Number.isFinite(s) || s <= 0) throw new Error(t('inventory.modal.packSizeRequired'));
         body.parent_packaging_unit_id = null;
         body.units_per_parent = null;
         body.pack_size_in_base_units = s;
@@ -480,6 +500,10 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       if (Array.isArray(data.packagings)) {
         setPackagingsList(data.packagings);
         onPackagingUpdated?.(itemId, data.packagings);
+        const updatedSelf = data.packagings.find((x: any) => x.id === pkg.id);
+        if (updatedSelf && secondaryUnitId && updatedSelf.pack_unit_id === secondaryUnitId) {
+          setConversionFactor(Number(updatedSelf.pack_size_in_base_units) || 1);
+        }
       }
       setEditingPkgId(null);
       setPkgFeedback({ type: 'ok', text: t('inventory.modal.packUpdated') });
@@ -921,26 +945,41 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
 
       const savedId = savedResult?.id || itemId;
 
-      // Keep custom default purchase unit synced to item_packaging_units (single source of truth)
+      // Sync packaging brand if item brand was renamed in Edit Item
+      const oldBrand = (item?.brand_name || 'Generic').trim();
+      const nextBrand = brandName.trim() || 'Generic';
+      if (isEdit && savedId && nextBrand.toLowerCase() !== oldBrand.toLowerCase()) {
+        for (const p of packagingsList.filter((x) => x.is_active !== false)) {
+          if ((p.brand_name || 'Generic').trim().toLowerCase() === oldBrand.toLowerCase()) {
+            await fetch('/api/inventory/packaging', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: p.id, brand_name: nextBrand }),
+            }).catch(() => {});
+          }
+        }
+      }
+
+      // Keep custom default purchase unit synced to item_packaging_units (single source of truth, without creating duplicates)
       if (savedId && !isSameUnit && secUnitObj && autoStdFactor === null && parsedFactor > 0) {
-        const matchingPkg = packagingsList.find(
+        const activeExisting = packagingsList.filter((p) => p.is_active !== false);
+        const matchingByIdOrSize = activeExisting.find(
           (p) =>
-            p.is_active !== false &&
-            (p.pack_unit_id === secUnitObj.id ||
-              (p.pack_unit_name || '').trim().toLowerCase() === (secUnitObj.name || '').trim().toLowerCase()) &&
-            Math.abs(Number(p.pack_size_in_base_units) - parsedFactor) < 0.001
+            p.pack_unit_id === secUnitObj.id ||
+            (Math.abs(Number(p.pack_size_in_base_units) - parsedFactor) < 0.001 &&
+              (p.pack_unit_name || '').trim().toLowerCase().startsWith((secUnitObj.name || '').trim().toLowerCase()))
         );
-        if (!matchingPkg) {
+        if (!matchingByIdOrSize) {
           await fetch('/api/inventory/packaging', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               inventory_item_id: savedId,
-              brand_name: brandName.trim() || 'Generic',
-              pack_unit_name: secUnitObj.name,
+              brand_name: nextBrand,
+              pack_unit_name: `${secUnitObj.name} (${formatSmartQty(parsedFactor, baseSymbol, 'en')})`,
               pack_unit_id: secUnitObj.id,
               pack_size_in_base_units: parsedFactor,
-              is_default: packagingsList.filter((p) => p.is_active !== false).length === 0,
+              is_default: activeExisting.length === 0,
             }),
           }).catch(() => {});
         }
@@ -1344,7 +1383,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                             const p = displayedPackagings.find((x) => x.id === editPkgParentId);
                             return p ? Number(p.pack_size_in_base_units) * Number(editPkgUnitsPerParent || 0) : 0;
                           })()
-                        : Number(editPkgSize || 0);
+                        : Number(computedEditDirectBaseSize || 0);
                     const editConversionChanged = Math.abs(newEditSizeNum - oldSizeNum) > 1e-6;
 
                     return (
@@ -1509,18 +1548,43 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                                 </div>
                               </div>
                             ) : (
-                              <div>
-                                <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
-                                  1 {editPkgName || 'Unit'} = ({baseSymbol})
-                                </label>
-                                <input
-                                  type="number"
-                                  step="any"
-                                  min="0.0001"
-                                  value={editPkgSize}
-                                  onChange={(e) => setEditPkgSize(e.target.value)}
-                                  className="w-full rounded border border-stone-300 px-2 py-1 text-xs font-mono"
-                                />
+                              <div className="space-y-1.5">
+                                <div className="grid grid-cols-12 gap-2 items-end">
+                                  <div className="col-span-7">
+                                    <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
+                                      1 {editPkgName || 'Unit'} {t('inventory.modal.containsLabel')}
+                                    </label>
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      min="0.0001"
+                                      value={editPkgSize}
+                                      onChange={(e) => setEditPkgSize(e.target.value)}
+                                      className="w-full rounded border border-stone-300 px-2 py-1 text-xs font-mono"
+                                    />
+                                  </div>
+                                  <div className="col-span-5">
+                                    <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
+                                      {t('inventory.modal.measureUnitLabel')}
+                                    </label>
+                                    <select
+                                      value={editPkgUnitSymbol || baseSymbol}
+                                      onChange={(e) => setEditPkgUnitSymbol(e.target.value)}
+                                      className="w-full rounded border border-stone-300 px-2 py-1 text-xs bg-white"
+                                    >
+                                      {directSizeUnitOptions.map((sym) => (
+                                        <option key={sym} value={sym}>
+                                          {sym}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                </div>
+                                {computedEditDirectBaseSize != null && (
+                                  <div className="px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10px] font-mono font-semibold">
+                                    1 {editPkgName || 'Unit'} = {formatSmartQty(computedEditDirectBaseSize, baseSymbol, locale, baseSymbolHi)}
+                                  </div>
+                                )}
                               </div>
                             )}
 

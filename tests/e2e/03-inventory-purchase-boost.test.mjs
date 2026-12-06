@@ -382,6 +382,68 @@ test('Live Supabase DB corrections, packaging trigger & purchase_lines sort_orde
       assert.equal(reloaded.rows[1].sort_order, 1);
       await client.query('ROLLBACK');
     }
+
+    // F. Transactional recalculate_packaging_unit_history with 2 lines of the same item & quantity (rolled back)
+    const vendorRow = await client.query(`SELECT id FROM vendors WHERE is_active = true LIMIT 1`);
+    const unitRow = await client.query(`SELECT unit_id FROM inventory_items WHERE id = $1`, [itemId]);
+    if (vendorRow.rows.length > 0 && unitRow.rows.length > 0) {
+      await client.query('BEGIN');
+      const pkgIns = await client.query(
+        `INSERT INTO item_packaging_units(inventory_item_id, brand_name, pack_unit_name, pack_size_in_base_units, is_active)
+         VALUES ($1, 'TestRecalc', 'Bag', 500, true) RETURNING id`,
+        [itemId]
+      );
+      const pkgId = pkgIns.rows[0].id;
+      const poId = '11111111-2222-4333-8444-555555555555';
+      await client.query(
+        `SELECT public.save_purchase_bill($1, true, $2, '2026-12-06', 'TEST-RECALC-01', 'test', $3::jsonb, 0, NULL, '{}')`,
+        [
+          poId,
+          vendorRow.rows[0].id,
+          JSON.stringify([
+            {
+              item_id: itemId,
+              unit_id: unitRow.rows[0].unit_id,
+              quantity: 1000,
+              rate: 0.04,
+              total_amount: 40,
+              packaging_unit_id: pkgId,
+              brand_name_snapshot: 'TestRecalc',
+              pack_unit_snapshot: 'Bag',
+              pack_quantity: 2,
+              pack_rate: 20,
+              conversion_factor_snapshot: 500,
+              sort_order: 0,
+            },
+            {
+              item_id: itemId,
+              unit_id: unitRow.rows[0].unit_id,
+              quantity: 1000,
+              rate: 0.04,
+              total_amount: 40,
+              packaging_unit_id: pkgId,
+              brand_name_snapshot: 'TestRecalc',
+              pack_unit_snapshot: 'Bag',
+              pack_quantity: 2,
+              pack_rate: 20,
+              conversion_factor_snapshot: 500,
+              sort_order: 1,
+            },
+          ]),
+        ]
+      );
+      await client.query(`UPDATE item_packaging_units SET pack_size_in_base_units = 600 WHERE id = $1`, [pkgId]);
+      const recalcRes = await client.query(`SELECT public.recalculate_packaging_unit_history($1, NULL) AS res`, [pkgId]);
+      assert.equal(recalcRes.rows[0].res.updated_lines, 2);
+      const updatedLines = await client.query(
+        `SELECT quantity::numeric, sort_order FROM purchase_lines WHERE purchase_id = $1 ORDER BY sort_order ASC`,
+        [poId]
+      );
+      assert.equal(updatedLines.rows.length, 2);
+      assert.equal(Number(updatedLines.rows[0].quantity), 1200);
+      assert.equal(Number(updatedLines.rows[1].quantity), 1200);
+      await client.query('ROLLBACK');
+    }
   } finally {
     await client.end();
   }

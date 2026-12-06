@@ -343,8 +343,12 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: updErr.message }, { status: 500 });
     }
 
-    // Sync historical label snapshot if only name/brand changed or if name changed with future_only
-    if (nextName !== existing.pack_unit_name || nextBrand !== existing.brand_name) {
+    // Sync historical label snapshot ONLY when conversion factor did not change (name/brand rename only)
+    // or when Admin explicitly chose recalculate_historical. On future_only conversion edits, leave historical snapshots intact.
+    if (
+      (nextName !== existing.pack_unit_name || nextBrand !== existing.brand_name) &&
+      (!conversionChanged || conversion_mode === 'recalculate_historical')
+    ) {
       await admin
         .from('purchase_lines')
         .update({
@@ -352,6 +356,15 @@ export async function PATCH(request: NextRequest) {
           brand_name_snapshot: nextBrand,
         })
         .eq('packaging_unit_id', id);
+    }
+
+    // Keep inventory_items.conversion_factor aligned when the item's secondary_unit_id matches this packaging unit
+    if (conversionChanged && existing.pack_unit_id) {
+      await admin
+        .from('inventory_items')
+        .update({ conversion_factor: nextSize, updated_at: new Date().toISOString() })
+        .eq('id', itemId)
+        .eq('secondary_unit_id', existing.pack_unit_id);
     }
 
     let recalcResult: any = null;

@@ -140,6 +140,8 @@ export function PurchaseModal({
   const [draftLastSavedAt, setDraftLastSavedAt] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
   const hydratedContextRef = useRef<string>('');
+  const flushDraftRef = useRef<() => void>(() => {});
+  const skipDraftFlushRef = useRef(false);
 
   // Keep a local merged copy of packagingUnits so newly created packs appear immediately
   const [createdPackagings, setCreatedPackagings] = useState<any[]>([]);
@@ -149,6 +151,18 @@ export function PurchaseModal({
     for (const p of createdPackagings) if (!map.has(p.id)) map.set(p.id, p);
     return Array.from(map.values());
   }, [packagingUnits, createdPackagings]);
+
+  const handleRefreshMasterData = () => {
+    setCreatedPackagings([]);
+    onRefreshMasterData?.();
+  };
+
+  const handleSafeClose = () => {
+    if (!skipDraftFlushRef.current) {
+      flushDraftRef.current();
+    }
+    onClose();
+  };
 
   // Sync / Hydrate modal state only on open, edit-target switch, or authenticated-user switch
   // (Never wipe active unsaved draft when master data or businessDate refreshes)
@@ -171,6 +185,7 @@ export function PurchaseModal({
 
     wasOpenRef.current = true;
     hydratedContextRef.current = ctxKey;
+    skipDraftFlushRef.current = false;
     setErrorMessage(null);
     setMatches([]);
     setAcknowledged(false);
@@ -262,6 +277,7 @@ export function PurchaseModal({
     if (hydratedContextRef.current !== `new:${currentUserId}`) return;
 
     const persistNow = () => {
+      if (skipDraftFlushRef.current) return;
       const saved = savePurchaseDraft(currentUserId, {
         draftId: draftId.current,
         selectedVendorId,
@@ -279,6 +295,8 @@ export function PurchaseModal({
         setDraftLastSavedAt(null);
       }
     };
+
+    flushDraftRef.current = persistNow;
 
     const timer = window.setTimeout(persistNow, 250);
     const onUnload = () => persistNow();
@@ -477,12 +495,43 @@ export function PurchaseModal({
     };
 
     // Priority 1: Use previous purchase history memory for packaging unit & size
+    // (respecting active itemPkgs renames/updates and falling back if that unit was archived/deleted)
     if (prevMemory) {
-      if (prevMemory.pack_unit_snapshot && prevMemory.conversion_factor_snapshot && prevMemory.conversion_factor_snapshot > 0) {
+      const activeMatchedPkg = prevMemory.packaging_unit_id
+        ? itemPkgs.find((p) => p.id === prevMemory.packaging_unit_id)
+        : null;
+
+      if (prevMemory.packaging_unit_id && !activeMatchedPkg) {
+        // Previously used packaging unit was archived/deleted; use current active default or base unit
+        if (defaultPkg) {
+          newLine.use_pack = true;
+          newLine.packaging_unit_id = defaultPkg.id;
+          newLine.pack_unit = defaultPkg.pack_unit_name || defaultPkg.packaging_name || `${defaultPkg.pack_size_in_base_units} ${baseUnitDisplay}`;
+          newLine.conversion_factor = Number(defaultPkg.pack_size_in_base_units) || 1;
+          newLine.previous_rate = defaultPkg.default_purchase_rate ? Number(defaultPkg.default_purchase_rate) : (vendorMemory ? vendorMemory.rate * newLine.conversion_factor : undefined);
+          newLine.previous_date = vendorMemory?.date || prevMemory.purchase_date;
+        } else {
+          newLine.use_pack = false;
+          newLine.conversion_factor = 1;
+          newLine.previous_rate = vendorMemory ? vendorMemory.rate : prevMemory.rate;
+          newLine.previous_date = prevMemory.purchase_date;
+        }
+      } else if (activeMatchedPkg) {
+        const effFactor = Number(activeMatchedPkg.pack_size_in_base_units) || Number(prevMemory.conversion_factor_snapshot) || 1;
+        newLine.use_pack = true;
+        newLine.packaging_unit_id = activeMatchedPkg.id;
+        newLine.pack_unit = activeMatchedPkg.pack_unit_name;
+        newLine.conversion_factor = effFactor;
+        newLine.previous_rate =
+          Math.abs(effFactor - Number(prevMemory.conversion_factor_snapshot || 0)) <= 0.001
+            ? (prevMemory.pack_rate || (vendorMemory ? vendorMemory.rate * effFactor : undefined))
+            : (vendorMemory ? vendorMemory.rate * effFactor : undefined);
+        newLine.previous_date = prevMemory.purchase_date;
+      } else if (prevMemory.pack_unit_snapshot && prevMemory.conversion_factor_snapshot && prevMemory.conversion_factor_snapshot > 0) {
         newLine.use_pack = true;
         newLine.pack_unit = prevMemory.pack_unit_snapshot;
         newLine.conversion_factor = prevMemory.conversion_factor_snapshot;
-        newLine.packaging_unit_id = prevMemory.packaging_unit_id || null;
+        newLine.packaging_unit_id = null;
         newLine.previous_rate = prevMemory.pack_rate || (vendorMemory ? vendorMemory.rate * prevMemory.conversion_factor_snapshot : undefined);
         newLine.previous_date = prevMemory.purchase_date;
       } else {
@@ -1087,6 +1136,7 @@ export function PurchaseModal({
           return;
         }
         if (!isEdit && !isRequestConversion) {
+          skipDraftFlushRef.current = true;
           clearPurchaseDraft(currentUserId);
           setDraftRestoredAt(null);
           setDraftLastSavedAt(null);
@@ -1147,7 +1197,7 @@ export function PurchaseModal({
             {onRefreshMasterData && (
               <button
                 type="button"
-                onClick={onRefreshMasterData}
+                onClick={handleRefreshMasterData}
                 title={t('purchases.bills.refreshItemsUnits')}
                 className="p-1.5 rounded-md text-stone-500 hover:text-amber-800 hover:bg-amber-50 transition-colors"
               >
@@ -1166,7 +1216,7 @@ export function PurchaseModal({
             )}
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleSafeClose}
               className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-200/60 transition-colors"
             >
               <X className="h-4 w-4" />
@@ -1583,7 +1633,7 @@ export function PurchaseModal({
             </div>
 
             <div className="flex items-center gap-2">
-              <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={saving}>
+              <Button type="button" variant="secondary" size="sm" onClick={handleSafeClose} disabled={saving}>
                 {t('purchases.bills.cancel')}
               </Button>
               <Button type="submit" variant="amber" size="sm" disabled={saving || lines.length === 0 || (matches.length > 0 && !acknowledged)} className="font-bold">
@@ -1884,7 +1934,7 @@ export function PurchaseModal({
                   {onRefreshMasterData && (
                     <button
                       type="button"
-                      onClick={onRefreshMasterData}
+                      onClick={handleRefreshMasterData}
                       title={t('purchases.bills.refreshItemsUnits')}
                       className="p-1 rounded text-stone-400 hover:text-amber-800 hover:bg-amber-50"
                     >

@@ -7,6 +7,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { formatINR, formatNumber, getTodayBusinessDate } from '@/lib/utils';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { filterInventoryItems } from '@/lib/inventory/search';
+import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
 import {
   X,
   Plus,
@@ -414,44 +415,74 @@ export function CreatePurchaseRequestModal({
                 {/* Candidate Dropdown */}
                 {filteredCandidates.length > 0 && (
                   <div className="border border-stone-200 rounded-lg bg-white shadow-lg overflow-hidden divide-y divide-stone-100 max-h-48 overflow-y-auto">
-                    {filteredCandidates.map((cand: any) => (
-                      <button
-                        key={cand.id || cand.item_id}
-                        type="button"
-                        onClick={() => handleSelectItem(cand)}
-                        className="w-full text-left px-3 py-2 hover:bg-amber-50/70 transition-colors flex items-center justify-between"
-                      >
-                        <div>
-                          <span className="font-bold text-stone-900">
-                            {locale === 'hi' && cand.name_hi ? cand.name_hi : cand.name}
-                          </span>
-                          <span className="text-[10px] text-stone-400 ml-2 font-mono">
-                            {cand.item_code}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Badge
-                            variant={
-                              cand.abc_class === 'high_control'
-                                ? 'danger'
+                    {filteredCandidates.map((cand: any) => {
+                      const candDisp = formatInventoryItemDisplay(cand, { locale });
+                      const canonicalTitle = candDisp.canonicalName || (locale === 'hi' && cand.name_hi ? cand.name_hi : cand.name);
+                      const q = itemSearchQuery.trim();
+                      const resolved = q
+                        ? resolveInventorySearchDisplay(cand, canonicalTitle, q, aliasesMap)
+                        : { primaryName: canonicalTitle, canonicalSubtitle: null, secondaryAliases: [], isAliasPromoted: false, aliasMatch: { matchedAliases: [], primaryMatchedAlias: null, aliasOnlyMatch: false } };
+                      return (
+                        <button
+                          key={cand.id || cand.item_id}
+                          type="button"
+                          onClick={() => handleSelectItem(cand)}
+                          className="w-full text-left px-3 py-2 hover:bg-amber-50/70 transition-colors flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-stone-900">
+                                {q
+                                  ? highlightMatchSegments(resolved.primaryName, q).map((seg, sIdx) =>
+                                      seg.highlight ? (
+                                        <mark key={sIdx} className="bg-amber-200/90 text-stone-950 rounded px-0.5">
+                                          {seg.text}
+                                        </mark>
+                                      ) : (
+                                        <span key={sIdx}>{seg.text}</span>
+                                      )
+                                    )
+                                  : resolved.primaryName}
+                              </span>
+                              {candDisp.brandLabel && (
+                                <span className="rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800">
+                                  {candDisp.brandLabel}
+                                </span>
+                              )}
+                              {!resolved.isAliasPromoted && (
+                                <span className="text-[10px] text-stone-400 font-mono">{cand.item_code}</span>
+                              )}
+                            </div>
+                            {resolved.isAliasPromoted && resolved.canonicalSubtitle && (
+                              <div className="text-[10px] text-stone-600 font-medium truncate">
+                                {resolved.canonicalSubtitle} <span className="font-mono text-stone-400">· {cand.item_code}</span>
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <Badge
+                              variant={
+                                cand.abc_class === 'high_control'
+                                  ? 'danger'
+                                  : cand.abc_class === 'frequent_monitoring'
+                                  ? 'warning'
+                                  : 'outline'
+                              }
+                              className="text-[9px]"
+                            >
+                              {cand.abc_class === 'high_control'
+                                ? t('inventory.abc.highControlShort')
                                 : cand.abc_class === 'frequent_monitoring'
-                                ? 'warning'
-                                : 'outline'
-                            }
-                            className="text-[9px]"
-                          >
-                            {cand.abc_class === 'high_control'
-                              ? t('inventory.abc.highControlShort')
-                              : cand.abc_class === 'frequent_monitoring'
-                              ? t('inventory.abc.frequentShort')
-                              : t('inventory.abc.routineShort')}
-                          </Badge>
-                          <span className="text-[10px] text-stone-500 font-mono">
-                            Stock: {formatNumber(Number(cand.current_quantity) || 0)} {cand.unit_symbol}
-                          </span>
-                        </div>
-                      </button>
-                    ))}
+                                ? t('inventory.abc.frequentShort')
+                                : t('inventory.abc.routineShort')}
+                            </Badge>
+                            <span className="text-[10px] text-stone-500 font-mono">
+                              Stock: {formatNumber(Number(cand.current_quantity) || 0)} {cand.unit_symbol}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

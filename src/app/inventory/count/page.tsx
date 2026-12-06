@@ -26,10 +26,16 @@ import {
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
+import { getSearchableItemText, normalizeSearchTokens } from '@/lib/inventory/search';
+import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
 
 interface CountItemRow {
   item_id: string;
+  group_id?: string | null;
   name: string;
+  raw_name: string;
+  name_hi?: string | null;
+  brand_name?: string | null;
   item_code: string;
   inventory_class: string;
   category_name: string;
@@ -61,6 +67,7 @@ function PeriodicStockCount() {
   const supabase = createClient();
   const [businessDate, setBusinessDate] = useState(getTodayBusinessDate());
   const [itemsMaster, setItemsMaster] = useState<any[]>([]);
+  const [aliases, setAliases] = useState<any[]>([]);
   const [locations, setLocations] = useState<any[]>([]);
   const [selectedLocationId, setSelectedLocationId] = useState<string>('ALL');
   const [selectedClass, setSelectedClass] = useState<string>('CONSUMABLES');
@@ -82,8 +89,8 @@ function PeriodicStockCount() {
         .order('name');
       setLocations(locData || []);
 
-      // 2. Fetch inventory items with units, categories, position and location stocks
-      const [{ data: posData }, { data: locStocksData }] = await Promise.all([
+      // 2. Fetch inventory items with units, categories, position, aliases and location stocks
+      const [{ data: posData }, { data: locStocksData }, { data: aliasData }] = await Promise.all([
         supabase
           .from('inventory_current_position')
           .select('*')
@@ -92,6 +99,9 @@ function PeriodicStockCount() {
         supabase
           .from('item_location_stocks')
           .select('item_id, location_id, quantity'),
+        supabase
+          .from('inventory_item_aliases')
+          .select('item_id, group_id, alias'),
       ]);
 
       const merged = (posData || []).map((p: any) => ({
@@ -100,6 +110,7 @@ function PeriodicStockCount() {
       }));
 
       setItemsMaster(merged);
+      setAliases(aliasData || []);
     } catch (err: any) {
       console.error('Error loading inventory count data:', err);
       setMessage({ type: 'error', text: 'Failed to load inventory for verification.' });
@@ -130,7 +141,11 @@ function PeriodicStockCount() {
 
       return {
         item_id: p.item_id,
+        group_id: p.group_id || null,
         name: (locale === 'hi' && p.name_hi) ? p.name_hi : p.name,
+        raw_name: p.name,
+        name_hi: p.name_hi || null,
+        brand_name: p.brand_name || null,
         item_code: p.item_code,
         inventory_class: p.inventory_class || 'Food Raw Material',
         category_name: catName,
@@ -170,7 +185,36 @@ function PeriodicStockCount() {
     };
   }, [rows]);
 
+  const itemAliasesMap = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    const groupItems = new Map<string, string[]>();
+    rows.forEach((r) => {
+      if (r.group_id) {
+        const list = groupItems.get(r.group_id) || [];
+        list.push(r.item_id);
+        groupItems.set(r.group_id, list);
+      }
+    });
+    aliases.forEach((a) => {
+      if (!a.alias) return;
+      if (a.item_id) {
+        if (!map[a.item_id]) map[a.item_id] = [];
+        if (!map[a.item_id].includes(a.alias)) map[a.item_id].push(a.alias);
+      }
+      if (a.group_id && !a.item_id) {
+        for (const itId of groupItems.get(a.group_id) || []) {
+          if (!map[itId]) map[itId] = [];
+          if (!map[itId].includes(a.alias)) map[itId].push(a.alias);
+        }
+      }
+    });
+    return map;
+  }, [aliases, rows]);
+
   const filteredRows = useMemo(() => {
+    const q = searchQuery.trim();
+    const tokens = q ? normalizeSearchTokens(q) : [];
+
     return rows.filter((r) => {
       if (selectedClass === 'CONSUMABLES') {
         if (r.inventory_class !== 'Food Raw Material' && r.inventory_class !== 'Non-Food Consumable') {
@@ -190,18 +234,18 @@ function PeriodicStockCount() {
         return false;
       }
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const name = r.name.toLowerCase();
-        const code = (r.item_code || '').toLowerCase();
-        const cat = r.category_name.toLowerCase();
-        if (!name.includes(q) && !code.includes(q) && !cat.includes(q)) {
+      if (tokens.length > 0) {
+        const searchable = `${getSearchableItemText(
+          { id: r.item_id, name: r.raw_name, name_hi: r.name_hi, item_code: r.item_code, brand_name: r.brand_name },
+          itemAliasesMap
+        )} ${r.category_name || ''}`.toLowerCase();
+        if (!tokens.every((tok) => searchable.includes(tok))) {
           return false;
         }
       }
       return true;
     });
-  }, [rows, selectedClass, selectedAbcFilter, searchQuery]);
+  }, [rows, selectedClass, selectedAbcFilter, searchQuery, itemAliasesMap]);
 
   const handlePhysicalQtyChange = (itemId: string, val: number) => {
     setRows((prev) =>
@@ -641,18 +685,58 @@ function PeriodicStockCount() {
                             {row.item_code || 'SKU'}
                           </td>
                           <td className="py-2.5 px-3">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-semibold text-stone-900">{row.name}</span>
-                              {row.abc_class === 'high_control' ? (
-                                <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-200">
-                                  {t('inventory.abc.highControlShort')}
-                                </span>
-                              ) : row.abc_class === 'frequent_monitoring' ? (
-                                <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200">
-                                  {t('inventory.abc.frequentShort')}
-                                </span>
-                              ) : null}
-                            </div>
+                            {(() => {
+                              const disp = formatInventoryItemDisplay(
+                                { id: row.item_id, name: row.raw_name, name_hi: row.name_hi, brand_name: row.brand_name, item_code: row.item_code },
+                                { locale }
+                              );
+                              const canonicalTitle = disp.canonicalName || row.name;
+                              const q = searchQuery.trim();
+                              const resolved = q
+                                ? resolveInventorySearchDisplay(
+                                    { id: row.item_id, name: row.raw_name, name_hi: row.name_hi, item_code: row.item_code },
+                                    canonicalTitle,
+                                    q,
+                                    itemAliasesMap
+                                  )
+                                : { primaryName: canonicalTitle, canonicalSubtitle: null, secondaryAliases: [], isAliasPromoted: false, aliasMatch: { matchedAliases: [], primaryMatchedAlias: null, aliasOnlyMatch: false } };
+                              return (
+                                <>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-semibold text-stone-900">
+                                      {q
+                                        ? highlightMatchSegments(resolved.primaryName, q).map((seg, sIdx) =>
+                                            seg.highlight ? (
+                                              <mark key={sIdx} className="bg-amber-200/90 text-stone-950 rounded px-0.5">{seg.text}</mark>
+                                            ) : (
+                                              <span key={sIdx}>{seg.text}</span>
+                                            )
+                                          )
+                                        : resolved.primaryName}
+                                    </span>
+                                    {disp.brandLabel && (
+                                      <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                        {disp.brandLabel}
+                                      </span>
+                                    )}
+                                    {row.abc_class === 'high_control' ? (
+                                      <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                                        {t('inventory.abc.highControlShort')}
+                                      </span>
+                                    ) : row.abc_class === 'frequent_monitoring' ? (
+                                      <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                                        {t('inventory.abc.frequentShort')}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {resolved.isAliasPromoted && resolved.canonicalSubtitle && (
+                                    <div className="text-[11px] text-stone-600 font-medium mt-0.5">
+                                      {resolved.canonicalSubtitle} <span className="font-mono text-stone-400">· {row.item_code}</span>
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                             <div className="text-[10px] text-stone-400 mt-0.5">
                               {row.last_counted_at
                                 ? t('inventory.count.lastCountedDate', {
