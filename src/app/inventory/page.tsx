@@ -178,6 +178,7 @@ function InventoryContent() {
   const [selectedLocationId, setSelectedLocationId] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
   const [filterClass, setFilterClass] = useState('ALL');
+  const [filterClassification, setFilterClassification] = useState('ALL');
   const [filterAbc, setFilterAbc] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const [hideZeroStock, setHideZeroStock] = useState(false);
@@ -395,6 +396,9 @@ function InventoryContent() {
       })
       .filter((item) => {
         const matchesClass = filterClass === 'ALL' || item.inventory_class === filterClass;
+        const matchesClassification =
+          filterClassification === 'ALL' ||
+          (item.accounting_classification || 'Other') === filterClassification;
         const matchesAbc = filterAbc === 'ALL' || (item.abc_class || 'routine_monitoring') === filterAbc;
         const matchesStatus =
           statusFilter === 'ALL' ||
@@ -413,7 +417,7 @@ function InventoryContent() {
           if (hideZeroStock && locQty <= 0) return false;
         }
 
-        return matchesClass && matchesAbc && matchesStatus && matchesSearch;
+        return matchesClass && matchesClassification && matchesAbc && matchesStatus && matchesSearch;
       });
     return ordered(filtered,stockSort,i => {
       const qty = selectedLocationId === 'ALL' ? Number(i.current_quantity) : itemLocQtyLookup[i.item_id]?.[selectedLocationId] || 0;
@@ -431,7 +435,7 @@ function InventoryContent() {
         case 'status': return Number(Number(i.minimum_stock)>0 && Number(i.current_quantity)<=Number(i.minimum_stock));
       }
     });
-  }, [stockSort.field,stockSort.ascending,locale,itemLocationStockMap,consumableItems, filterClass, filterAbc, statusFilter, search, selectedLocationId, hideZeroStock, itemLocQtyLookup, itemAliasesMap]);
+  }, [stockSort.field,stockSort.ascending,locale,itemLocationStockMap,consumableItems, filterClass, filterClassification, filterAbc, statusFilter, search, selectedLocationId, hideZeroStock, itemLocQtyLookup, itemAliasesMap]);
 
   const filteredMovements = useMemo(() => {
     const filtered = movements.filter((m) => {
@@ -819,6 +823,22 @@ function InventoryContent() {
 
                 <div className="h-5 w-px bg-stone-300 mx-1 shrink-0 hidden sm:block" />
 
+                <select
+                  value={filterClassification}
+                  onChange={(e) => setFilterClassification(e.target.value)}
+                  aria-label={t('inventory.modal.classification')}
+                  className="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs font-semibold text-stone-700 focus:outline-none focus:border-amber-500"
+                >
+                  <option value="ALL">{t('inventory.modal.classification')}: {t('common.all')}</option>
+                  {(['Dairy', 'Mandi', 'Grocery', 'Housekeeping', 'Mineral Water', 'Gas', 'Koyla', 'Other'] as const).map((ac) => (
+                    <option key={ac} value={ac}>
+                      {t(`inventory.modal.classifications.${ac}`)}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="h-5 w-px bg-stone-300 mx-1 shrink-0 hidden sm:block" />
+
                 {[
                   { id: 'ALL', label: t('inventory.abc.filterAll') },
                   { id: 'high_control', label: t('inventory.abc.filterHigh') },
@@ -916,7 +936,14 @@ function InventoryContent() {
                               </span>
                             </div>
                           )}</td>
-                        <td className="text-xs text-stone-600 md:p-2">{category}</td>
+                        <td className="text-xs text-stone-600 md:p-2">
+                          <div>{category}</div>
+                          {i.accounting_classification && (
+                            <span className="mt-0.5 inline-block rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700 border border-stone-200">
+                              {t(`inventory.modal.classifications.${i.accounting_classification}`, { defaultValue: i.accounting_classification })}
+                            </span>
+                          )}
+                        </td>
                         <td className="font-semibold whitespace-nowrap tabular-nums md:p-2">{formatSmartQty(qty,rawUnitSymbol,locale,rawUnitSymbolHi)}</td>
                         <td className="text-xs tabular-nums md:p-2">{!hasCostAccess?'🔒':!i.is_costed?t('inventory.catalogue.uncosted'):formatSmartRate(Number(i.wac_cost),rawUnitSymbol,locale,{unitSymbolHi:rawUnitSymbolHi})}</td>
                         <td className="tabular-nums md:p-2">{!hasCostAccess?'🔒':i.is_costed?formatINR(qty*Number(i.wac_cost)):'—'}</td>

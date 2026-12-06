@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardCheck,
+  Download,
   Edit2,
   Loader2,
   Search,
@@ -51,8 +52,12 @@ type ClosedCount = {
   closing_class: string; closing_measured_on: string; approved_at: string;
 };
 type HistoryLine = {
-  item_id: string; name: string; name_hi?: string; sku: string; symbol: string;
+  item_id: string; name: string; name_hi?: string; sku: string; symbol: string; symbol_hi?: string | null;
+  unit_id?: string; scale?: number; current_scale?: number; current_unit_id?: string;
+  current_symbol?: string; current_symbol_hi?: string | null;
   opening: number; purchases: number; physical: number; consumption: number; expected: number; entered: boolean;
+  unit_cost?: number; is_costed?: boolean; purchase_value?: number;
+  recorded_consumption?: number; recorded_consumption_value?: number | null;
 };
 type MonthlyPurchaseLine = {
   id: string;
@@ -165,6 +170,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [adminEditSaving, setAdminEditSaving] = useState(false);
   const [adminEditError, setAdminEditError] = useState('');
   const [adminEditSuccess, setAdminEditSuccess] = useState('');
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const guard = useRef(false);
   const pending = useRef<{ key: string; request: string } | null>(null);
@@ -215,6 +221,59 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     [closed, selectedCount]
   );
   const selectedClosingMonth = selectedClosedCount?.business_date?.slice(0, 7) || '';
+
+  const historySummary = useMemo(() => {
+    if (!history || history.length === 0) return null;
+    let openingVal = 0;
+    let purchasesVal = 0;
+    let closingVal = 0;
+    let varianceVal = 0;
+    let recordedVal = 0;
+    let hasRecordedIssues = false;
+
+    for (const row of history) {
+      const rate = Number(row.unit_cost ?? 0);
+      openingVal += Number(row.opening || 0) * rate;
+      purchasesVal += Number(row.purchase_value ?? (Number(row.purchases || 0) * rate));
+      closingVal += Number(row.physical || 0) * rate;
+      varianceVal += (Number(row.physical || 0) - Number(row.expected || 0)) * rate;
+      if (row.recorded_consumption_value !== null && row.recorded_consumption_value !== undefined) {
+        hasRecordedIssues = true;
+        recordedVal += Number(row.recorded_consumption_value);
+      }
+    }
+
+    return {
+      openingVal,
+      purchasesVal,
+      closingVal,
+      calcConsumptionVal: openingVal + purchasesVal - closingVal,
+      recordedVal: hasRecordedIssues ? recordedVal : null,
+      varianceVal,
+    };
+  }, [history]);
+
+  const handleExportExcel = async () => {
+    if (!selectedCount || exportingExcel) return;
+    setExportingExcel(true);
+    try {
+      const res = await fetch(`/api/inventory/count/export?countId=${encodeURIComponent(selectedCount)}`, {
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ghoomar-yatra-closing-${selectedClosingMonth || 'report'}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError('load');
+    } finally {
+      setExportingExcel(false);
+    }
+  };
 
   const groups = useMemo(() => (catalogue?.items || [])
     .filter(i => {
@@ -329,13 +388,15 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     e.stopPropagation();
     if (!isAdmin) return;
     const sku = byId.get(row.item_id);
-    const matchingUnit = sku
-      ? unitMap.get(sku.unit_id)
-      : catalogue?.units.find((u) => u.symbol.toLowerCase() === (row.symbol || '').toLowerCase());
+    const snapScale = Number(row.scale || 1);
+    const currScale = Number(row.current_scale || 1);
+    const currBaseQty = Number(row.physical || 0) * (currScale / snapScale);
+    const currBaseSym = row.current_symbol || (sku ? unitMap.get(sku.unit_id)?.symbol : '') || row.symbol;
+    const currUnitId = row.current_unit_id || sku?.unit_id || '';
 
-    const disp = convertForDisplay(row.physical, row.symbol);
-    let defaultUnitId = matchingUnit?.id || '';
-    let defaultQty = String(row.physical);
+    const disp = convertForDisplay(currBaseQty, currBaseSym);
+    let defaultUnitId = currUnitId || catalogue?.units.find((u) => u.symbol.toLowerCase() === currBaseSym.toLowerCase())?.id || '';
+    let defaultQty = String(Math.round(currBaseQty * 1000) / 1000);
 
     if (disp.wasScaled && catalogue) {
       const scaledUnit = catalogue.units.find(
@@ -476,7 +537,13 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
             {c.business_date.slice(0,7)} · {locationName(c.closing_location)} · {className(c.closing_class)}</option>)}</select></label>
         {selectedCount && <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-stone-600">{tr('physicalDate')} · {closed.find(c=>c.id===selectedCount)?.closing_measured_on}</p>
-          <Button variant="outline" size="sm" onClick={()=>setReload(x=>x+1)}>{t('common.refresh')}</Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={exportingExcel || !history} onClick={handleExportExcel} className="gap-1.5">
+              <Download className="h-3.5 w-3.5" />
+              <span>{exportingExcel ? tr('exportingExcel') : tr('exportExcel')}</span>
+            </Button>
+            <Button variant="outline" size="sm" onClick={()=>setReload(x=>x+1)}>{t('common.refresh')}</Button>
+          </div>
         </div>}
         {adminEditSuccess && (
           <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs font-medium text-emerald-800">
@@ -484,6 +551,23 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           </p>
         )}
         {historyError && <p role="alert">{tr('errors.load')}</p>}
+        {historySummary && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+            {[
+              { label: tr('summaryOpening'), val: formatINR(historySummary.openingVal), cls: 'text-stone-900' },
+              { label: tr('summaryPurchases'), val: formatINR(historySummary.purchasesVal), cls: 'text-stone-900' },
+              { label: tr('summaryClosing'), val: formatINR(historySummary.closingVal), cls: 'text-emerald-800' },
+              { label: tr('summaryCalcConsumption'), val: formatINR(historySummary.calcConsumptionVal), cls: 'text-stone-900' },
+              { label: tr('summaryRecordedConsumption'), val: historySummary.recordedVal === null ? '—' : formatINR(historySummary.recordedVal), cls: 'text-stone-700' },
+              { label: tr('summaryNetVariance'), val: formatINR(historySummary.varianceVal), cls: historySummary.varianceVal < 0 ? 'text-rose-700' : 'text-emerald-700' },
+            ].map((kpi) => (
+              <div key={kpi.label} className="rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2">
+                <div className="text-[11px] font-medium text-stone-500">{kpi.label}</div>
+                <div className={`font-mono text-sm sm:text-base font-bold mt-0.5 ${kpi.cls}`}>{kpi.val}</div>
+              </div>
+            ))}
+          </div>
+        )}
         {history && history.map((row) => {
           const sku = byId.get(row.item_id);
           const display = formatInventoryItemDisplay(
@@ -501,6 +585,18 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           const purchaseData = purchaseCache[cacheKey];
           const isLoadingPur = loadingPurchases.has(cacheKey);
           const purchaseErr = purchaseErrors[cacheKey];
+          const unitCost = Number(row.unit_cost ?? 0);
+          const hasCost = unitCost > 0;
+          const fmtVal = (qty: number, explicitVal?: number | null) => {
+            if (explicitVal !== undefined) return explicitVal === null ? '—' : formatINR(explicitVal);
+            if (qty === 0) return formatINR(0);
+            return hasCost ? formatINR(qty * unitCost) : '—';
+          };
+          const openVal = Number(row.opening || 0) * unitCost;
+          const purVal = Number(row.purchase_value ?? (Number(row.purchases || 0) * unitCost));
+          const closeVal = Number(row.physical || 0) * unitCost;
+          const calcConsVal = hasCost || (row.opening === 0 && row.physical === 0) ? openVal + purVal - closeVal : null;
+          const varianceQty = row.physical - row.expected;
 
           return (
             <article key={row.item_id} className="border-t border-stone-200 pt-3">
@@ -532,6 +628,11 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                         </span>
                       )}
                       <small className="font-mono text-stone-400">{row.sku}</small>
+                      <span className="text-[11px] font-mono font-semibold text-amber-800 bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 rounded">
+                        {hasCost
+                          ? formatSmartRate(unitCost, row.symbol, locale, { unitSymbolHi: row.symbol_hi })
+                          : t('inventory.catalogue.uncosted')}
+                      </span>
                     </div>
                     <p className="text-xs text-stone-500 pl-5 mt-0.5">{tr(row.entered ? 'entered' : 'omitted')}</p>
                   </div>
@@ -550,21 +651,53 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                   )}
                 </div>
 
-                <dl className="mt-2 pl-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {([
-                    ['opening', row.opening],
-                    ['purchases', row.purchases],
-                    ['physical', row.physical],
-                    ['consumption', row.consumption],
-                    ['variance', row.physical - row.expected],
-                  ] as const).map(([key, value]) => (
-                    <div key={key}>
-                      <dt className="text-xs text-stone-500">{tr(key)}</dt>
-                      <dd className={key === 'consumption' && value < 0 ? 'font-bold text-amber-800' : 'font-semibold text-stone-900'}>
-                        {formatSmartQty(value, row.symbol, locale)}
-                      </dd>
-                    </div>
-                  ))}
+                <dl className="mt-2 pl-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <dt className="text-xs text-stone-500">{tr('opening')}</dt>
+                    <dd className="font-semibold text-stone-900">
+                      {formatSmartQty(row.opening, row.symbol, locale, row.symbol_hi)}
+                      <span className="block text-[11px] font-mono font-normal text-stone-500">{fmtVal(row.opening)}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-stone-500">{tr('purchases')}</dt>
+                    <dd className="font-semibold text-stone-900">
+                      {formatSmartQty(row.purchases, row.symbol, locale, row.symbol_hi)}
+                      <span className="block text-[11px] font-mono font-normal text-stone-500">{fmtVal(row.purchases, purVal)}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-stone-500">{tr('physical')}</dt>
+                    <dd className="font-semibold text-stone-900">
+                      {formatSmartQty(row.physical, row.symbol, locale, row.symbol_hi)}
+                      <span className="block text-[11px] font-mono font-normal text-stone-500">{fmtVal(row.physical)}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-stone-500">{tr('consumption')}</dt>
+                    <dd className={row.consumption < 0 ? 'font-bold text-amber-800' : 'font-semibold text-stone-900'}>
+                      {formatSmartQty(row.consumption, row.symbol, locale, row.symbol_hi)}
+                      <span className="block text-[11px] font-mono font-normal text-stone-500">
+                        {row.consumption === 0 ? formatINR(0) : calcConsVal !== null ? formatINR(calcConsVal) : '—'}
+                      </span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-stone-500">{tr('recordedConsumption')}</dt>
+                    <dd className="font-semibold text-stone-700">
+                      {formatSmartQty(row.recorded_consumption ?? 0, row.symbol, locale, row.symbol_hi)}
+                      <span className="block text-[11px] font-mono font-normal text-stone-500">
+                        {row.recorded_consumption_value != null ? formatINR(row.recorded_consumption_value) : '—'}
+                      </span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-stone-500">{tr('variance')}</dt>
+                    <dd className={varianceQty < 0 ? 'font-semibold text-rose-700' : varianceQty > 0 ? 'font-semibold text-emerald-700' : 'font-semibold text-stone-900'}>
+                      {formatSmartQty(varianceQty, row.symbol, locale, row.symbol_hi)}
+                      <span className="block text-[11px] font-mono font-normal text-stone-500">{fmtVal(varianceQty)}</span>
+                    </dd>
+                  </div>
                 </dl>
                 {row.consumption < 0 && <p className="text-xs text-amber-800 pl-5 mt-1">{tr('surplus')}</p>}
               </div>
@@ -783,10 +916,21 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
               const selUnit = adminEditUnits.find((u) => u.id === adminEditUnitId);
               const q = Number(adminEditQty);
               if (selUnit && Number.isFinite(q) && q >= 0) {
+                const snapScale = Number(adminEditingRow.scale || 1);
+                const currScale = Number(adminEditingRow.current_scale || 1);
+                const qtyInCurrentBase = q * selUnit.factor;
+                const qtyInSnapUnit = qtyInCurrentBase * (snapScale / currScale);
+                const currSym = adminEditingRow.current_symbol || (adminEditSku ? unitMap.get(adminEditSku.unit_id)?.symbol : '') || adminEditingRow.symbol;
+                const currSymHi = adminEditingRow.current_symbol_hi || (adminEditSku ? unitMap.get(adminEditSku.unit_id)?.symbol_hi : null);
+                const snapFormatted = formatSmartQty(qtyInSnapUnit, adminEditingRow.symbol, locale, adminEditingRow.symbol_hi);
+                const currFormatted = formatSmartQty(qtyInCurrentBase, currSym, locale, currSymHi);
+                const previewText = currSym.toLowerCase() !== (adminEditingRow.symbol || '').toLowerCase()
+                  ? `${snapFormatted} (${currFormatted})`
+                  : snapFormatted;
                 return (
                   <p className="text-xs text-stone-600 font-medium">
                     {tr('newTotal', {
-                      quantity: formatSmartQty(q * selUnit.factor, adminEditingRow.symbol, locale),
+                      quantity: previewText,
                     })}
                   </p>
                 );

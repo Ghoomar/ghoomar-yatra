@@ -279,6 +279,8 @@
     "subtitle": "Accounts-ready monthly MIS, purchase reconciliation, stock valuation, and P&L statement.",
     "monthLabel": "Month",
     "exportCsv": "Export CSV",
+    "exportExcel": "Export Excel (.xlsx)",
+    "exportingExcel": "Generating Excel...",
     "print": "Print",
     "loading": "Loading month-end summary...",
     "error": "Could not load month-end summary.",

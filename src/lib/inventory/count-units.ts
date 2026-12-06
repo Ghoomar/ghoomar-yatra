@@ -22,8 +22,7 @@ export function countUnits(item: CountSku, units: CountUnit[], packs: CountPack[
     if (unit.id === base.id) continue;
     const from = normalizeUnit(unit.symbol);
     const to = normalizeUnit(base.symbol);
-    let factor = unit.id === item.secondary_unit_id && Number(item.conversion_factor) > 0
-      ? Number(item.conversion_factor) : from === to ? 1 : standardFactor(from,to);
+    let factor: number | null | undefined = from === to ? 1 : standardFactor(from, to);
     if (!factor) {
       // Item rules take priority over group rules, with the latest verified rule first.
       const rules = conversions.filter(rule => rule.is_verified &&
@@ -37,6 +36,9 @@ export function countUnits(item: CountSku, units: CountUnit[], packs: CountPack[
         const inverse = (bridge(from,rule.to_unit) ?? 0)/multiplier*(bridge(rule.from_unit,to) ?? 0);
         if (direct || inverse) { factor = direct || inverse; break; }
       }
+    }
+    if (!factor && unit.id === item.secondary_unit_id && Number(item.conversion_factor) > 0) {
+      factor = Number(item.conversion_factor);
     }
     if (factor && factor > 0) choices.push({ id: unit.id, label: label(unit), factor });
   }

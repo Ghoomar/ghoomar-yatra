@@ -83,8 +83,8 @@ export async function GET(request: NextRequest) {
             .limit(100)
         : Promise.resolve({ data: null, error: null }),
       admin.from('inventory_items').select(hasCostAccess
-        ? 'id,secondary_unit_id,conversion_factor,notes,name_hi_is_custom,current_stock,current_weighted_average_cost'
-        : 'id,secondary_unit_id,conversion_factor,notes,name_hi_is_custom,current_stock'),
+        ? 'id,secondary_unit_id,conversion_factor,notes,name_hi_is_custom,current_stock,current_weighted_average_cost,accounting_classification'
+        : 'id,secondary_unit_id,conversion_factor,notes,name_hi_is_custom,current_stock,accounting_classification'),
     ]);
 
     if (posRes.error) {

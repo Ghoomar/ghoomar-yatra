@@ -28,6 +28,17 @@ const INVENTORY_CLASSES = [
   'Uniform',
 ];
 
+const ACCOUNTING_CLASSIFICATIONS = [
+  'Dairy',
+  'Mandi',
+  'Grocery',
+  'Housekeeping',
+  'Mineral Water',
+  'Gas',
+  'Koyla',
+  'Other',
+] as const;
+
 const STORAGE_TYPES = [
   'Ambient',
   'Refrigerated',
@@ -56,6 +67,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [categoryId, setCategoryId] = useState('');
   const [inventoryClass, setInventoryClass] = useState('Food Raw Material');
+  const [accountingClassification, setAccountingClassification] = useState<string>('Grocery');
   const [manualFactor,setManualFactor] = useState('1');
   const [confirmed,setConfirmed] = useState(false);
   const [unitId, setUnitId] = useState('');
@@ -318,6 +330,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
       setIsCustomHindi(Boolean(item.name_hi_is_custom));
       setCategoryId(item.category_id || '');
       setInventoryClass(item.inventory_class || 'Food Raw Material');
+      setAccountingClassification(item.accounting_classification || 'Other');
       setUnitId(item.unit_id || '');
       setManualFactor('1'); setConfirmed(false);
       setSecondaryUnitId(item.secondary_unit_id || '');
@@ -339,6 +352,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
       setIsCustomHindi(false);
       setCategoryId('');
       setInventoryClass('Food Raw Material');
+      setAccountingClassification('Grocery');
       setUnitId('');
       setSecondaryUnitId('');
       setConversionFactor(1);
@@ -360,6 +374,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
   const handleClassChange = (newClass: string) => {
     setInventoryClass(newClass);
     setCategoryId('');
+    setAccountingClassification(newClass === 'Food Raw Material' ? 'Grocery' : 'Other');
     if (!isEdit) {
       generateNextItemCode(newClass, '');
     }
@@ -367,6 +382,10 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
 
   const handleCategoryChange = (newCatId: string) => {
     setCategoryId(newCatId);
+    const cat = categories.find((c) => c.id === newCatId);
+    if (cat?.default_accounting_classification) {
+      setAccountingClassification(cat.default_accounting_classification);
+    }
     if (!isEdit) {
       generateNextItemCode(inventoryClass, newCatId);
     }
@@ -473,6 +492,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
         name_hi_is_custom: isCustomHindi,
         category_id: categoryId || null,
         inventory_class: inventoryClass,
+        accounting_classification: accountingClassification || 'Other',
         unit_id: unitId || null,
         secondary_unit_id: secondaryUnitId || null,
         conversion_factor: parsedFactor,
@@ -667,6 +687,21 @@ export function ItemModal({ isOpen, onClose, item, onSaved }: ItemModalProps) {
                   {filteredCategories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {getLocalizedMasterName(c, locale)} {c.code ? `(${c.code})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.classification')}</label>
+                <select
+                  value={accountingClassification}
+                  onChange={(e) => setAccountingClassification(e.target.value)}
+                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                >
+                  {ACCOUNTING_CLASSIFICATIONS.map((ac) => (
+                    <option key={ac} value={ac}>
+                      {t(`inventory.modal.classifications.${ac}`)}
                     </option>
                   ))}
                 </select>

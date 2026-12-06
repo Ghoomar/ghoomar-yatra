@@ -228,6 +228,7 @@ export default function MonthEndSummaryView() {
   const [visibleWeekGroups, setVisibleWeekGroups] = useState<Set<string>>(new Set(['food', 'fuel']));
   const [showItemControl, setShowItemControl] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const fmtMoney = (v: number | null | undefined) => (v === null || v === undefined ? tr('noData') : formatINR(v));
   const fmtPct = (v: number | null | undefined) => (v === null || v === undefined ? tr('noData') : `${v.toFixed(1)}%`);
@@ -265,6 +266,28 @@ export default function MonthEndSummaryView() {
       else next.add(key);
       return next;
     });
+  };
+
+  const handleExportExcel = async () => {
+    if (!month || exportingExcel) return;
+    setExportingExcel(true);
+    try {
+      const res = await fetch(`/api/inventory/count/export?month=${encodeURIComponent(month)}`, {
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ghoomar-yatra-closing-${month}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError(tr('error'));
+    } finally {
+      setExportingExcel(false);
+    }
   };
 
   const handleExportCsv = () => {
@@ -357,6 +380,10 @@ export default function MonthEndSummaryView() {
           </label>
           <Button variant="outline" size="sm" onClick={() => fetchSummary(month)} disabled={loading} className="rounded-xl border-[#E7E2D8]">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleExportExcel} disabled={!data || exportingExcel} className="rounded-xl border-[#E7E2D8]">
+            <Download className="h-4 w-4 mr-1.5" />
+            {exportingExcel ? tr('exportingExcel') : tr('exportExcel')}
           </Button>
           <Button variant="outline" size="sm" onClick={handleExportCsv} disabled={!data} className="rounded-xl border-[#E7E2D8]">
             <Download className="h-4 w-4 mr-1.5" />
