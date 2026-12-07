@@ -19,6 +19,7 @@ import { getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { sanitizePhoneInput, isValidIndianPhone, getPhoneValidationMessage } from '@/lib/validation/phone';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface ShiftOption {
   id: string;
@@ -69,6 +70,8 @@ export function EmployeeModal({
   const isEdit = Boolean(employee?.id);
 
   const [activeTab, setActiveTab] = useState<ModalTab>('personal');
+
+  useModalKeyboard(isOpen, onClose);
 
   // Personal & Contact
   const [employeeCode, setEmployeeCode] = useState('');

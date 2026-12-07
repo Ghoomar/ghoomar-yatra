@@ -1,5 +1,6 @@
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { normalizeSearchTokens } from '@/lib/inventory/search';
+import { formatProperNoun } from '@/lib/text/title-case';
 import type { Locale } from '@/locales';
 
 export interface InventoryDisplayInput {
@@ -22,7 +23,7 @@ export interface FormattedInventoryItemDisplay {
   subtitle: string;
 }
 
-const GENERIC_BRANDS = new Set(['generic', 'सामान्य', 'standard', 'loose', 'none', '']);
+const GENERIC_BRANDS = new Set(['generic', 'सामान्य', 'standard', 'none', '']);
 
 /**
  * Separates Canonical Inventory Item Name, Brand, and Variant cleanly.
@@ -55,18 +56,19 @@ export function formatInventoryItemDisplay(
   }
 
   const isGenericBrand = GENERIC_BRANDS.has(rawBrand.toLowerCase());
-  const brandLabel = rawBrand && (!isGenericBrand || options?.includeGenericBrand) ? rawBrand : null;
+  const formattedCanonical = formatProperNoun(canonicalName);
+  const brandLabel = rawBrand && (!isGenericBrand || options?.includeGenericBrand) ? formatProperNoun(rawBrand) : null;
 
   let variantLabel: string | null = null;
   if (rawVariant) {
     const vLower = rawVariant.toLowerCase();
     if (
-      vLower !== canonicalName.toLowerCase() &&
+      vLower !== formattedCanonical.toLowerCase() &&
       vLower !== rawName.toLowerCase() &&
       vLower !== rawBrand.toLowerCase() &&
       !GENERIC_BRANDS.has(vLower)
     ) {
-      variantLabel = rawVariant;
+      variantLabel = formatProperNoun(rawVariant);
     }
   }
 
@@ -75,7 +77,7 @@ export function formatInventoryItemDisplay(
     .join(' · ');
 
   return {
-    canonicalName,
+    canonicalName: formattedCanonical,
     brandLabel,
     variantLabel,
     sku,
@@ -116,6 +118,7 @@ export function findMatchedAliases(
   target: {
     id?: string;
     item_id?: string;
+    group_id?: string | null;
     name?: string | null;
     name_hi?: string | null;
     item_code?: string | null;
@@ -157,6 +160,7 @@ export function findMatchedAliases(
   };
 
   if (idKey) addAliases(aliasesMap[idKey]);
+  if (target.group_id) addAliases(aliasesMap[target.group_id]);
   if (target.variants) {
     for (const v of target.variants) {
       addAliases(aliasesMap[v.id]);
@@ -226,6 +230,7 @@ export function resolveInventorySearchDisplay(
   target: {
     id?: string;
     item_id?: string;
+    group_id?: string | null;
     name?: string | null;
     name_hi?: string | null;
     item_code?: string | null;
@@ -237,21 +242,22 @@ export function resolveInventorySearchDisplay(
 ): ResolvedSearchDisplay {
   const aliasMatch = findMatchedAliases(target, query, aliasesMap);
   const promoteAlias = Boolean(aliasMatch.aliasOnlyMatch && aliasMatch.primaryMatchedAlias);
+  const safeCanonical = formatProperNoun(canonicalDisplayName);
 
   if (promoteAlias && aliasMatch.primaryMatchedAlias) {
     return {
-      primaryName: aliasMatch.primaryMatchedAlias,
-      canonicalSubtitle: canonicalDisplayName,
-      secondaryAliases: aliasMatch.matchedAliases.slice(1, 3),
+      primaryName: formatProperNoun(aliasMatch.primaryMatchedAlias),
+      canonicalSubtitle: safeCanonical,
+      secondaryAliases: aliasMatch.matchedAliases.slice(1, 3).map((a) => formatProperNoun(a)),
       isAliasPromoted: true,
       aliasMatch,
     };
   }
 
   return {
-    primaryName: canonicalDisplayName,
+    primaryName: safeCanonical,
     canonicalSubtitle: null,
-    secondaryAliases: aliasMatch.aliasOnlyMatch ? aliasMatch.matchedAliases.slice(0, 2) : [],
+    secondaryAliases: aliasMatch.aliasOnlyMatch ? aliasMatch.matchedAliases.slice(0, 2).map((a) => formatProperNoun(a)) : [],
     isAliasPromoted: false,
     aliasMatch,
   };

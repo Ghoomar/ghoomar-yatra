@@ -9,6 +9,8 @@ import {
   highlightMatchSegments,
 } from '@/lib/inventory/display';
 import { useI18n } from '@/lib/i18n/context';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { useListKeyboardNav } from '@/hooks/useListKeyboardNav';
 
 export function InventoryItemPicker<T extends LogicalIngredientGroup>({
   groups,
@@ -36,17 +38,21 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
     [groups, trimmedQuery, aliases, limit]
   );
 
+  useModalKeyboard(true, onClose);
+  const { highlightedIndex, setHighlightedIndex, listContainerRef, handleKeyDown } = useListKeyboardNav({
+    itemCount: filteredParentGroups.length,
+    isOpen: true,
+    onSelect: (idx) => {
+      const grp = filteredParentGroups[idx];
+      if (grp) onSelect(grp);
+    },
+  });
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={t('purchases.bills.searchItemPlaceholder')}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
       className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-3"
     >
       <div className="bg-white rounded-xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[85vh]">
@@ -57,6 +63,7 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
             placeholder={t('purchases.bills.searchItemPlaceholder')}
             className="w-full bg-transparent text-sm text-stone-900 focus:outline-none"
           />
@@ -71,6 +78,7 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
         </div>
 
         <div
+          ref={listContainerRef}
           className="flex-1 overflow-y-auto divide-y divide-stone-100 p-1.5"
           onScroll={(event) => {
             const list = event.currentTarget;
@@ -91,8 +99,9 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
               {emptyAction?.(searchQuery)}
             </div>
           ) : (
-            filteredParentGroups.map((grp) => {
+            filteredParentGroups.map((grp, grpIdx) => {
               const variants = grp.variants || [];
+              const isHighlighted = grpIdx === highlightedIndex;
               const variantCount = variants.length;
               const singleItem = variantCount === 1 ? variants[0] : null;
               const display = formatInventoryItemDisplay(
@@ -149,9 +158,13 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
               return (
                 <button
                   key={grp.id}
+                  data-kbd-index={grpIdx}
                   type="button"
+                  onMouseEnter={() => setHighlightedIndex(grpIdx)}
                   onClick={() => onSelect(grp)}
-                  className="w-full text-left p-2.5 hover:bg-amber-50/70 flex items-start justify-between gap-2 rounded-lg transition-colors group"
+                  className={`w-full text-left p-2.5 flex items-start justify-between gap-2 rounded-lg transition-colors group ${
+                    isHighlighted ? 'bg-amber-50/90 ring-1 ring-inset ring-amber-400' : 'hover:bg-amber-50/70'
+                  }`}
                 >
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex items-center gap-1.5 flex-wrap">

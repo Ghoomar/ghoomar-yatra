@@ -26,6 +26,7 @@ import { formatSmartQty, formatSmartRate, convertForDisplay } from '@/lib/units/
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 import { countUnits, type CountSku, type CountPack, type CountUnit } from '@/lib/inventory/count-units';
 import { useAppRole } from '@/components/layout/AppShell';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 const classes = ['CONSUMABLES', 'All', 'Food Raw Material', 'Non-Food Consumable', 'Physical Asset', 'Uniform'];
 type Location = { id: string; name: string; name_hi?: string };
@@ -152,6 +153,8 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [unitConflicts, setUnitConflicts] = useState<UnitConflict[]>([]);
   const [nonzeroMissingIds, setNonzeroMissingIds] = useState<Set<string>>(new Set());
   const [showZeroCountInfo, setShowZeroCountInfo] = useState(false);
+
+  useModalKeyboard(Boolean(review), () => setReview(null));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -171,6 +174,10 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [adminEditError, setAdminEditError] = useState('');
   const [adminEditSuccess, setAdminEditSuccess] = useState('');
   const [exportingExcel, setExportingExcel] = useState(false);
+
+  useModalKeyboard(Boolean(adminEditingRow), () => {
+    if (!adminEditSaving) setAdminEditingRow(null);
+  });
 
   const guard = useRef(false);
   const pending = useRef<{ key: string; request: string } | null>(null);
@@ -603,12 +610,21 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
               <div
                 role="button"
                 tabIndex={0}
+                data-closing-accordion="true"
                 aria-expanded={isExpanded}
                 onClick={() => toggleHistoryAccordion(row.item_id)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     toggleHistoryAccordion(row.item_id);
+                  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-closing-accordion="true"]'));
+                    const idx = nodes.indexOf(e.currentTarget);
+                    if (idx !== -1 && nodes.length > 0) {
+                      const nextIdx = e.key === 'ArrowDown' ? (idx + 1) % nodes.length : (idx - 1 + nodes.length) % nodes.length;
+                      nodes[nextIdx]?.focus();
+                    }
                   }
                 }}
                 className="w-full text-left rounded-lg p-1.5 -m-1.5 hover:bg-stone-50/90 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-500/30"

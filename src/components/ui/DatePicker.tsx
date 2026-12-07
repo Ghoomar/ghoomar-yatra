@@ -6,6 +6,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { DayPicker } from 'react-day-picker';
 import { Calendar as CalendarIcon, Check, X, ChevronDown } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 export interface DatePickerProps {
   value: string; // ISO YYYY-MM-DD
@@ -82,6 +83,8 @@ export function DatePicker({
   const { t, locale } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+
+  useModalKeyboard(isOpen, () => setIsOpen(false));
 
   const selectedDate = useMemo(() => parseIsoDate(value), [value]);
   const [draftDate, setDraftDate] = useState<Date>(selectedDate || new Date());

@@ -32,6 +32,7 @@ import {
 import { RoleName } from '@/lib/types/database';
 import { useAppRole } from '@/components/layout/AppShell';
 import { useI18n } from '@/lib/i18n/context';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface SidebarProps {
   currentRole: RoleName;
@@ -44,6 +45,8 @@ export function Sidebar({ currentRole, isOpen, onClose }: SidebarProps) {
   const pathname = usePathname();
   const { hasPermission, signOut, actualRole } = useAppRole();
   const { t } = useI18n();
+
+  useModalKeyboard(isOpen, onClose);
 
   const navSections = [
     {

@@ -8,6 +8,8 @@ import { filterInventoryItems } from '@/lib/inventory/search';
 import { standardFactor, normalizeUnit } from '@/lib/sops/costing/units';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay, findMatchedAliases, highlightMatchSegments } from '@/lib/inventory/display';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { useListKeyboardNav } from '@/hooks/useListKeyboardNav';
 import { X, GitMerge, AlertTriangle, ArrowRight, CheckCircle2, Search, Loader2 } from 'lucide-react';
 
 interface MergeItemModalProps {
@@ -33,6 +35,8 @@ export function MergeItemModal({
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
   const [merging, setMerging] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   // Build aliases map for search
   const aliasesMap = useMemo(() => {
@@ -62,6 +66,20 @@ export function MergeItemModal({
     if (!targetSearch.trim()) return filtered.slice(0, 15);
     return filterInventoryItems(filtered, targetSearch, aliasesMap).slice(0, 20);
   }, [items, sourceItem, targetSearch, aliasesMap]);
+
+  const {
+    highlightedIndex: mergeHighlightIdx,
+    setHighlightedIndex: setMergeHighlightIdx,
+    listContainerRef: mergeListRef,
+    handleKeyDown: handleMergeSearchKeyDown,
+  } = useListKeyboardNav({
+    itemCount: candidateItems.length,
+    isOpen: isOpen && candidateItems.length > 0,
+    onSelect: (idx) => {
+      const c = candidateItems[idx];
+      if (c) setSelectedTargetId(c.id || c.item_id);
+    },
+  });
 
   const selectedTarget = useMemo(() => {
     if (!selectedTargetId) return null;
@@ -250,23 +268,26 @@ export function MergeItemModal({
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-stone-400" />
               <input
                 type="text"
+                autoFocus
                 value={targetSearch}
                 onChange={(e) => setTargetSearch(e.target.value)}
+                onKeyDown={handleMergeSearchKeyDown}
                 placeholder={t('inventory.merge.searchTargetPlaceholder')}
                 className="w-full pl-9 pr-3 py-2 rounded-lg border border-stone-300 text-xs text-stone-900 focus:outline-none focus:border-amber-500"
               />
             </div>
 
             {/* Candidate List */}
-            <div className="max-h-40 overflow-y-auto border border-stone-200 rounded-lg divide-y divide-stone-100 bg-white">
+            <div ref={mergeListRef} className="max-h-40 overflow-y-auto border border-stone-200 rounded-lg divide-y divide-stone-100 bg-white">
               {candidateItems.length === 0 ? (
                 <div className="p-3 text-center text-stone-400">
                   {t('inventory.merge.noCandidatesFound')}
                 </div>
               ) : (
-                candidateItems.map((c) => {
+                candidateItems.map((c, candIdx) => {
                   const cId = c.id || c.item_id;
                   const isSelected = selectedTargetId === cId;
+                  const isHighlighted = candIdx === mergeHighlightIdx;
                   const cDisp = formatInventoryItemDisplay(c, { locale });
                   const cName = cDisp.canonicalName || ((locale === 'hi' && c.name_hi) ? c.name_hi : c.name);
                   const cUnit = c.unit_symbol || c.unit?.symbol || '';
@@ -274,16 +295,22 @@ export function MergeItemModal({
                   const cStock = Number(c.current_stock ?? c.current_quantity ?? 0);
                   const cWac = Number(c.current_weighted_average_cost ?? c.weighted_average_cost ?? 0);
                   const aliasRes = targetSearch.trim()
-                    ? findMatchedAliases({ id: cId, name: c.name, name_hi: c.name_hi, item_code: c.item_code }, targetSearch, aliasesMap)
+                    ? findMatchedAliases({ id: cId, group_id: c.group_id, name: c.name, name_hi: c.name_hi, item_code: c.item_code }, targetSearch, aliasesMap)
                     : { matchedAliases: [], aliasOnlyMatch: false };
 
                   return (
                     <button
                       key={cId}
+                      data-kbd-index={candIdx}
                       type="button"
+                      onMouseEnter={() => setMergeHighlightIdx(candIdx)}
                       onClick={() => setSelectedTargetId(cId)}
-                      className={`w-full p-2.5 text-left flex items-center justify-between hover:bg-stone-50 transition-colors ${
-                        isSelected ? 'bg-amber-50/80 border-l-4 border-amber-600' : ''
+                      className={`w-full p-2.5 text-left flex items-center justify-between transition-colors ${
+                        isSelected
+                          ? 'bg-amber-50/80 border-l-4 border-amber-600'
+                          : isHighlighted
+                          ? 'bg-amber-50/50'
+                          : 'hover:bg-stone-50'
                       }`}
                     >
                       <div>

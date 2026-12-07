@@ -9,6 +9,7 @@ import { X, Plus, Edit2, Check, Power, AlertCircle, RefreshCw, Tag } from 'lucid
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface VendorCategoryModalProps {
   isOpen: boolean;
@@ -30,6 +31,8 @@ export function VendorCategoryModal({ isOpen, onClose, onUpdated }: VendorCatego
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   const loadCategories = async () => {
     setLoading(true);

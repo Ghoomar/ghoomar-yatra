@@ -6,6 +6,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { CreditCard, Calendar, AlertCircle, RefreshCw, X, FileText, Hash } from 'lucide-react';
 import { formatINR } from '@/lib/utils';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 export interface EditablePaymentRecord {
   id: string;
@@ -35,6 +36,7 @@ export function EditPaymentModal({
   vendorName,
 }: EditPaymentModalProps) {
   const { t, locale } = useI18n();
+  useModalKeyboard(isOpen && Boolean(payment), onClose);
   const [paymentDate, setPaymentDate] = useState('');
   const [amount, setAmount] = useState<string>('');
   const [paymentMethodId, setPaymentMethodId] = useState('');

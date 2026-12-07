@@ -7,6 +7,7 @@ import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { EmployeeSalarySummaryRow, SalaryPaymentMethod, SalaryPaymentType } from '@/lib/types/database';
 import { Banknote, X, AlertCircle, CheckCircle, Info } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface SalaryPaymentModalProps {
   isOpen: boolean;
@@ -44,6 +45,8 @@ export function SalaryPaymentModal({
       setError(null);
     }
   }, [isOpen, record]);
+
+  useModalKeyboard(isOpen && Boolean(record), onClose);
 
   if (!isOpen || !record) return null;
 

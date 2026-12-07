@@ -7,6 +7,7 @@ import { DayPicker } from 'react-day-picker';
 import { Calendar as CalendarIcon, Clock, Check, X, ChevronDown } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { TimePicker } from '@/components/ui/TimePicker';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 export interface DateTimePickerProps {
   value: string; // ISO string: YYYY-MM-DDTHH:mm or YYYY-MM-DD
@@ -99,6 +100,8 @@ export function DateTimePicker({
   const { t, locale } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+
+  useModalKeyboard(isOpen, () => setIsOpen(false));
 
   const initial = useMemo(() => parseIso(value), [value]);
   const [draftDate, setDraftDate] = useState<Date>(initial.date);

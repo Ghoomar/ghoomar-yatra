@@ -33,6 +33,7 @@ import {
 import { useI18n } from '@/lib/i18n/context';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canApprovePurchases } from '@/lib/rbac';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { loadPurchaseDraft, formatDraftRelativeTime, type PurchaseInvoiceDraft } from '@/lib/purchases/draft';
 
@@ -798,9 +799,16 @@ function PurchasesContent() {
       )}
 
       {/* View Switcher Tabs: [Purchase Invoices] [Vendors] */}
-      <div className="flex items-center gap-2 border-b border-stone-200 pb-1">
+      <div
+        role="tablist"
+        onKeyDown={(e) => handleTabListKeyDown(e, ['invoices', 'vendors', 'requests'] as const, activeView as any, handleViewChange)}
+        className="flex items-center gap-2 border-b border-stone-200 pb-1"
+      >
         <button
           type="button"
+          role="tab"
+          data-tab-key="invoices"
+          aria-selected={activeView === 'invoices'}
           onClick={() => handleViewChange('invoices')}
           className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-t-lg transition-all border-b-2 -mb-[5px] ${
             activeView === 'invoices'
@@ -817,6 +825,9 @@ function PurchasesContent() {
 
         <button
           type="button"
+          role="tab"
+          data-tab-key="vendors"
+          aria-selected={activeView === 'vendors'}
           onClick={() => handleViewChange('vendors')}
           className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-t-lg transition-all border-b-2 -mb-[5px] ${
             activeView === 'vendors'
@@ -833,6 +844,9 @@ function PurchasesContent() {
 
         <button
           type="button"
+          role="tab"
+          data-tab-key="requests"
+          aria-selected={activeView === 'requests'}
           onClick={() => handleViewChange('requests')}
           className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-t-lg transition-all border-b-2 -mb-[5px] ${
             activeView === 'requests'

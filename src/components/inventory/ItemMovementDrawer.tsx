@@ -9,6 +9,7 @@ import { createClient } from '@/lib/supabase/client';
 import { formatINR } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   X,
   History,
@@ -36,6 +37,8 @@ export function ItemMovementDrawer({ isOpen, onClose, item }: ItemMovementDrawer
   const supabase = createClient();
   const [movements, setMovements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  useModalKeyboard(isOpen, onClose);
 
   const loadMovements = async () => {
     if (!item?.item_id && !item?.id) return;

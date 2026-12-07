@@ -154,6 +154,19 @@ export async function GET(
     }
 
     const item = itemRes.data;
+    let mergedAliases = aliasesRes.data || [];
+    if (item.group_id) {
+      const { data: groupAliases } = await admin
+        .from('inventory_item_aliases')
+        .select('*')
+        .eq('group_id', item.group_id)
+        .is('item_id', null)
+        .order('alias');
+      if (groupAliases && groupAliases.length > 0) {
+        const seenAliasIds = new Set(mergedAliases.map((a: any) => a.id));
+        mergedAliases = [...mergedAliases, ...groupAliases.filter((a: any) => !seenAliasIds.has(a.id))];
+      }
+    }
     const isCosted = Boolean(item.is_costed);
     const rawWac = item.current_weighted_average_cost != null ? Number(item.current_weighted_average_cost) : null;
     const rawStock = Number(item.current_stock || 0);
@@ -520,7 +533,7 @@ export async function GET(
         is_costed: isCosted,
       },
       locationStocks: locStocksRes.data || [],
-      aliases: aliasesRes.data || [],
+      aliases: mergedAliases,
       packagingUnits: pkgRes.data || [],
       vendorItems: sanitizedVendorItems,
       purchaseLines: sanitizedPurchaseLines,

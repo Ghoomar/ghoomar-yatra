@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { formatProperNoun } from '@/lib/text/title-case';
 
 export async function GET(request: NextRequest) {
   try {
@@ -57,7 +58,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Either item_id or group_id must be provided' }, { status: 400 });
     }
 
-    const cleanAlias = alias.trim();
+    const cleanAlias = formatProperNoun(alias);
+    if (!cleanAlias) {
+      return NextResponse.json({ error: 'Alias is required' }, { status: 400 });
+    }
     const normalizedAlias = cleanAlias
       .toLowerCase()
       .replace(/[^a-zA-Z0-9\u0900-\u097F]+/g, ' ')
@@ -68,11 +72,30 @@ export async function POST(request: NextRequest) {
     const chosenType = validTypes.includes(alias_type) ? alias_type : 'colloquial';
 
     const admin = createAdminClient();
+    let targetItemId: string | null = item_id || null;
+    let targetGroupId: string | null = group_id || null;
+
+    // For non-brand ingredient aliases added from an item linked to a logical group,
+    // elevate to group_id so all brand variants in that group automatically share it.
+    if (chosenType !== 'brand' && targetItemId && !targetGroupId) {
+      const { data: itemRow } = await admin
+        .from('inventory_items')
+        .select('group_id')
+        .eq('id', targetItemId)
+        .maybeSingle();
+      if (itemRow?.group_id) {
+        targetGroupId = itemRow.group_id;
+        targetItemId = null;
+      }
+    } else if (chosenType === 'brand' && targetItemId) {
+      targetGroupId = null;
+    }
+
     const { data, error } = await admin
       .from('inventory_item_aliases')
       .insert({
-        item_id: item_id || null,
-        group_id: group_id || null,
+        item_id: targetItemId,
+        group_id: targetGroupId,
         alias: cleanAlias,
         normalized_alias: normalizedAlias,
         alias_type: chosenType,

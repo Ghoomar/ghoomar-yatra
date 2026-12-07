@@ -236,7 +236,7 @@ function PeriodicStockCount() {
 
       if (tokens.length > 0) {
         const searchable = `${getSearchableItemText(
-          { id: r.item_id, name: r.raw_name, name_hi: r.name_hi, item_code: r.item_code, brand_name: r.brand_name },
+          { id: r.item_id, group_id: r.group_id, name: r.raw_name, name_hi: r.name_hi, item_code: r.item_code, brand_name: r.brand_name },
           itemAliasesMap
         )} ${r.category_name || ''}`.toLowerCase();
         if (!tokens.every((tok) => searchable.includes(tok))) {
@@ -694,7 +694,7 @@ function PeriodicStockCount() {
                               const q = searchQuery.trim();
                               const resolved = q
                                 ? resolveInventorySearchDisplay(
-                                    { id: row.item_id, name: row.raw_name, name_hi: row.name_hi, item_code: row.item_code },
+                                    { id: row.item_id, group_id: row.group_id, name: row.raw_name, name_hi: row.name_hi, item_code: row.item_code },
                                     canonicalTitle,
                                     q,
                                     itemAliasesMap

@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 import { Search, ChevronDown, Check, X, Plus } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { normalizeSearchTokens, buildSearchableText } from '@/lib/inventory/search';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { isImeComposing, stepListIndex } from '@/hooks/useListKeyboardNav';
 
 export interface SearchableSelectProps<T = any> {
   options: T[];
@@ -220,9 +222,12 @@ export function SearchableSelect<T = any>({
     onClear?.();
   };
 
+  // Register open dropdown/sheet in global LIFO Escape stack so Esc closes ONLY this dropdown
+  useModalKeyboard(isOpen, () => setIsOpen(false));
+
   // Keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (disabled) return;
+    if (disabled || isImeComposing(e)) return;
 
     if (!isOpen) {
       if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
@@ -234,26 +239,35 @@ export function SearchableSelect<T = any>({
 
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
+      e.nativeEvent?.stopPropagation?.();
       setIsOpen(false);
       return;
     }
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setHighlightedIndex((prev) => (prev < visibleOptions.length - 1 ? prev + 1 : prev));
-      scrollHighlightedIntoView(highlightedIndex + 1);
+      setHighlightedIndex((prev) => {
+        const next = stepListIndex(prev, 1, visibleOptions.length, true);
+        window.requestAnimationFrame(() => scrollHighlightedIntoView(next));
+        return next;
+      });
       return;
     }
 
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : 0));
-      scrollHighlightedIntoView(highlightedIndex - 1);
+      setHighlightedIndex((prev) => {
+        const next = stepListIndex(prev, -1, visibleOptions.length, true);
+        window.requestAnimationFrame(() => scrollHighlightedIntoView(next));
+        return next;
+      });
       return;
     }
 
     if (e.key === 'Enter') {
       e.preventDefault();
+      e.stopPropagation();
       const current = visibleOptions[highlightedIndex];
       if (current) {
         handleSelect(current);
@@ -262,8 +276,8 @@ export function SearchableSelect<T = any>({
   };
 
   const scrollHighlightedIntoView = (index: number) => {
-    if (!listRef.current) return;
-    const element = listRef.current.children[index] as HTMLElement;
+    if (!listRef.current || index < 0) return;
+    const element = listRef.current.querySelector<HTMLElement>(`[data-kbd-index="${index}"]`);
     if (element) {
       element.scrollIntoView({ block: 'nearest' });
     }
@@ -360,6 +374,7 @@ export function SearchableSelect<T = any>({
             return (
               <div
                 key={getOptValue(opt) ?? idx}
+                data-kbd-index={idx}
                 role="option"
                 aria-selected={isSelected}
                 aria-disabled={isDisabled}

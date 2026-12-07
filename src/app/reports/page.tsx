@@ -41,6 +41,7 @@ import { OperatingMetrics } from '@/components/marketing/OperatingMetrics';
 import { GateTimeAnalyticsChart } from '@/components/reports/GateTimeAnalyticsChart';
 import { CrossReportInsightsPanel } from '@/components/sales/CrossReportInsightsPanel';
 import { useI18n } from '@/lib/i18n/context';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 
 const MonthEndSummaryView = dynamic(() => import('@/components/reports/MonthEndSummaryView'), {
   ssr: false,
@@ -836,8 +837,23 @@ async function fetchPagedRows<T = any>(
       </div>
 
       {/* TOP-LEVEL NAVIGATION TABS */}
-      <div className="flex border-b border-[#E7E2D8] gap-6 text-sm font-semibold overflow-x-auto">
+      <div
+        role="tablist"
+        onKeyDown={(e) =>
+          handleTabListKeyDown(
+            e,
+            ['sales', 'inventory', 'vendors', 'month-end-summary'] as const,
+            activeTab,
+            selectTab
+          )
+        }
+        className="flex border-b border-[#E7E2D8] gap-6 text-sm font-semibold overflow-x-auto"
+      >
         <button
+          type="button"
+          role="tab"
+          data-tab-key="sales"
+          aria-selected={activeTab === 'sales'}
           onClick={() => selectTab('sales')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'sales'
@@ -849,6 +865,10 @@ async function fetchPagedRows<T = any>(
           {t('reports.tabs.sales')}
         </button>
         <button
+          type="button"
+          role="tab"
+          data-tab-key="inventory"
+          aria-selected={activeTab === 'inventory'}
           onClick={() => selectTab('inventory')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'inventory'
@@ -860,6 +880,10 @@ async function fetchPagedRows<T = any>(
           {t('reports.tabs.inventory')}
         </button>
         <button
+          type="button"
+          role="tab"
+          data-tab-key="vendors"
+          aria-selected={activeTab === 'vendors'}
           onClick={() => selectTab('vendors')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'vendors'
@@ -871,6 +895,10 @@ async function fetchPagedRows<T = any>(
           {t('reports.tabs.vendors')}
         </button>
         <button
+          type="button"
+          role="tab"
+          data-tab-key="month-end-summary"
+          aria-selected={activeTab === 'month-end-summary'}
           onClick={() => selectTab('month-end-summary')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'month-end-summary'

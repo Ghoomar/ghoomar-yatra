@@ -25,6 +25,7 @@ import { InventoryVarianceView } from '@/components/inventory/InventoryVarianceV
 import { useAppRole } from '@/components/layout/AppShell';
 import { canViewCosting } from '@/lib/rbac';
 import { filterInventoryItems, getSearchableItemText, normalizeSearchTokens } from '@/lib/inventory/search';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import {
   Package,
   Layers,
@@ -545,9 +546,26 @@ function InventoryContent() {
       {/* Top-Level Navigation: [ Inventory ] [ Physical Assets ] [ Theo-vs-Act Variance ] */}
       {((canAccessStock && canAccessAssets) || (canAccessStock && canViewVariance)) && (
         <div className="overflow-x-auto scrollbar-none -mx-2 px-2 sm:mx-0 sm:px-0">
-          <div className="flex border-b border-stone-200 bg-white rounded-t-xl min-w-max shadow-xs">
+          <div
+            role="tablist"
+            onKeyDown={(e) => {
+              const keys = [
+                canAccessStock ? ('stock' as const) : null,
+                canAccessAssets ? ('assets' as const) : null,
+                canViewVariance ? ('variance' as const) : null,
+              ].filter((x): x is 'stock' | 'assets' | 'variance' => Boolean(x));
+              handleTabListKeyDown(e, keys, topTab as any, (next) => {
+                router.push(`/inventory?tab=${next}`);
+              });
+            }}
+            className="flex border-b border-stone-200 bg-white rounded-t-xl min-w-max shadow-xs"
+          >
             {canAccessStock && (
               <button
+                type="button"
+                role="tab"
+                data-tab-key="stock"
+                aria-selected={topTab === 'stock'}
                 onClick={() => {
                   router.push('/inventory?tab=stock');
                 }}
@@ -564,6 +582,10 @@ function InventoryContent() {
 
             {canAccessAssets && (
               <button
+                type="button"
+                role="tab"
+                data-tab-key="assets"
+                aria-selected={topTab === 'assets'}
                 onClick={() => {
                   router.push('/inventory?tab=assets');
                 }}
@@ -580,6 +602,10 @@ function InventoryContent() {
 
             {canViewVariance && (
               <button
+                type="button"
+                role="tab"
+                data-tab-key="variance"
+                aria-selected={topTab === 'variance'}
                 onClick={() => {
                   router.push('/inventory?tab=variance');
                 }}
@@ -662,8 +688,21 @@ function InventoryContent() {
 
           {/* Subordinate Tabs: [ Catalog ] [ Movements ] */}
           <div className="overflow-x-auto scrollbar-none -mx-2 px-2 sm:mx-0 sm:px-0">
-            <div className="flex border-b border-stone-200 bg-white rounded-t-xl min-w-max">
+            <div
+              role="tablist"
+              onKeyDown={(e) => {
+                handleTabListKeyDown(e, ['catalog', 'movements'] as const, subTab, (next) => {
+                  setSubTab(next);
+                  router.push(next === 'movements' ? '/inventory?tab=stock&subtab=movements' : '/inventory?tab=stock');
+                });
+              }}
+              className="flex border-b border-stone-200 bg-white rounded-t-xl min-w-max"
+            >
               <button
+                type="button"
+                role="tab"
+                data-tab-key="catalog"
+                aria-selected={subTab === 'catalog'}
                 onClick={() => {
                   setSubTab('catalog');
                   router.push('/inventory?tab=stock');
@@ -679,6 +718,10 @@ function InventoryContent() {
               </button>
 
               <button
+                type="button"
+                role="tab"
+                data-tab-key="movements"
+                aria-selected={subTab === 'movements'}
                 onClick={() => {
                   setSubTab('movements');
                   router.push('/inventory?tab=stock&subtab=movements');
@@ -929,7 +972,22 @@ function InventoryContent() {
                       const resolvedSearch = i.resolved_search;
                       const q = search.trim();
                       return <Fragment key={i.item_id}><tr className={`grid grid-cols-2 items-baseline gap-1 border-t border-stone-100 py-2 md:table-row ${!isActive?'opacity-60':''}`}>
-                        <td className="col-span-2 py-1 md:w-[30%] md:p-2"><button type="button" className="text-left" aria-expanded={open}
+                        <td className="col-span-2 py-1 md:w-[30%] md:p-2"><button
+                          type="button"
+                          data-inventory-row-trigger="true"
+                          className="text-left focus:outline-none focus:ring-2 focus:ring-amber-500/40 rounded"
+                          aria-expanded={open}
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                              e.preventDefault();
+                              const triggers = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-inventory-row-trigger="true"]'));
+                              const idx = triggers.indexOf(e.currentTarget);
+                              if (idx !== -1 && triggers.length > 0) {
+                                const next = e.key === 'ArrowDown' ? (idx + 1) % triggers.length : (idx - 1 + triggers.length) % triggers.length;
+                                triggers[next]?.focus();
+                              }
+                            }
+                          }}
                           onClick={()=>setExpandedSku(open?'':i.item_id)}>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-stone-900">

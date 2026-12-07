@@ -35,16 +35,23 @@ export async function GET(request: NextRequest) {
 
     const [groupsRes, aliasesRes] = await Promise.all([
       query,
-      admin.from('inventory_item_aliases').select('item_id, alias, alias_type'),
+      admin.from('inventory_item_aliases').select('item_id, group_id, alias, alias_type'),
     ]);
 
     if (groupsRes.error) throw groupsRes.error;
 
-    // Group aliases by item_id / group_id
+    // Group aliases cleanly by item_id AND group_id (preserving shared ingredient aliases)
     const aliasesMap: Record<string, string[]> = {};
     (aliasesRes.data || []).forEach((a: any) => {
-      if (!aliasesMap[a.item_id]) aliasesMap[a.item_id] = [];
-      aliasesMap[a.item_id].push(a.alias);
+      if (!a.alias) return;
+      if (a.item_id) {
+        if (!aliasesMap[a.item_id]) aliasesMap[a.item_id] = [];
+        if (!aliasesMap[a.item_id].includes(a.alias)) aliasesMap[a.item_id].push(a.alias);
+      }
+      if (a.group_id) {
+        if (!aliasesMap[a.group_id]) aliasesMap[a.group_id] = [];
+        if (!aliasesMap[a.group_id].includes(a.alias)) aliasesMap[a.group_id].push(a.alias);
+      }
     });
 
     return NextResponse.json({
@@ -95,7 +102,8 @@ export async function POST(request: NextRequest) {
       baseUnitId = fallbackUnit?.id;
     }
 
-    const cleanName = name.trim();
+    const { formatProperNoun } = await import('@/lib/text/title-case');
+    const cleanName = formatProperNoun(name);
     const codeSuffix = Math.floor(1000 + Math.random() * 9000);
     const groupCode = `GRP-FOOD-${codeSuffix}`;
 

@@ -8,6 +8,8 @@ import { formatINR, formatNumber, getTodayBusinessDate } from '@/lib/utils';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { filterInventoryItems } from '@/lib/inventory/search';
 import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { useListKeyboardNav } from '@/hooks/useListKeyboardNav';
 import {
   X,
   Plus,
@@ -91,6 +93,8 @@ export function CreatePurchaseRequestModal({
   // Purchase Forecast Suggestions Map
   const [suggestionMap, setSuggestionMap] = useState<Record<string, any>>({});
 
+  useModalKeyboard(isOpen, onClose);
+
   React.useEffect(() => {
     let active = true;
     const loadSuggestions = async () => {
@@ -136,6 +140,21 @@ export function CreatePurchaseRequestModal({
     if (!itemSearchQuery.trim()) return [];
     return filterInventoryItems(items, itemSearchQuery, aliasesMap).slice(0, 8);
   }, [items, itemSearchQuery, aliasesMap]);
+
+  const {
+    highlightedIndex: reqHighlightIdx,
+    setHighlightedIndex: setReqHighlightIdx,
+    listContainerRef: reqListRef,
+    handleKeyDown: handleReqSearchKeyDown,
+  } = useListKeyboardNav({
+    itemCount: filteredCandidates.length,
+    isOpen: isOpen && !selectedItem && filteredCandidates.length > 0,
+    onSelect: (idx) => {
+      const c = filteredCandidates[idx];
+      if (c) handleSelectItem(c);
+    },
+    onClose: () => setItemSearchQuery(''),
+  });
 
   // Brands and packaging units available for selected item
   const availablePackagings = useMemo(() => {
@@ -407,6 +426,7 @@ export function CreatePurchaseRequestModal({
                     type="text"
                     value={itemSearchQuery}
                     onChange={(e) => setItemSearchQuery(e.target.value)}
+                    onKeyDown={handleReqSearchKeyDown}
                     placeholder={t('purchases.createRequest.searchItemPlaceholder')}
                     className="w-full pl-9 pr-3 py-2 rounded-lg border border-stone-300 bg-white text-xs text-stone-900 focus:outline-none focus:border-amber-500 shadow-2xs"
                   />
@@ -414,20 +434,25 @@ export function CreatePurchaseRequestModal({
 
                 {/* Candidate Dropdown */}
                 {filteredCandidates.length > 0 && (
-                  <div className="border border-stone-200 rounded-lg bg-white shadow-lg overflow-hidden divide-y divide-stone-100 max-h-48 overflow-y-auto">
-                    {filteredCandidates.map((cand: any) => {
+                  <div ref={reqListRef} className="border border-stone-200 rounded-lg bg-white shadow-lg overflow-hidden divide-y divide-stone-100 max-h-48 overflow-y-auto">
+                    {filteredCandidates.map((cand: any, candIdx: number) => {
                       const candDisp = formatInventoryItemDisplay(cand, { locale });
                       const canonicalTitle = candDisp.canonicalName || (locale === 'hi' && cand.name_hi ? cand.name_hi : cand.name);
                       const q = itemSearchQuery.trim();
                       const resolved = q
                         ? resolveInventorySearchDisplay(cand, canonicalTitle, q, aliasesMap)
                         : { primaryName: canonicalTitle, canonicalSubtitle: null, secondaryAliases: [], isAliasPromoted: false, aliasMatch: { matchedAliases: [], primaryMatchedAlias: null, aliasOnlyMatch: false } };
+                      const isHighlighted = candIdx === reqHighlightIdx;
                       return (
                         <button
                           key={cand.id || cand.item_id}
+                          data-kbd-index={candIdx}
                           type="button"
+                          onMouseEnter={() => setReqHighlightIdx(candIdx)}
                           onClick={() => handleSelectItem(cand)}
-                          className="w-full text-left px-3 py-2 hover:bg-amber-50/70 transition-colors flex items-center justify-between gap-2"
+                          className={`w-full text-left px-3 py-2 transition-colors flex items-center justify-between gap-2 ${
+                            isHighlighted ? 'bg-amber-50/90' : 'hover:bg-amber-50/70'
+                          }`}
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">

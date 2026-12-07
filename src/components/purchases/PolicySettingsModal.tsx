@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { useI18n } from '@/lib/i18n/context';
 import { X, Shield, Check, AlertCircle, RefreshCw } from 'lucide-react';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface PolicySettingsModalProps {
   isOpen: boolean;
@@ -13,6 +14,8 @@ interface PolicySettingsModalProps {
 
 export function PolicySettingsModal({ isOpen, onClose, onUpdated }: PolicySettingsModalProps) {
   const { t } = useI18n();
+
+  useModalKeyboard(isOpen, onClose);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);

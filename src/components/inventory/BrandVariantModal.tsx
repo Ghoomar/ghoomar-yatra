@@ -6,6 +6,7 @@ import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/mas
 import { formatSmartQty } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 import { resolvePackagingTree } from '@/lib/inventory/purchase-units';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Package, X, Check, AlertTriangle, Layers } from 'lucide-react';
@@ -44,6 +45,8 @@ export function BrandVariantModal({
   const [selectedItemId, setSelectedItemId] = useState<string>(initialVariantId || '');
   const [qtyInput, setQtyInput] = useState<string>('1');
   const [selectedUnitType, setSelectedUnitType] = useState<string>('base'); // 'base', 'sub', or packaging_id
+
+  useModalKeyboard(isOpen, onClose);
 
   // Ensure variants strictly match the selected group's ID
   const groupVariants = useMemo(() => {

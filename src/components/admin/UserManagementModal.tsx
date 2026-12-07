@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { X, UserPlus, Edit2, Shield, AlertCircle, Eye, EyeOff, KeyRound, Sparkles } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { sanitizePhoneInput, isValidIndianPhone } from '@/lib/validation/phone';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface Role {
   id: string;
@@ -49,6 +50,8 @@ export function UserManagementModal({
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   useEffect(() => {
     if (isOpen) {

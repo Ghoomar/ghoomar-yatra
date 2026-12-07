@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   X,
   Clock,
@@ -49,6 +50,8 @@ interface ShiftConfigDrawerProps {
 export function ShiftConfigDrawer({ isOpen, onClose, onUpdated }: ShiftConfigDrawerProps) {
   const { t, locale } = useI18n();
   const [activeTab, setActiveTab] = useState<'manage' | 'assign'>('manage');
+
+  useModalKeyboard(isOpen, onClose);
 
   const [shifts, setShifts] = useState<ShiftItem[]>([]);
   const [employees, setEmployees] = useState<EmployeeSimple[]>([]);

@@ -7,6 +7,7 @@ import { Vendor } from '@/lib/types/database';
 import { X, Building2, AlertCircle, Plus } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { sanitizePhoneInput, isValidIndianPhone, getPhoneValidationMessage } from '@/lib/validation/phone';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface VendorModalProps {
   isOpen: boolean;
@@ -47,6 +48,8 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
   // Internal states
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   // Input refs for sequential keyboard Enter navigation
   const nameInputRef = useRef<HTMLInputElement>(null);

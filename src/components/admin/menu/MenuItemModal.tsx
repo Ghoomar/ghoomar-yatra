@@ -7,6 +7,7 @@ import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { AlertCircle, Link2, UtensilsCrossed, GitMerge } from 'lucide-react';
 
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface MenuItemModalProps {
   isOpen: boolean;
@@ -70,6 +71,8 @@ export function MenuItemModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflictItem, setConflictItem] = useState<{ id: string; name: string } | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;

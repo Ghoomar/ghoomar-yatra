@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface AssetDetailModalProps {
   asset: any | null;
@@ -43,6 +44,8 @@ export function AssetDetailModal({
   const [activeTab, setActiveTab] = useState<'overview' | 'transfer' | 'breakage' | 'history'>('overview');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useModalKeyboard(isOpen, onClose);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Transfer State

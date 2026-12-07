@@ -5,6 +5,7 @@ import { X, Save, RotateCcw, ShieldAlert, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useI18n } from '@/lib/i18n/context';
 import { sanitizePhoneInput, isValidIndianPhone } from '@/lib/validation/phone';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 export interface EditableBillData {
   id: string;
@@ -55,6 +56,8 @@ export function EditBillModal({ isOpen, onClose, bill, onSaved }: EditBillModalP
   const [saving, setSaving] = useState(false);
   const [reverting, setReverting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen || !bill) return;

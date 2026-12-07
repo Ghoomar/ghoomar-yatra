@@ -14,6 +14,7 @@ import {
 } from '@/lib/types/database';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   X,
   Wallet,
@@ -89,6 +90,8 @@ export function StaffLedgerDrawer({
   const supabase = createClient();
 
   const [activeTab, setActiveTab] = useState<'financial' | 'history' | 'uniform'>('financial');
+
+  useModalKeyboard(isOpen, onClose);
   const [employee, setEmployee] = useState<any | null>(null);
   const [salaryPeriods, setSalaryPeriods] = useState<EmployeeSalarySummaryRow[]>([]);
   const [payments, setPayments] = useState<PayoutItem[]>([]);

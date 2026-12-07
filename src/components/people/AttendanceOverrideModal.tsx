@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { X, ShieldAlert, AlertCircle, History, Clock } from 'lucide-react';
 
 export interface AttendanceRowForOverride {
@@ -44,16 +45,7 @@ export function AttendanceOverrideModal({
 }: AttendanceOverrideModalProps) {
   const { t } = useI18n();
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  useModalKeyboard(isOpen && Boolean(row), onClose);
 
   if (!isOpen || !row) return null;
 

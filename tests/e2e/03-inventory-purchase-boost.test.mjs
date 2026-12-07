@@ -48,7 +48,7 @@ test('Search display promotes genuine matched alias & suppresses bare generic to
   assert.equal(jambo.primaryName, 'Jambo Beard Big');
   assert.equal(jambo.canonicalSubtitle, 'Sandwich Bread');
 
-  // C. "beard garem" -> promotes "beard garem", "Bread Crumbs" in subtitle
+  // C. "beard garem" -> promotes Title-Cased "Beard Garem", "Bread Crumbs" in subtitle
   const crumbs = display.resolveInventorySearchDisplay(
     { id: 'bak-002', name: 'Bread Crumbs', item_code: 'BAK-002' },
     'Bread Crumbs',
@@ -56,7 +56,7 @@ test('Search display promotes genuine matched alias & suppresses bare generic to
     aliasesMap
   );
   assert.equal(crumbs.isAliasPromoted, true);
-  assert.equal(crumbs.primaryName, 'beard garem');
+  assert.equal(crumbs.primaryName, 'Beard Garem');
   assert.equal(crumbs.canonicalSubtitle, 'Bread Crumbs');
 
   // D. "chilly" on Chilli Flakes -> canonical name matches via spelling normalization, no alias badge

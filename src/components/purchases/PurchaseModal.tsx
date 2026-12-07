@@ -3,6 +3,8 @@
 import { PurchaseDetails } from './PurchaseDetails';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
+import { formatProperNoun } from '@/lib/text/title-case';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { useAppRole } from '@/components/layout/AppShell';
 import {
   loadPurchaseDraft,
@@ -369,6 +371,43 @@ export function PurchaseModal({
   const [pkgUnitsPerParent, setPkgUnitsPerParent] = useState('');
   const [pkgSaving, setPkgSaving] = useState(false);
 
+  const focusVisibleField = (selector: string) => {
+    if (typeof document === 'undefined') return;
+    window.requestAnimationFrame(() => {
+      const nodes = Array.from(document.querySelectorAll<HTMLElement>(selector));
+      const target = nodes.find((el) => el.offsetParent !== null) || nodes[0];
+      if (target) {
+        target.focus();
+        if (target instanceof HTMLInputElement && typeof target.select === 'function') {
+          target.select();
+        }
+      }
+    });
+  };
+
+  // Global LIFO Escape stack registration (outer modal first, nested submodals on top)
+  useModalKeyboard(isOpen, onClose);
+  useModalKeyboard(unitSelectLineIndex !== null, () => {
+    setUnitSelectLineIndex(null);
+    setPkgCreatorOpen(false);
+  });
+  useModalKeyboard(Boolean(brandSelectGroup), () => setBrandSelectGroup(null));
+  useModalKeyboard(showNewItemModal, () => setShowNewItemModal(false));
+  useModalKeyboard(showAddBrandModal, () => setShowAddBrandModal(false));
+
+  const brandDialogRef = useRef<HTMLDivElement>(null);
+  const unitDialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (brandSelectGroup) {
+      window.requestAnimationFrame(() => brandDialogRef.current?.focus());
+    }
+  }, [brandSelectGroup]);
+  useEffect(() => {
+    if (unitSelectLineIndex !== null) {
+      window.requestAnimationFrame(() => unitDialogRef.current?.focus());
+    }
+  }, [unitSelectLineIndex]);
+
   // Central Store Location lookup
   const centralStoreId = useMemo(() => {
     return (
@@ -386,7 +425,7 @@ export function PurchaseModal({
         if (!map[a.item_id]) map[a.item_id] = [];
         if (a.alias && !map[a.item_id].includes(a.alias)) map[a.item_id].push(a.alias);
       }
-      if (a.group_id && !a.item_id) {
+      if (a.group_id) {
         if (!map[a.group_id]) map[a.group_id] = [];
         if (a.alias && !map[a.group_id].includes(a.alias)) map[a.group_id].push(a.alias);
       }
@@ -571,6 +610,7 @@ export function PurchaseModal({
       }
     }
 
+    let landedIdx = targetIndex ?? 0;
     if (targetIndex !== null && targetIndex >= 0 && targetIndex < nextLines.length) {
       const existingLine = nextLines[targetIndex];
       if (existingLine.quantity) newLine.quantity = existingLine.quantity;
@@ -579,13 +619,16 @@ export function PurchaseModal({
       if (existingLine.pack_rate) newLine.pack_rate = existingLine.pack_rate;
       if (existingLine.line_total) newLine.line_total = existingLine.line_total;
       nextLines[targetIndex] = newLine;
+      landedIdx = targetIndex;
     } else {
       nextLines.push(newLine);
+      landedIdx = nextLines.length - 1;
     }
 
     setLines(nextLines);
     setShowItemSearch(false);
     setBrandSelectGroup(null);
+    focusVisibleField(`[data-purchase-qty="${landedIdx}"]`);
 
   };
 
@@ -610,7 +653,7 @@ export function PurchaseModal({
 
     setBrandSaving(true);
     try {
-      const cleanBrand = newBrandName.trim();
+      const cleanBrand = formatProperNoun(newBrandName);
       const group = brandSelectGroup;
       const existing = group.variants?.find((item: any) => item.brand_name?.trim().toLowerCase() === cleanBrand.toLowerCase());
       if (existing) {
@@ -703,7 +746,7 @@ export function PurchaseModal({
 
     setNewItemSaving(true);
     try {
-      const cleanName = newItemName.trim();
+      const cleanName = formatProperNoun(newItemName);
 
       // Check for existing item with identical name to prevent duplicate creation
       const existingItem = items.find(
@@ -835,6 +878,7 @@ export function PurchaseModal({
     setLines(nextLines);
     setPkgCreatorOpen(false);
     setUnitSelectLineIndex(null);
+    focusVisibleField(`[data-purchase-rate="${lineIdx}"]`);
   };
 
   // Handler: Create & immediately persist direct or nested custom packaging unit
@@ -1306,6 +1350,7 @@ export function PurchaseModal({
                 type="button"
                 variant="amber"
                 size="sm"
+                data-purchase-add-item="true"
                 onClick={() => {
                   setActiveLineIndex(lines.length);
 
@@ -1396,8 +1441,15 @@ export function PurchaseModal({
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                data-purchase-qty={idx}
                                 value={line.use_pack ? (line.pack_quantity ?? '') : (line.quantity ?? '')}
                                 onChange={(e) => handleQuantityChange(idx, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    focusVisibleField(`[data-purchase-rate="${idx}"]`);
+                                  }
+                                }}
                                 placeholder={t('purchases.bills.enterQty')}
                                 className="w-full rounded border border-stone-300 p-1.5 text-stone-900 text-xs font-semibold focus:outline-none focus:border-amber-500 bg-white"
                               />
@@ -1407,6 +1459,7 @@ export function PurchaseModal({
                             <td className="py-2 px-3 align-middle">
                               <button
                                 type="button"
+                                data-purchase-unit={idx}
                                 onClick={() => setUnitSelectLineIndex(idx)}
                                 className="w-full px-2 py-1.5 rounded border border-amber-300 bg-amber-50/70 text-amber-900 text-xs font-semibold hover:bg-amber-100 flex items-center justify-between transition-colors"
                               >
@@ -1420,8 +1473,15 @@ export function PurchaseModal({
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                data-purchase-rate={idx}
                                 value={line.use_pack ? (line.pack_rate ?? '') : (line.rate ?? '')}
                                 onChange={(e) => handleRateChange(idx, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    focusVisibleField(`[data-purchase-amount="${idx}"]`);
+                                  }
+                                }}
                                 placeholder={t('purchases.bills.enterRate')}
                                 className="w-full rounded border border-stone-300 p-1.5 text-stone-900 text-xs font-semibold focus:outline-none focus:border-amber-500 bg-white"
                               />
@@ -1432,8 +1492,15 @@ export function PurchaseModal({
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                data-purchase-amount={idx}
                                 value={line.line_total ?? ''}
                                 onChange={(e) => handleTotalChange(idx, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    focusVisibleField('[data-purchase-add-item]');
+                                  }
+                                }}
                                 placeholder="0.00"
                                 className="w-full rounded border border-amber-300 bg-amber-50/30 p-1.5 text-stone-900 text-xs font-bold text-right focus:outline-none focus:border-amber-500"
                               />
@@ -1677,7 +1744,28 @@ export function PurchaseModal({
       {/* 2. Brand Selector Bottom Sheet / Popup                   */}
       {/* ======================================================== */}
       {brandSelectGroup && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center bg-black/50 p-4">
+        <div
+          ref={brandDialogRef}
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-brand-option="true"]'));
+            if (buttons.length === 0) return;
+            const currentIdx = buttons.findIndex((b) => b === document.activeElement);
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              const next = buttons[(currentIdx + 1) % buttons.length];
+              next?.focus();
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              const prev = buttons[(currentIdx - 1 + buttons.length) % buttons.length];
+              prev?.focus();
+            } else if (e.key === 'Enter' && currentIdx === -1) {
+              e.preventDefault();
+              buttons[0]?.click();
+            }
+          }}
+          className="fixed inset-0 z-70 flex items-center justify-center bg-black/50 p-4 focus:outline-none"
+        >
           <div className="bg-white rounded-xl max-w-sm w-full p-4 space-y-3 shadow-2xl border border-stone-200">
             <div className="flex items-center justify-between border-b pb-2">
               <div>
@@ -1700,8 +1788,9 @@ export function PurchaseModal({
                 <button
                   key={v.id}
                   type="button"
+                  data-brand-option="true"
                   onClick={() => applyVariantToLine(activeLineIndex, v, brandSelectGroup)}
-                  className="w-full p-2.5 text-left text-xs font-semibold text-stone-800 bg-stone-50 hover:bg-amber-100/70 hover:text-amber-900 rounded-lg border border-stone-200 transition-colors flex items-center justify-between"
+                  className="w-full p-2.5 text-left text-xs font-semibold text-stone-800 bg-stone-50 hover:bg-amber-100/70 hover:text-amber-900 focus:bg-amber-100/90 focus:outline-none focus:ring-2 focus:ring-amber-500 rounded-lg border border-stone-200 transition-colors flex items-center justify-between"
                 >
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="truncate">{vDisp.canonicalName || getLocalizedMasterName(v,locale)}</span>
@@ -1715,11 +1804,12 @@ export function PurchaseModal({
               {/* + Add New Brand Option */}
               <button
                 type="button"
+                data-brand-option="true"
                 onClick={() => {
                   setNewBrandName('');
                   setShowAddBrandModal(true);
                 }}
-                className="w-full p-2.5 text-left text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 flex items-center gap-1.5 transition-colors"
+                className="w-full p-2.5 text-left text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 focus:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-500 rounded-lg border border-amber-200 flex items-center gap-1.5 transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{t('purchases.bills.addNewBrand')}</span>
@@ -1923,7 +2013,24 @@ export function PurchaseModal({
         })();
 
         return (
-          <div className="fixed inset-0 z-70 flex items-center justify-center bg-black/50 p-4">
+          <div
+            ref={unitDialogRef}
+            tabIndex={-1}
+            onKeyDown={(e) => {
+              if (pkgCreatorOpen) return;
+              const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-unit-option="true"]'));
+              if (buttons.length === 0) return;
+              const currentIdx = buttons.findIndex((b) => b === document.activeElement);
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                buttons[(currentIdx + 1) % buttons.length]?.focus();
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                buttons[(currentIdx - 1 + buttons.length) % buttons.length]?.focus();
+              }
+            }}
+            className="fixed inset-0 z-70 flex items-center justify-center bg-black/50 p-4 focus:outline-none"
+          >
             <div className="bg-white rounded-xl max-w-md w-full p-4 space-y-3 shadow-2xl border border-stone-200 text-xs max-h-[88vh] flex flex-col">
               <div className="flex items-center justify-between border-b pb-2 shrink-0">
                 <div>
@@ -1971,8 +2078,9 @@ export function PurchaseModal({
                         <button
                           key={opt.key}
                           type="button"
+                          data-unit-option="true"
                           onClick={() => handleSelectResolvedUnit(unitSelectLineIndex, opt)}
-                          className={`w-full p-2.5 rounded-lg border text-left font-semibold flex items-center justify-between gap-2 transition-colors ${
+                          className={`w-full p-2.5 rounded-lg border text-left font-semibold flex items-center justify-between gap-2 transition-colors focus:outline-none focus:ring-2 focus:ring-amber-500 ${
                             isSelected
                               ? 'border-amber-400 bg-amber-50/90 text-amber-950'
                               : 'border-stone-200 bg-stone-50 hover:bg-amber-50 text-stone-800'

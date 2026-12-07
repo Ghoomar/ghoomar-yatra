@@ -7,6 +7,7 @@ import {
   getUnitDimensionSimple,
 } from '@/lib/inventory/purchase-units';
 import { formatSmartQty } from '@/lib/units/display-format';
+import { formatProperNoun } from '@/lib/text/title-case';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -15,6 +16,7 @@ import { Unit } from '@/lib/types/database';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { useAppRole } from '@/components/layout/AppShell';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   X,
   Package,
@@ -129,6 +131,8 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
   const [categories, setCategories] = useState<any[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [saving, setSaving] = useState(false);
+
+  useModalKeyboard(isOpen, onClose);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Aliases state
@@ -142,6 +146,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
   const [packagingsList, setPackagingsList] = useState<any[]>([]);
   const [pendingPackagings, setPendingPackagings] = useState<any[]>([]);
   const [loadingPackagings, setLoadingPackagings] = useState(false);
+  const [pkgLoadError, setPkgLoadError] = useState<string | null>(null);
   const [pkgFeedback, setPkgFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [showAddPkgForm, setShowAddPkgForm] = useState(false);
   const [pkgFormMode, setPkgFormMode] = useState<'direct' | 'nested'>('direct');
@@ -214,20 +219,46 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
     }
   };
 
-  const fetchPackagings = async () => {
-    if (!itemId) return;
+  const fetchPackagings = async (outerSignal?: AbortSignal) => {
+    if (!itemId) {
+      setLoadingPackagings(false);
+      return;
+    }
     setLoadingPackagings(true);
+    setPkgLoadError(null);
+    const timeoutController = new AbortController();
+    const timer = window.setTimeout(() => timeoutController.abort(), 10000);
+    const onOuterAbort = () => timeoutController.abort();
+    outerSignal?.addEventListener('abort', onOuterAbort);
+
     try {
-      const res = await fetch(`/api/inventory/packaging?item_id=${itemId}`);
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.packagings)) {
+      const res = await fetch(`/api/inventory/packaging?item_id=${itemId}`, {
+        signal: timeoutController.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (outerSignal?.aborted) return;
+      if (!res.ok) {
+        setPkgLoadError(data.error || 'Could not load purchase units.');
+        return;
+      }
+      if (Array.isArray(data.packagings)) {
         setPackagingsList(data.packagings);
         onPackagingUpdated?.(itemId, data.packagings);
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (outerSignal?.aborted) return;
       console.error('Error fetching packagings:', e);
+      setPkgLoadError(
+        e?.name === 'AbortError'
+          ? 'Purchase units request timed out. Please retry.'
+          : e?.message || 'Could not load purchase units.'
+      );
     } finally {
-      setLoadingPackagings(false);
+      window.clearTimeout(timer);
+      outerSignal?.removeEventListener('abort', onOuterAbort);
+      if (!outerSignal?.aborted) {
+        setLoadingPackagings(false);
+      }
     }
   };
 
@@ -250,14 +281,22 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
 
   useEffect(() => {
     if (isOpen && itemId) {
+      const controller = new AbortController();
       fetchAliases();
-      fetchPackagings();
+      fetchPackagings(controller.signal);
       fetchConversions();
+      return () => {
+        controller.abort();
+      };
     } else {
       setAliasesList([]);
       setPackagingsList([]);
       setPendingPackagings([]);
       setConversionsList([]);
+      setLoadingAliases(false);
+      setLoadingPackagings(false);
+      setPkgLoadError(null);
+      setLoadingConversions(false);
       setNewAliasText('');
       setConvMultiplier('');
       setConvToUnit('');
@@ -319,7 +358,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       return;
     }
 
-    const brand = (pkgBrandInput || brandName || 'Generic').trim();
+    const brand = formatProperNoun(pkgBrandInput || brandName || 'Generic') || 'Generic';
 
     if (!isEdit) {
       // Queue for creation immediately on item save
@@ -450,7 +489,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
             ? {
                 ...x,
                 pack_unit_name: editPkgName.trim(),
-                brand_name: editPkgBrand.trim() || 'Generic',
+                brand_name: formatProperNoun(editPkgBrand) || 'Generic',
                 pack_size_in_base_units: nextSize,
                 parent_packaging_unit_id: editPkgMode === 'nested' ? editPkgParentId : null,
                 units_per_parent: editPkgMode === 'nested' ? Number(editPkgUnitsPerParent) : null,
@@ -557,7 +596,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           item_id: itemId,
-          alias: newAliasText.trim(),
+          alias: formatProperNoun(newAliasText),
           alias_type: newAliasType || 'colloquial',
         }),
       });
@@ -805,17 +844,19 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       const isFood = inventoryClass === 'Food Raw Material';
 
       let assignedGroupId = item?.group_id || null;
+      const cleanItemName = formatProperNoun(name);
+      const cleanBrandName = formatProperNoun(brandName) || 'Generic';
       if (isFood && (!isEdit || !assignedGroupId)) {
         const { data: existingGroup } = await supabase
           .from('logical_ingredient_groups')
           .select('id')
-          .ilike('name', name.trim())
+          .ilike('name', cleanItemName)
           .maybeSingle();
 
         if (existingGroup?.id) {
           assignedGroupId = existingGroup.id;
         } else {
-          const rawCode = itemCode.trim() || name.trim().slice(0, 6).toUpperCase();
+          const rawCode = itemCode.trim() || cleanItemName.slice(0, 6).toUpperCase();
           const groupCode = rawCode.startsWith('GRP-') ? rawCode : `GRP-${rawCode}`;
           const { data: codeConflict } = await supabase
             .from('logical_ingredient_groups')
@@ -828,7 +869,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
             .from('logical_ingredient_groups')
             .insert({
               group_code: finalCode,
-              name: name.trim(),
+              name: cleanItemName,
               name_hi: nameHi && nameHi.trim() ? nameHi.trim() : null,
               category_id: categoryId || null,
               base_unit_id: unitId || null,
@@ -858,9 +899,9 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
 
       const payload: any = {
         item_code: itemCode.trim() || null,
-        name: name.trim(),
+        name: cleanItemName,
         name_hi: nameHi && nameHi.trim() ? nameHi.trim() : null,
-        brand_name: brandName.trim() || 'Generic',
+        brand_name: cleanBrandName,
         name_hi_is_custom: isCustomHindi,
         category_id: categoryId || null,
         inventory_class: inventoryClass,
@@ -947,7 +988,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
 
       // Sync packaging brand if item brand was renamed in Edit Item
       const oldBrand = (item?.brand_name || 'Generic').trim();
-      const nextBrand = brandName.trim() || 'Generic';
+      const nextBrand = cleanBrandName;
       if (isEdit && savedId && nextBrand.toLowerCase() !== oldBrand.toLowerCase()) {
         for (const p of packagingsList.filter((x) => x.is_active !== false)) {
           if ((p.brand_name || 'Generic').trim().toLowerCase() === oldBrand.toLowerCase()) {
@@ -1359,6 +1400,17 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                 <div className="flex items-center gap-1.5 text-stone-400 py-2">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   <span>{t('inventory.modal.loadingPackagings')}</span>
+                </div>
+              ) : pkgLoadError ? (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-700">
+                  <span>{pkgLoadError}</span>
+                  <button
+                    type="button"
+                    onClick={() => fetchPackagings()}
+                    className="font-semibold underline hover:text-rose-900 cursor-pointer shrink-0"
+                  >
+                    {locale === 'hi' ? 'पुनः प्रयास करें' : 'Retry'}
+                  </button>
                 </div>
               ) : displayedPackagings.length === 0 ? (
                 <div className="text-[11px] text-stone-400 italic py-1.5 px-2.5 bg-stone-50 rounded-lg border border-dashed border-stone-200">

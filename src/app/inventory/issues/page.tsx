@@ -15,6 +15,7 @@ import { logAuditAction } from '@/lib/audit-logger';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { getSearchableItemText } from '@/lib/inventory/search';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import {
   ArrowRightLeft,
   Users,
@@ -861,8 +862,16 @@ export default function StoreIssuesPage() {
       )}
 
       {/* Main Mode Tabs */}
-      <div className="flex border-b border-stone-200 gap-4 text-xs font-semibold">
+      <div
+        role="tablist"
+        onKeyDown={(e) => handleTabListKeyDown(e, ['issue', 'transfer', 'wastage'] as const, activeTab, setActiveTab)}
+        className="flex border-b border-stone-200 gap-4 text-xs font-semibold"
+      >
         <button
+          type="button"
+          role="tab"
+          data-tab-key="issue"
+          aria-selected={activeTab === 'issue'}
           onClick={() => setActiveTab('issue')}
           className={`pb-2.5 transition-colors flex items-center gap-1.5 ${
             activeTab === 'issue'
@@ -873,6 +882,10 @@ export default function StoreIssuesPage() {
           <Users className="h-4 w-4" /> {t('inventory.issues.tabIssue')}
         </button>
         <button
+          type="button"
+          role="tab"
+          data-tab-key="transfer"
+          aria-selected={activeTab === 'transfer'}
           onClick={() => setActiveTab('transfer')}
           className={`pb-2.5 transition-colors flex items-center gap-1.5 ${
             activeTab === 'transfer'
@@ -883,6 +896,10 @@ export default function StoreIssuesPage() {
           <MapPin className="h-4 w-4" /> {t('inventory.issues.tabTransfer')}
         </button>
         <button
+          type="button"
+          role="tab"
+          data-tab-key="wastage"
+          aria-selected={activeTab === 'wastage'}
           onClick={() => setActiveTab('wastage')}
           className={`pb-2.5 transition-colors flex items-center gap-1.5 ${
             activeTab === 'wastage'

@@ -205,7 +205,23 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
           const id = row.line_id || row.id, open = expanded === id;
           const numbers = [row.net_amount,row.allocated_amount,row.balance_due];
           return <Fragment key={id}><tr className="grid grid-cols-2 items-baseline gap-1 border-t border-stone-100 py-2 sm:grid-cols-4 xl:table-row">
-            <td className="p-1 xl:p-2"><button className="flex items-center gap-1 font-semibold text-amber-800" aria-expanded={open} onClick={()=>setExpanded(open?'':id)}>
+            <td className="p-1 xl:p-2"><button
+              type="button"
+              data-invoice-row-trigger="true"
+              className="flex items-center gap-1 font-semibold text-amber-800 rounded focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+              aria-expanded={open}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  const triggers = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-invoice-row-trigger="true"]'));
+                  const idx = triggers.indexOf(e.currentTarget);
+                  if (idx !== -1 && triggers.length > 0) {
+                    const next = e.key === 'ArrowDown' ? (idx + 1) % triggers.length : (idx - 1 + triggers.length) % triggers.length;
+                    triggers[next]?.focus();
+                  }
+                }
+              }}
+              onClick={()=>setExpanded(open?'':id)}>
               <ChevronRight size={14} className={open?'rotate-90':''}/>{row.purchase_number}</button>{row.invoice_number && <small>{row.invoice_number}</small>}</td>
             <td className="p-1 font-medium"><button onClick={()=>select(row.vendor_id,'vendor')}>{locale==='hi' && row.vendor_name_hi || row.vendor_name}</button></td>
             <td className="p-1">{formatDisplayDate(row.purchase_date,locale)}</td>{item ? <>{[[labelFor('qty'),formatSmartQty(row.quantity || 0,rawUnit,locale,rawUnitHi)],[labelFor('rate'),formatSmartRate(row.rate || 0,rawUnit,locale,{forQty:row.quantity || 0,unitSymbolHi:rawUnitHi})],[labelFor('lineTotal'),formatINR(row.line_amount)]].map(([label,value])=><td key={label} className="p-1 tabular-nums"><small className="block text-stone-500 xl:hidden">{label}</small>{value}</td>)}</> : <><td className="p-1">{row.item_count} {t(row.item_count===1?'purchases.bills.singleItem':'purchases.bills.multipleItems')}</td>

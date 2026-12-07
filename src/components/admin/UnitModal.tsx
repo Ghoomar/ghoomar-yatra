@@ -9,6 +9,7 @@ import { X, Plus, Edit2, Check, Power, AlertCircle, RefreshCw, Scale } from 'luc
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface UnitModalProps {
   isOpen: boolean;
@@ -30,6 +31,8 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
   const [symbolHi, setSymbolHi] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   const loadUnits = async () => {
     setLoading(true);

@@ -9,6 +9,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
 import { X, Plus, Edit2, AlertCircle, RefreshCw, Layers } from 'lucide-react';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface InventoryCategory {
   id: string;
@@ -43,6 +44,8 @@ export function InventoryCategoryModal({
   const [categories, setCategories] = useState<InventoryCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   // Form State
   const [name, setName] = useState('');
