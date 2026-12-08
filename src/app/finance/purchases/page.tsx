@@ -240,7 +240,7 @@ function PurchasesContent() {
         supabase
           .from('inventory_items')
           .select(`
-            id, item_code, name, name_hi, group_id, brand_name, variant_name, category_id, inventory_class, unit_id, secondary_unit_id, conversion_factor, is_active, current_stock, current_weighted_average_cost, abc_class, abc_risk, minimum_stock, max_stock_level, shelf_life_days, last_counted_at,
+            id, item_code, name, name_hi, group_id, brand_name, variant_name, category_id, inventory_class, accounting_classification, unit_id, secondary_unit_id, conversion_factor, default_purchase_unit_key, is_active, current_stock, current_weighted_average_cost, abc_class, abc_risk, minimum_stock, max_stock_level, shelf_life_days, last_counted_at,
             unit:units!inventory_items_unit_id_fkey(id, symbol, symbol_hi, name, name_hi),
             sec_unit:units!inventory_items_secondary_unit_id_fkey(id, symbol, symbol_hi, name, name_hi),
             category:inventory_categories(id, name, name_hi)

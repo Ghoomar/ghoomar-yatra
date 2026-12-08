@@ -3,8 +3,12 @@
 import { standardFactor } from '@/lib/sops/costing/units';
 import {
   PACKAGING_CONTAINER_PRESETS,
+  formatPackagingOptionLabel,
+  getCrossDimensionMeasureOptions,
   getStandardConversionFactor,
   getUnitDimensionSimple,
+  resolveConversionFactorToBase,
+  resolvePurchaseUnitSelection,
 } from '@/lib/inventory/purchase-units';
 import { formatSmartQty } from '@/lib/units/display-format';
 import { formatProperNoun } from '@/lib/text/title-case';
@@ -100,6 +104,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
   const [unitId, setUnitId] = useState('');
   const [secondaryUnitId, setSecondaryUnitId] = useState('');
   const [conversionFactor, setConversionFactor] = useState<number>(1);
+  const [defaultPurchaseUnitKey, setDefaultPurchaseUnitKey] = useState<string>('');
   const [storageType, setStorageType] = useState('Ambient');
   const [minimumStock, setMinimumStock] = useState<number>(0);
   const [preferredStock, setPreferredStock] = useState<number>(0);
@@ -157,6 +162,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
   const [pkgDirectUnitSymbol, setPkgDirectUnitSymbol] = useState('');
   const [pkgParentId, setPkgParentId] = useState('');
   const [pkgUnitsPerParent, setPkgUnitsPerParent] = useState('');
+  const [pkgDensityInput, setPkgDensityInput] = useState('');
   const [pkgIsDefault, setPkgIsDefault] = useState(false);
   const [savingPkg, setSavingPkg] = useState(false);
 
@@ -167,6 +173,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
   const [editPkgMode, setEditPkgMode] = useState<'direct' | 'nested'>('direct');
   const [editPkgSize, setEditPkgSize] = useState('');
   const [editPkgUnitSymbol, setEditPkgUnitSymbol] = useState('');
+  const [editPkgDensityInput, setEditPkgDensityInput] = useState('');
   const [editPkgParentId, setEditPkgParentId] = useState('');
   const [editPkgUnitsPerParent, setEditPkgUnitsPerParent] = useState('');
   const [editPkgIsDefault, setEditPkgIsDefault] = useState(false);
@@ -301,6 +308,10 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       setConvMultiplier('');
       setConvToUnit('');
       setConvNotes('');
+      setPkgDirectSize('');
+      setPkgDensityInput('');
+      setPkgUnitsPerParent('');
+      setEditPkgDensityInput('');
       setShowAddPkgForm(false);
       setEditingPkgId(null);
       setDeletingPkgId(null);
@@ -316,28 +327,60 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
     }
   }, [baseUnitObj?.symbol, pkgDirectUnitSymbol]);
 
-  const directSizeUnitOptions = useMemo(() => {
-    const dim = getUnitDimensionSimple(baseSymbol);
-    if (dim === 'mass') return ['g', 'kg', 'mg'];
-    if (dim === 'volume') return ['ml', 'L'];
-    return ['pcs', 'dozen'];
-  }, [baseSymbol]);
+  const itemConversionInput = useMemo(
+    () => ({
+      id: itemId || 'new-item',
+      group_id: item?.group_id || null,
+      unit_id: unitId,
+      secondary_unit_id: secondaryUnitId || null,
+      conversion_factor: effectiveConversionFactor,
+      default_purchase_unit_key: defaultPurchaseUnitKey || null,
+      unit: baseUnitObj,
+      sec_unit: secUnitObj,
+    }),
+    [itemId, item?.group_id, unitId, secondaryUnitId, effectiveConversionFactor, defaultPurchaseUnitKey, baseUnitObj, secUnitObj]
+  );
+
+  const directSizeUnitOptions = useMemo(
+    () => getCrossDimensionMeasureOptions(itemConversionInput, units, conversionsList, locale),
+    [itemConversionInput, units, conversionsList, locale]
+  );
+
+  const selectedAddMeasureOption = useMemo(
+    () => directSizeUnitOptions.find((o) => o.symbol.toLowerCase() === (pkgDirectUnitSymbol || baseSymbol).toLowerCase()) || null,
+    [directSizeUnitOptions, pkgDirectUnitSymbol, baseSymbol]
+  );
+
+  const selectedEditMeasureOption = useMemo(
+    () => directSizeUnitOptions.find((o) => o.symbol.toLowerCase() === (editPkgUnitSymbol || baseSymbol).toLowerCase()) || null,
+    [directSizeUnitOptions, editPkgUnitSymbol, baseSymbol]
+  );
 
   const computedDirectPackBaseSize = useMemo(() => {
     const qty = Number(pkgDirectSize);
     if (!Number.isFinite(qty) || qty <= 0) return null;
     const sym = pkgDirectUnitSymbol || baseSymbol;
-    const f = getStandardConversionFactor(sym, baseSymbol);
-    return f !== null ? Number((qty * f).toFixed(6)) : qty;
-  }, [pkgDirectSize, pkgDirectUnitSymbol, baseSymbol]);
+    const resolved = resolveConversionFactorToBase(sym, itemConversionInput, units, conversionsList);
+    if (resolved !== null && resolved > 0) return Number((qty * resolved).toFixed(6));
+    const density = Number(pkgDensityInput);
+    if (selectedAddMeasureOption?.requiresDensityPrompt && Number.isFinite(density) && density > 0) {
+      return Number((qty * density).toFixed(6));
+    }
+    return null;
+  }, [pkgDirectSize, pkgDirectUnitSymbol, baseSymbol, itemConversionInput, units, conversionsList, pkgDensityInput, selectedAddMeasureOption]);
 
   const computedEditDirectBaseSize = useMemo(() => {
     const qty = Number(editPkgSize);
     if (!Number.isFinite(qty) || qty <= 0) return null;
     const sym = editPkgUnitSymbol || baseSymbol;
-    const f = getStandardConversionFactor(sym, baseSymbol);
-    return f !== null ? Number((qty * f).toFixed(6)) : qty;
-  }, [editPkgSize, editPkgUnitSymbol, baseSymbol]);
+    const resolved = resolveConversionFactorToBase(sym, itemConversionInput, units, conversionsList);
+    if (resolved !== null && resolved > 0) return Number((qty * resolved).toFixed(6));
+    const density = Number(editPkgDensityInput);
+    if (selectedEditMeasureOption?.requiresDensityPrompt && Number.isFinite(density) && density > 0) {
+      return Number((qty * density).toFixed(6));
+    }
+    return null;
+  }, [editPkgSize, editPkgUnitSymbol, baseSymbol, itemConversionInput, units, conversionsList, editPkgDensityInput, selectedEditMeasureOption]);
 
   const activePackagings = useMemo(
     () => (isEdit ? packagingsList : pendingPackagings).filter((p) => p.is_active !== false),
@@ -352,11 +395,17 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
   }, [pkgUnitsPerParent, pkgParentId, activePackagings]);
 
   const handleAddPackaging = async () => {
-    const label = (pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel : pkgLabelPreset).trim();
-    if (!label) {
+    const baseLabel = (pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel : pkgLabelPreset).trim();
+    if (!baseLabel) {
       setPkgFeedback({ type: 'err', text: t('inventory.modal.packLabelRequired') });
       return;
     }
+
+    const measureSym = pkgDirectUnitSymbol || baseSymbol;
+    const label =
+      pkgFormMode === 'direct' && pkgDirectSize && !/\([^)]+\)\s*$/.test(baseLabel)
+        ? `${baseLabel} (${pkgDirectSize} ${measureSym})`
+        : baseLabel;
 
     const brand = formatProperNoun(pkgBrandInput || brandName || 'Generic') || 'Generic';
 
@@ -377,6 +426,10 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
         is_default: pkgIsDefault,
         is_active: true,
         usage_count: 0,
+        pendingDensity:
+          pkgFormMode === 'direct' && selectedAddMeasureOption?.requiresDensityPrompt && Number(pkgDensityInput) > 0
+            ? { from_unit: measureSym.toLowerCase(), to_unit: baseSymbol.toLowerCase(), multiplier: Number(pkgDensityInput) }
+            : null,
       };
       setPendingPackagings((prev) =>
         pkgIsDefault
@@ -386,6 +439,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       setShowAddPkgForm(false);
       setPkgCustomLabel('');
       setPkgDirectSize('');
+      setPkgDensityInput('');
       setPkgUnitsPerParent('');
       setPkgIsDefault(false);
       setPkgFeedback(null);
@@ -395,6 +449,28 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
     setSavingPkg(true);
     setPkgFeedback(null);
     try {
+      // If cross-dimension density was supplied inline, persist it to yatra_ingredient_unit_conversions first
+      if (pkgFormMode === 'direct' && selectedAddMeasureOption?.requiresDensityPrompt) {
+        const densityNum = Number(pkgDensityInput);
+        if (!Number.isFinite(densityNum) || densityNum <= 0) {
+          throw new Error(t('inventory.modal.densityRequired'));
+        }
+        const convRes = await fetch('/api/sops/conversions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            inventory_item_id: itemId,
+            from_unit: measureSym.toLowerCase(),
+            to_unit: baseSymbol.toLowerCase(),
+            conversion_factor: densityNum,
+            notes: `Cross-dimension packaging density (1 ${measureSym} = ${densityNum} ${baseSymbol})`,
+          }),
+        });
+        const convJson = await convRes.json().catch(() => ({}));
+        if (!convRes.ok) throw new Error(convJson.error || 'Failed to save density conversion');
+        await fetchConversions();
+      }
+
       const payload: Record<string, any> = {
         inventory_item_id: itemId,
         brand_name: brand,
@@ -424,12 +500,17 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       if (Array.isArray(data.packagings)) {
         setPackagingsList(data.packagings);
         onPackagingUpdated?.(itemId, data.packagings);
+        const createdPkg = data.packaging || data.packagings.find((x: any) => x.pack_unit_name === label);
+        if (pkgIsDefault && createdPkg?.id) {
+          setDefaultPurchaseUnitKey(`pkg:${createdPkg.id}`);
+        }
       } else {
         await fetchPackagings();
       }
       setShowAddPkgForm(false);
       setPkgCustomLabel('');
       setPkgDirectSize('');
+      setPkgDensityInput('');
       setPkgUnitsPerParent('');
       setPkgIsDefault(false);
       setPkgFeedback({ type: 'ok', text: t('inventory.modal.packSaved') });
@@ -507,6 +588,27 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
     setSavingPkg(true);
     setPkgFeedback(null);
     try {
+      if (editPkgMode === 'direct' && selectedEditMeasureOption?.requiresDensityPrompt) {
+        const densityNum = Number(editPkgDensityInput);
+        if (!Number.isFinite(densityNum) || densityNum <= 0) {
+          throw new Error(t('inventory.modal.densityRequired'));
+        }
+        const convRes = await fetch('/api/sops/conversions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            inventory_item_id: itemId,
+            from_unit: selectedEditMeasureOption.symbol.toLowerCase(),
+            to_unit: baseSymbol.toLowerCase(),
+            conversion_factor: densityNum,
+            notes: `Cross-dimension packaging density (1 ${selectedEditMeasureOption.symbol} = ${densityNum} ${baseSymbol})`,
+          }),
+        });
+        const convJson = await convRes.json().catch(() => ({}));
+        if (!convRes.ok) throw new Error(convJson.error || 'Failed to save density conversion');
+        await fetchConversions();
+      }
+
       const body: Record<string, any> = {
         id: pkg.id,
         pack_unit_name: editPkgName.trim(),
@@ -751,6 +853,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       setConfirmed(false);
       setSecondaryUnitId(item.secondary_unit_id || '');
       setConversionFactor(Number(item.conversion_factor) || 1);
+      setDefaultPurchaseUnitKey(item.default_purchase_unit_key || '');
       setStorageType(item.storage_type || 'Ambient');
       setMinimumStock(Number(item.minimum_stock) || 0);
       setPreferredStock(Number(item.preferred_stock) || 0);
@@ -779,6 +882,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       setUnitId('');
       setSecondaryUnitId('');
       setConversionFactor(1);
+      setDefaultPurchaseUnitKey('');
       setStorageType('Ambient');
       setMinimumStock(0);
       setPreferredStock(0);
@@ -909,6 +1013,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
         unit_id: unitId || null,
         secondary_unit_id: secondaryUnitId || null,
         conversion_factor: parsedFactor,
+        default_purchase_unit_key: defaultPurchaseUnitKey || null,
         storage_type: isFood ? storageType : 'Ambient',
         minimum_stock: finalMinStock,
         preferred_stock: preferredStock,
@@ -1001,7 +1106,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
         }
       }
 
-      // Keep custom default purchase unit synced to item_packaging_units (single source of truth, without creating duplicates)
+      // Keep custom default purchase unit synced to item_packaging_units ONLY when user chose defaultPurchaseUnitKey = 'secondary'
       if (savedId && !isSameUnit && secUnitObj && autoStdFactor === null && parsedFactor > 0) {
         const activeExisting = packagingsList.filter((p) => p.is_active !== false);
         const matchingByIdOrSize = activeExisting.find(
@@ -1020,14 +1125,44 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
               pack_unit_name: `${secUnitObj.name} (${formatSmartQty(parsedFactor, baseSymbol, 'en')})`,
               pack_unit_id: secUnitObj.id,
               pack_size_in_base_units: parsedFactor,
-              is_default: activeExisting.length === 0,
+              is_default: defaultPurchaseUnitKey === 'secondary',
             }),
           }).catch(() => {});
         }
       }
 
-      // Persist queued packaging units when creating a brand new item
+      // Sync item_packaging_units.is_default strictly with defaultPurchaseUnitKey on existing items
+      if (isEdit && savedId && packagingsList.length > 0) {
+        const targetPkgId = defaultPurchaseUnitKey.startsWith('pkg:') ? defaultPurchaseUnitKey.slice(4) : null;
+        for (const p of packagingsList.filter((x) => x.is_active !== false)) {
+          const shouldBeDef = Boolean(targetPkgId && p.id === targetPkgId);
+          if (Boolean(p.is_default) !== shouldBeDef) {
+            await fetch('/api/inventory/packaging', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: p.id, is_default: shouldBeDef }),
+            }).catch(() => {});
+          }
+        }
+      }
+
+      // Persist queued packaging units & pending densities when creating a brand new item
       if (!isEdit && savedId && pendingPackagings.length > 0) {
+        for (const p of pendingPackagings) {
+          if (p.pendingDensity) {
+            await fetch('/api/sops/conversions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                inventory_item_id: savedId,
+                from_unit: p.pendingDensity.from_unit,
+                to_unit: p.pendingDensity.to_unit,
+                conversion_factor: p.pendingDensity.multiplier,
+                notes: 'Cross-dimension packaging density',
+              }),
+            }).catch(() => {});
+          }
+        }
         const tempIdToReal = new Map<string, string>();
         for (const p of pendingPackagings) {
           const resolvedParent = p.parent_packaging_unit_id
@@ -1072,7 +1207,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-      <div className="bg-stone-50 rounded-2xl max-w-3xl w-full my-4 shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="bg-stone-50 rounded-2xl max-w-3xl w-full my-4 shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between bg-white shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1098,7 +1233,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
         </div>
 
         {/* Scrollable Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
+        <form id="item-modal-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 pb-6 space-y-4 text-xs">
           {errorMessage && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -1358,6 +1493,54 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
               </div>
             )}
 
+            {/* Default Purchase Unit Mode Selector */}
+            <div className="pt-3 border-t border-stone-100 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="font-semibold text-stone-800 text-xs">
+                  {t('inventory.modal.defaultPurchaseUnitLabel')}
+                </label>
+                <span className="text-[11px] text-stone-500">
+                  {defaultPurchaseUnitKey === 'ask'
+                    ? t('inventory.modal.defaultModeAskHint')
+                    : !defaultPurchaseUnitKey
+                    ? t('inventory.modal.defaultModeUnsetHint')
+                    : t('inventory.modal.defaultModeConfiguredHint')}
+                </span>
+              </div>
+              <select
+                value={defaultPurchaseUnitKey}
+                onChange={(e) => setDefaultPurchaseUnitKey(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-amber-500"
+              >
+                <option value="">{t('inventory.modal.defaultModeAutoLearn')}</option>
+                <option value="ask">{t('inventory.modal.defaultModeAskEveryTime')}</option>
+                {(() => {
+                  const sel = resolvePurchaseUnitSelection(
+                    itemConversionInput,
+                    units,
+                    displayedPackagings,
+                    locale,
+                    conversionsList
+                  );
+                  return sel.options.map((opt) => {
+                    const keyVal =
+                      opt.kind === 'packaging' && opt.packagingUnitId
+                        ? `pkg:${opt.packagingUnitId}`
+                        : opt.kind === 'base'
+                        ? 'base'
+                        : opt.kind === 'legacy_secondary'
+                        ? 'secondary'
+                        : `unit:${opt.shortSymbol}`;
+                    return (
+                      <option key={opt.key} value={keyVal}>
+                        {opt.label}
+                      </option>
+                    );
+                  });
+                })()}
+              </select>
+            </div>
+
             {/* Unified Purchase Packaging Definitions */}
             <div className="pt-3 border-t border-stone-100 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1589,13 +1772,13 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                                     className="w-full rounded border border-stone-300 px-2 py-1 text-xs bg-white"
                                   >
                                     <option value="">{t('inventory.modal.selectParentPack')}</option>
-                                    {displayedPackagings
-                                      .filter((x) => x.id !== pkg.id && x.is_active !== false)
-                                      .map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                          {p.pack_unit_name} ({formatSmartQty(Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)})
-                                        </option>
-                                      ))}
+                                      {displayedPackagings
+                                        .filter((x) => x.id !== pkg.id && x.is_active !== false)
+                                        .map((p) => (
+                                          <option key={p.id} value={p.id}>
+                                            {formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)}
+                                          </option>
+                                        ))}
                                   </select>
                                 </div>
                               </div>
@@ -1619,19 +1802,39 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                                     <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
                                       {t('inventory.modal.measureUnitLabel')}
                                     </label>
-                                    <select
-                                      value={editPkgUnitSymbol || baseSymbol}
-                                      onChange={(e) => setEditPkgUnitSymbol(e.target.value)}
-                                      className="w-full rounded border border-stone-300 px-2 py-1 text-xs bg-white"
-                                    >
-                                      {directSizeUnitOptions.map((sym) => (
-                                        <option key={sym} value={sym}>
-                                          {sym}
-                                        </option>
-                                      ))}
-                                    </select>
+                                      <select
+                                        value={editPkgUnitSymbol || baseSymbol}
+                                        onChange={(e) => {
+                                          setEditPkgUnitSymbol(e.target.value);
+                                          setEditPkgDensityInput('');
+                                        }}
+                                        className="w-full rounded border border-stone-300 px-2 py-1 text-xs bg-white"
+                                      >
+                                        {directSizeUnitOptions.map((opt) => (
+                                          <option key={opt.symbol} value={opt.symbol}>
+                                            {opt.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
                                   </div>
-                                </div>
+                                  {selectedEditMeasureOption?.requiresDensityPrompt && (
+                                    <div className="p-2 rounded bg-amber-50 border border-amber-200 flex flex-wrap items-center gap-2 text-[11px] text-amber-950">
+                                      <span className="font-semibold">
+                                        1 {selectedEditMeasureOption.symbol} =
+                                      </span>
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min="0.0001"
+                                        value={editPkgDensityInput}
+                                        onChange={(e) => setEditPkgDensityInput(e.target.value)}
+                                        placeholder="e.g. 920"
+                                        className="w-24 rounded border border-amber-300 bg-white px-2 py-1 text-xs font-mono"
+                                      />
+                                      <span className="font-semibold">{baseSymbol}</span>
+                                    </div>
+                                  )}
                                 {computedEditDirectBaseSize != null && (
                                   <div className="px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10px] font-mono font-semibold">
                                     1 {editPkgName || 'Unit'} = {formatSmartQty(computedEditDirectBaseSize, baseSymbol, locale, baseSymbolHi)}
@@ -1722,11 +1925,11 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                                     onChange={(e) => setRemapTargetId(e.target.value)}
                                     className="rounded border border-rose-300 bg-white px-2 py-1 text-[11px]"
                                   >
-                                    {otherActiveForRemap.map((alt) => (
-                                      <option key={alt.id} value={alt.id}>
-                                        {alt.pack_unit_name} ({formatSmartQty(Number(alt.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)})
-                                      </option>
-                                    ))}
+                                      {otherActiveForRemap.map((alt) => (
+                                        <option key={alt.id} value={alt.id}>
+                                          {formatPackagingOptionLabel(alt.pack_unit_name, Number(alt.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)}
+                                        </option>
+                                      ))}
                                   </select>
                                   <Button
                                     type="button"
@@ -1869,7 +2072,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                           <option value="">{t('inventory.modal.selectParentPack')}</option>
                           {activePackagings.map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.pack_unit_name} ({formatSmartQty(Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)})
+                              {formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)}
                             </option>
                           ))}
                         </select>
@@ -1897,15 +2100,37 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                         </label>
                         <select
                           value={pkgDirectUnitSymbol || baseSymbol}
-                          onChange={(e) => setPkgDirectUnitSymbol(e.target.value)}
+                          onChange={(e) => {
+                            setPkgDirectUnitSymbol(e.target.value);
+                            setPkgDensityInput('');
+                          }}
                           className="w-full rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs"
                         >
-                          {directSizeUnitOptions.map((sym) => (
-                            <option key={sym} value={sym}>
-                              {sym}
+                          {directSizeUnitOptions.map((opt) => (
+                            <option key={opt.symbol} value={opt.symbol}>
+                              {opt.label}
                             </option>
                           ))}
                         </select>
+                      </div>
+                    </div>
+                  )}
+
+                  {pkgFormMode === 'direct' && selectedAddMeasureOption?.requiresDensityPrompt && (
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 space-y-1.5 text-[11px] text-amber-950">
+                      <div className="font-semibold">{t('inventory.modal.densityPromptTitle')}</div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold">1 {selectedAddMeasureOption.symbol} =</span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.0001"
+                          value={pkgDensityInput}
+                          onChange={(e) => setPkgDensityInput(e.target.value)}
+                          placeholder="e.g. 920"
+                          className="w-28 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                        />
+                        <span className="font-mono font-bold">{baseSymbol}</span>
                       </div>
                     </div>
                   )}
@@ -2346,16 +2571,17 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
             </div>
           </section>
 
-          {/* Sticky Actions Footer */}
-          <div className="sticky -bottom-4 sm:-bottom-5 -mx-4 sm:-mx-5 px-4 sm:px-5 py-3 bg-white border-t border-stone-200 flex justify-end gap-2 shadow-sm">
-            <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
-              {t('inventory.modal.cancel')}
-            </Button>
-            <Button type="submit" variant="amber" disabled={saving}>
-              {saving ? t('inventory.modal.saving') : isEdit ? t('inventory.modal.saveChanges') : t('inventory.modal.save')}
-            </Button>
-          </div>
         </form>
+
+        {/* Non-overlapping Actions Footer */}
+        <div className="shrink-0 px-4 sm:px-5 py-3 bg-white border-t border-stone-200 flex justify-end gap-2 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
+            {t('inventory.modal.cancel')}
+          </Button>
+          <Button type="submit" form="item-modal-form" variant="amber" disabled={saving}>
+            {saving ? t('inventory.modal.saving') : isEdit ? t('inventory.modal.saveChanges') : t('inventory.modal.save')}
+          </Button>
+        </div>
       </div>
     </div>
   );

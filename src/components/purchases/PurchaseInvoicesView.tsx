@@ -1,7 +1,8 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Search, ChevronRight } from 'lucide-react';
+import { Search, ChevronRight, AlertTriangle } from 'lucide-react';
+import type { HistoricalLineAnomalyMeta } from '@/lib/purchases/price-anomaly';
 import { createClient } from '@/lib/supabase/client';
 import { useI18n } from '@/lib/i18n/context';
 import { useAppRole } from '@/components/layout/AppShell';
@@ -47,6 +48,18 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
   const [itemId,setItem] = useState('');
   const [vendorId,setVendor] = useState('');
   const [status,setStatus] = useState('');
+  const [anomaliesOnly, setAnomaliesOnly] = useState(false);
+  const [anomalyStats, setAnomalyStats] = useState<{
+    totalFlaggedLines: number;
+    anomalousPurchaseIds: string[];
+    anomaliesByLineId: Record<string, HistoricalLineAnomalyMeta>;
+    anomaliesByPurchaseId: Record<string, { count: number; maxDeviationRatio: number }>;
+  }>({
+    totalFlaggedLines: 0,
+    anomalousPurchaseIds: [],
+    anomaliesByLineId: {},
+    anomaliesByPurchaseId: {},
+  });
   const [page,setPage] = useState(0);
   const [expanded,setExpanded] = useState('');
   const [rows,setRows] = useState<Row[]>([]);
@@ -63,7 +76,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
   const shownColumns = item ? historyColumns : columns;
   const labelFor = (key:string) => t(['qty','rate','lineTotal'].includes(key) ? `purchases.invoices.${key}` : `purchases.invoices.table.${key}`);
   const period = useMemo(() => purchasePeriod(query,getTodayBusinessDate()),[query]);
-  const searchKey = JSON.stringify([itemId, vendorId, status, period, query, sort.field, sort.ascending, page, revision]);
+  const searchKey = JSON.stringify([itemId, vendorId, status, anomaliesOnly, anomalyStats.anomalousPurchaseIds.length, period, query, sort.field, sort.ascending, page, revision]);
   const busy = loadedSearch !== searchKey;
   const numeric = /^(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?$/i.test(query) ? Number(query.replace(/[^\d.]/g,'')) : null;
   const catalogue = useMemo(() => {
@@ -86,6 +99,24 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
   },[input]);
 
   useEffect(() => {
+    const abort = new AbortController();
+    fetch('/api/finance/purchases/anomalies', { signal: abort.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!abort.signal.aborted && json?.success) {
+          setAnomalyStats({
+            totalFlaggedLines: json.totalFlaggedLines || 0,
+            anomalousPurchaseIds: json.anomalousPurchaseIds || [],
+            anomaliesByLineId: json.anomaliesByLineId || {},
+            anomaliesByPurchaseId: json.anomaliesByPurchaseId || {},
+          });
+        }
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, [revision]);
+
+  useEffect(() => {
     setStats(null);
     if (!itemId) return;
     const abort = new AbortController();
@@ -102,6 +133,15 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     if (itemId) request = request.eq('item_id',itemId);
     if (vendorId) request = request.eq('vendor_id',vendorId);
     if (status) request = request.eq('payment_status',status);
+    if (anomaliesOnly) {
+      if (itemId) {
+        const lineIds = Object.keys(anomalyStats.anomaliesByLineId);
+        request = request.in('line_id', lineIds.length > 0 ? lineIds : ['00000000-0000-0000-0000-000000000000']);
+      } else {
+        const pIds = anomalyStats.anomalousPurchaseIds;
+        request = request.in('id', pIds.length > 0 ? pIds : ['00000000-0000-0000-0000-000000000000']);
+      }
+    }
     if (period) request = request.gte('purchase_date',period[0]).lte('purchase_date',period[1]);
     else if (query && !itemId && !vendorId) {
       const pattern = '"%' + query.replace(/[\\"]/g,'\\$&').replace(/[%_]/g,'\\$&') + '%"';
@@ -115,7 +155,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
         setRows((data || []) as Row[]); setCount(count || 0); setError(!!error); setLoadedSearch(searchKey);
       });
     return () => abort.abort();
-  },[itemId,vendorId,status,period,query,numeric,sort.field,sort.ascending,page,revision,searchKey]);
+  },[itemId,vendorId,status,anomaliesOnly,anomalyStats.anomalousPurchaseIds,anomalyStats.anomaliesByLineId,period,query,numeric,sort.field,sort.ascending,page,revision,searchKey]);
 
   const select = (id: string,kind:'item'|'vendor') => {
     if (['quantity','rate','line_amount'].includes(sort.field)) sort.change('purchase_date');
@@ -134,6 +174,26 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
         <select className="rounded-lg border border-stone-200 px-2 text-xs" value={status} aria-label={t('purchases.invoices.allStatuses')} onChange={e=>{setStatus(e.target.value);setPage(0);}}>
           <option value="">{t('purchases.invoices.allStatuses')}</option>{['unpaid','partial','settled','cancelled'].map(s=><option key={s} value={s}>{t(`purchases.bills.${s==='cancelled'?'cancelledBadge':s}`)}</option>)}
         </select>
+        <button
+          type="button"
+          onClick={() => { setAnomaliesOnly((v) => !v); setPage(0); }}
+          aria-pressed={anomaliesOnly}
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            anomaliesOnly
+              ? 'border-rose-400 bg-rose-600 text-white shadow-2xs'
+              : anomalyStats.totalFlaggedLines > 0
+              ? 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100'
+              : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+          }`}
+        >
+          <AlertTriangle size={14} />
+          <span>{t('purchases.invoices.anomaliesOnly')}</span>
+          {anomalyStats.totalFlaggedLines > 0 && (
+            <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${anomaliesOnly ? 'bg-white text-rose-700' : 'bg-rose-200/80 text-rose-900'}`}>
+              {anomalyStats.totalFlaggedLines}
+            </span>
+          )}
+        </button>
       </div>
       {period && <small>{formatDisplayDate(period[0],locale)} — {formatDisplayDate(period[1],locale)}</small>}
       {suggestions.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -222,13 +282,32 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
                 }
               }}
               onClick={()=>setExpanded(open?'':id)}>
-              <ChevronRight size={14} className={open?'rotate-90':''}/>{row.purchase_number}</button>{row.invoice_number && <small>{row.invoice_number}</small>}</td>
+              <ChevronRight size={14} className={open?'rotate-90':''}/>{row.purchase_number}</button>{row.invoice_number && <small className="mr-1.5">{row.invoice_number}</small>}
+              {(() => {
+                const lineAnom = row.line_id ? anomalyStats.anomaliesByLineId[row.line_id] : null;
+                const invAnom = !itemId ? anomalyStats.anomaliesByPurchaseId[row.id] : null;
+                if (lineAnom) {
+                  return (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800">
+                      <AlertTriangle size={10} /> {lineAnom.ratio.toFixed(2)}×
+                    </span>
+                  );
+                }
+                if (invAnom) {
+                  return (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800">
+                      <AlertTriangle size={10} /> {t('purchases.invoices.priceCheckBadge', { count: invAnom.count })}
+                    </span>
+                  );
+                }
+                return null;
+              })()}</td>
             <td className="p-1 font-medium"><button onClick={()=>select(row.vendor_id,'vendor')}>{locale==='hi' && row.vendor_name_hi || row.vendor_name}</button></td>
             <td className="p-1">{formatDisplayDate(row.purchase_date,locale)}</td>{item ? <>{[[labelFor('qty'),formatSmartQty(row.quantity || 0,rawUnit,locale,rawUnitHi)],[labelFor('rate'),formatSmartRate(row.rate || 0,rawUnit,locale,{forQty:row.quantity || 0,unitSymbolHi:rawUnitHi})],[labelFor('lineTotal'),formatINR(row.line_amount)]].map(([label,value])=><td key={label} className="p-1 tabular-nums"><small className="block text-stone-500 xl:hidden">{label}</small>{value}</td>)}</> : <><td className="p-1">{row.item_count} {t(row.item_count===1?'purchases.bills.singleItem':'purchases.bills.multipleItems')}</td>
             {numbers.map((n,i)=><td key={i} className="p-1 font-semibold tabular-nums"><small className="block font-normal text-stone-500 xl:hidden">{t(`purchases.invoices.table.${columns[i+4][1]}`)}</small>{formatINR(n)}</td>)}
             <td className="p-1"><span className="rounded bg-stone-100 px-1.5 py-1">{t(`purchases.bills.${row.payment_status==='cancelled'?'cancelledBadge':row.payment_status}`)}</span></td></>}
           </tr>
-          {open && <tr className="block xl:table-row"><td colSpan={shownColumns.length} className="block xl:table-cell"><PurchaseDetails invoice={row}>{full=><div className="flex flex-wrap gap-3 font-semibold text-amber-800">
+          {open && <tr className="block xl:table-row"><td colSpan={shownColumns.length} className="block xl:table-cell"><PurchaseDetails invoice={row} anomalyMap={anomalyStats.anomaliesByLineId}>{full=><div className="flex flex-wrap gap-3 font-semibold text-amber-800">
             {row.status!=='cancelled' && canEdit && <button onClick={()=>onEditInvoice?.(full)}>{t('purchases.bills.editPurchase')}</button>}
             {row.status!=='cancelled' && row.balance_due>0.01 && <button onClick={()=>onRecordPayment(row.vendor_id)}>{t('purchases.bills.recordPayment')}</button>}
             {row.status!=='cancelled' && canEdit && row.allocated_amount<=0.01 && <button onClick={()=>onCancelInvoice?.(full)}>{t('purchases.bills.cancelInvoice')}</button>}

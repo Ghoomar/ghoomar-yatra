@@ -391,7 +391,15 @@
     "enterInKg": "Enter in kg",
     "enterInL": "Enter in L",
     "enterInBase": "Enter in base unit",
-    "liveConversion": "Live: {entered} = {converted}"
+    "liveConversion": "Live: {entered} = {converted}",
+    "defaultPurchaseUnitLabel": "Default Purchase Unit Behavior",
+    "defaultModeAutoLearn": "Auto-learn on first purchase (Unset — ask once)",
+    "defaultModeAskEveryTime": "Ask every time (Always blank — never auto-learn)",
+    "defaultModeAskHint": "Opens blank in Add Purchase so staff always confirm pack/unit.",
+    "defaultModeUnsetHint": "First confirmed purchase will auto-save the chosen unit.",
+    "defaultModeConfiguredHint": "Pre-selected automatically in Add Purchase (protected from accidental overwrite).",
+    "densityPromptTitle": "Cross-dimension density needed to calculate base weight/volume:",
+    "densityRequired": "Please enter a valid positive density conversion (e.g. 920)."
   },
   "categories": {
     "title": "Inventory Categories",

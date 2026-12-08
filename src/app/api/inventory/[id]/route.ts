@@ -3,6 +3,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { canViewCosting } from '@/lib/rbac';
 import { calculateAllRecipes, resolveAllGroupWacs } from '@/lib/sops/costing';
+import { classifyHistoricalPurchaseAnomalies } from '@/lib/purchases/price-anomaly';
 
 export async function GET(
   request: NextRequest,
@@ -185,7 +186,26 @@ export async function GET(
       rate: hasCostAccess ? pl.rate : null,
       total_amount: hasCostAccess ? pl.total_amount : null,
       pack_rate: hasCostAccess ? pl.pack_rate : null,
+      anomalyMeta: null as any,
     }));
+
+    if (hasCostAccess && sanitizedPurchaseLines.length > 0) {
+      const { data: allItemRates } = await admin
+        .from('purchase_lines')
+        .select('id, item_id, quantity, rate, pack_rate, conversion_factor_snapshot, purchase:purchase_headers!inner(status)')
+        .eq('item_id', itemId)
+        .neq('purchase.status', 'cancelled')
+        .neq('purchase.status', 'draft');
+      const baseSym = (item as any).unit?.symbol || 'unit';
+      const anomalyMap = classifyHistoricalPurchaseAnomalies(
+        (allItemRates || []) as any[],
+        { [itemId]: baseSym }
+      );
+      sanitizedPurchaseLines = sanitizedPurchaseLines.map((pl: any) => ({
+        ...pl,
+        anomalyMeta: anomalyMap.get(String(pl.id)) || null,
+      }));
+    }
 
     let sanitizedMovements = (movementsRes.data || []).map((m: any) => ({
       ...m,

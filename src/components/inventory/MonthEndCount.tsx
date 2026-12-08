@@ -25,6 +25,7 @@ import { type ExplicitConversion } from '@/lib/sops/costing/units';
 import { formatSmartQty, formatSmartRate, convertForDisplay } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 import { countUnits, type CountSku, type CountPack, type CountUnit } from '@/lib/inventory/count-units';
+import type { HistoricalLineAnomalyMeta } from '@/lib/purchases/price-anomaly';
 import { useAppRole } from '@/components/layout/AppShell';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
@@ -165,6 +166,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [purchaseCache, setPurchaseCache] = useState<Record<string, MonthlyPurchaseResult>>({});
   const [loadingPurchases, setLoadingPurchases] = useState<Set<string>>(new Set());
   const [purchaseErrors, setPurchaseErrors] = useState<Record<string, string>>({});
+  const [anomalyByLineId, setAnomalyByLineId] = useState<Record<string, HistoricalLineAnomalyMeta>>({});
 
   // Requirement 2: Admin-Only Finalized Count Edit Modal State
   const [adminEditingRow, setAdminEditingRow] = useState<HistoryLine | null>(null);
@@ -218,6 +220,12 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     setAdminEditSuccess('');
     operation('history',{id:selectedCount}).then(rows => { if (active) { setHistory(rows); setHistoryError(false); } })
       .catch(() => { if (active) setHistoryError(true); });
+    fetch('/api/finance/purchases/anomalies')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active && json?.anomaliesByLineId) setAnomalyByLineId(json.anomaliesByLineId);
+      })
+      .catch(() => {});
     const onFocus = () => { if (active) refreshHistory(); };
     window.addEventListener('focus', onFocus);
     return () => { active=false; window.removeEventListener('focus', onFocus); };
@@ -773,8 +781,9 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                                 const refLabel = pl.invoice_number
                                   ? `${pl.purchase_number || ''} / ${pl.invoice_number}`.replace(/^ \/ /, '')
                                   : pl.purchase_number || '—';
+                                const anom = anomalyByLineId[pl.id];
                                 return (
-                                  <tr key={pl.id} className="hover:bg-stone-50/70">
+                                  <tr key={pl.id} className={anom ? 'bg-rose-50/70 hover:bg-rose-50' : 'hover:bg-stone-50/70'}>
                                     <td className="px-2.5 py-1.5 font-mono text-stone-700 whitespace-nowrap">
                                       {formatDisplayDate(pl.purchase_date, 'short')}
                                     </td>
@@ -784,7 +793,13 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                                       {formatSmartQty(pl.quantity, unitSym, locale, unitSymHi)}
                                     </td>
                                     <td className="px-2.5 py-1.5 text-right font-mono text-stone-600 whitespace-nowrap">
-                                      {pl.rate != null ? formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity, unitSymbolHi: unitSymHi }) : '—'}
+                                      <div>{pl.rate != null ? formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity, unitSymbolHi: unitSymHi }) : '—'}</div>
+                                      {anom && (
+                                        <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 mt-0.5">
+                                          <AlertTriangle className="h-2.5 w-2.5" />
+                                          {anom.ratio.toFixed(2)}× vs {formatINR(Math.round(anom.displayMedianBulkRate * 100) / 100)}/{anom.displayBulkUnit}
+                                        </span>
+                                      )}
                                     </td>
                                     <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-stone-900 whitespace-nowrap">
                                       {pl.total_amount != null ? formatINR(pl.total_amount) : '—'}
@@ -820,8 +835,9 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                             const refLabel = pl.invoice_number
                               ? `${pl.purchase_number || ''} / ${pl.invoice_number}`.replace(/^ \/ /, '')
                               : pl.purchase_number || '—';
+                            const anom = anomalyByLineId[pl.id];
                             return (
-                              <div key={pl.id} className="rounded-lg border border-stone-200 bg-white p-2.5 space-y-1">
+                              <div key={pl.id} className={`rounded-lg border p-2.5 space-y-1 ${anom ? 'border-rose-300 bg-rose-50/70' : 'border-stone-200 bg-white'}`}>
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="font-semibold text-stone-900 truncate">{vendorLabel}</span>
                                   <span className="font-mono font-bold text-stone-900 shrink-0">
@@ -835,6 +851,12 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                                     {pl.rate != null ? ` @ ${formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity, unitSymbolHi: unitSymHi })}` : ''}
                                   </span>
                                 </div>
+                                {anom && (
+                                  <div className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                                    <AlertTriangle className="h-2.5 w-2.5" />
+                                    {anom.ratio.toFixed(2)}× vs {formatINR(Math.round(anom.displayMedianBulkRate * 100) / 100)}/{anom.displayBulkUnit}
+                                  </div>
+                                )}
                               </div>
                             );
                           })}

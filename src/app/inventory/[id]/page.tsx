@@ -52,6 +52,7 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
   const [movementFilter, setMovementFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [anomaliesOnlyPurchases, setAnomaliesOnlyPurchases] = useState(false);
 
   const loadItemDetail = async () => {
     setLoading(true);
@@ -426,7 +427,25 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
 
             {/* Past Invoices Snapshot */}
             <div className="space-y-2">
-              <span className="text-xs font-bold text-stone-700 block">{t('inventory.detail.pastInvoices')}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-stone-700">{t('inventory.detail.pastInvoices')}</span>
+                {hasCostAccess && purchaseLines.some((pl: any) => pl.anomalyMeta) && (
+                  <button
+                    type="button"
+                    onClick={() => setAnomaliesOnlyPurchases((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                      anomaliesOnlyPurchases
+                        ? 'border-rose-500 bg-rose-600 text-white'
+                        : 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                    }`}
+                  >
+                    <AlertTriangle className="h-3 w-3" />
+                    <span>
+                      {t('purchases.invoices.anomaliesOnly')} ({purchaseLines.filter((pl: any) => pl.anomalyMeta).length})
+                    </span>
+                  </button>
+                )}
+              </div>
               {purchaseLines.length === 0 ? (
                 <p className="text-xs text-stone-400 italic p-2.5 bg-stone-50 rounded-lg">
                   {t('inventory.detail.noPurchases')}
@@ -443,8 +462,8 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">
-                      {purchaseLines.map((pl: any) => (
-                        <tr key={pl.id} className="hover:bg-stone-50/50">
+                      {(anomaliesOnlyPurchases ? purchaseLines.filter((pl: any) => pl.anomalyMeta) : purchaseLines).map((pl: any) => (
+                        <tr key={pl.id} className={pl.anomalyMeta ? 'bg-rose-50/70 hover:bg-rose-50' : 'hover:bg-stone-50/50'}>
                           <td className="py-2 px-2.5">
                             <span className="font-mono font-bold text-stone-900 block">
                               {pl.purchase?.purchase_number || 'INV'}
@@ -470,7 +489,13 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                           </td>
                           {hasCostAccess && (
                             <td className="py-2 px-2.5 text-right font-mono text-stone-900">
-                              {formatSmartRate(pl.rate || 0, rawUnitSymbol, locale, { forQty: Number(pl.quantity), unitSymbolHi: rawUnitSymbolHi })}
+                              <div>{formatSmartRate(pl.rate || 0, rawUnitSymbol, locale, { forQty: Number(pl.quantity), unitSymbolHi: rawUnitSymbolHi })}</div>
+                              {pl.anomalyMeta && (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 mt-0.5">
+                                  <AlertTriangle className="h-2.5 w-2.5" />
+                                  {pl.anomalyMeta.ratio.toFixed(2)}× vs {formatINR(Math.round(pl.anomalyMeta.displayMedianBulkRate * 100) / 100)}/{pl.anomalyMeta.displayBulkUnit}
+                                </span>
+                              )}
                             </td>
                           )}
                         </tr>

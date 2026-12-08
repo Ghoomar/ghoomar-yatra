@@ -7,6 +7,8 @@ import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/mas
 import { formatINR } from '@/lib/utils';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
+import type { HistoricalLineAnomalyMeta } from '@/lib/purchases/price-anomaly';
+import { AlertTriangle } from 'lucide-react';
 export interface PurchaseInvoiceRecord {
   id: string;
   purchase_number: string;
@@ -49,10 +51,32 @@ export interface PurchaseInvoiceRecord {
 }
 
 
-export function PurchaseDetails({ invoice, children }: { invoice: PurchaseInvoiceRecord; children?: (full: PurchaseInvoiceRecord) => React.ReactNode }) {
+export function PurchaseDetails({
+  invoice,
+  anomalyMap,
+  children,
+}: {
+  invoice: PurchaseInvoiceRecord;
+  anomalyMap?: Record<string, HistoricalLineAnomalyMeta>;
+  children?: (full: PurchaseInvoiceRecord) => React.ReactNode;
+}) {
   const { t, locale } = useI18n();
   const [lines, setLines] = useState<PurchaseInvoiceRecord['lines'] | null>(null);
   const [failed,setFailed] = useState(false);
+  const [fetchedAnomMap, setFetchedAnomMap] = useState<Record<string, HistoricalLineAnomalyMeta>>({});
+  const effectiveAnomalyMap = anomalyMap ?? fetchedAnomMap;
+
+  useEffect(() => {
+    if (anomalyMap !== undefined) return;
+    let active = true;
+    fetch('/api/finance/purchases/anomalies')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active && json?.anomaliesByLineId) setFetchedAnomMap(json.anomaliesByLineId);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [anomalyMap]);
   useEffect(() => {
     let active = true;
     setLines(null); setFailed(false);
@@ -85,12 +109,22 @@ export function PurchaseDetails({ invoice, children }: { invoice: PurchaseInvoic
         variant_name: l.variant_name,
       }, { locale });
       const rawUnit = l.raw_unit_symbol || l.unit_symbol || '';
-      return <div key={l.id} className="flex items-start justify-between gap-3 border-b border-stone-200 pb-1.5">
+      const anom = effectiveAnomalyMap?.[l.id];
+      return <div key={l.id} className={`flex items-start justify-between gap-3 border-b border-stone-200 pb-1.5 ${anom ? 'rounded-md bg-rose-50/80 px-2 py-1.5 border-rose-200' : ''}`}>
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
             <strong>{disp.canonicalName || l.item_name}</strong>
             {disp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{disp.brandLabel}</span>}
             <small className="font-mono text-stone-500">{l.item_code}</small>
+            {anom && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                <AlertTriangle className="h-3 w-3 shrink-0" />
+                {t('purchases.bills.anomalyLineBadge', {
+                  ratio: anom.ratio.toFixed(2),
+                  median: `${formatINR(Math.round(anom.displayMedianBulkRate * 100) / 100)}/${anom.displayBulkUnit}`,
+                })}
+              </span>
+            )}
           </div>
           <div>{formatSmartQty(l.quantity, rawUnit, locale, l.raw_unit_symbol_hi)} · {formatSmartRate(l.rate, rawUnit, locale, { forQty: l.quantity, unitSymbolHi: l.raw_unit_symbol_hi })}</div>
           {l.pack_unit_snapshot && <small>{disp.brandLabel ? `${disp.brandLabel} · ` : ''}{formatSmartQty(l.pack_quantity || 0, l.pack_unit_snapshot, locale)} · {formatSmartRate(l.pack_rate || 0, l.pack_unit_snapshot, locale, { scaleBaseSubUnit: false })}</small>}

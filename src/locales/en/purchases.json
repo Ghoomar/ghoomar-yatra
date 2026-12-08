@@ -183,7 +183,17 @@
     "refreshItemsUnits": "Refresh items & purchase units",
     "nestedBadge": "Nested",
     "addCustomOrNestedUnit": "Add Custom / Nested Packaging Unit",
-    "saveAndUseUnit": "Save & Use Unit"
+    "saveAndUseUnit": "Save & Use Unit",
+    "selectUnitShort": "Select Unit *",
+    "selectUnitRequired": "Please select a purchase unit for row #{row} ({item}).",
+    "lastRatePrefix": "Last",
+    "switchUnitBtn": "Switch to {unit}?",
+    "smallBaseUnitSection": "Small / Base Unit",
+    "anomalyConfirmTitle": "Confirm Unusual Price or Unit",
+    "anomalyConfirmSubtitle": "One or more rows differ strongly from your usual rate or look like a pack vs. bulk rate mismatch. Review below before saving.",
+    "goBackAndFix": "Go Back & Fix",
+    "confirmAndSaveBill": "Confirm & Save Bill",
+    "anomalyLineBadge": "{ratio}× vs median {median}"
   },
   "tabs": {
     "vendors": "Vendors",
@@ -223,7 +233,9 @@
     "unit": "Unit",
     "qty": "Qty",
     "rate": "Rate",
-    "lineTotal": "Total"
+    "lineTotal": "Total",
+    "anomaliesOnly": "Anomalies Only",
+    "priceCheckBadge": "{count} Price Check"
   },
   "vendors": {
     "title": "Vendors & Suppliers Directory",

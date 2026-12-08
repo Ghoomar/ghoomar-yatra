@@ -15,11 +15,22 @@ import {
 } from '@/lib/purchases/draft';
 import {
   PACKAGING_CONTAINER_PRESETS,
+  formatPackagingOptionLabel,
+  getCrossDimensionMeasureOptions,
   getItemPurchaseUnits,
   getStandardConversionFactor,
   getUnitDimensionSimple,
+  resolveConversionFactorToBase,
+  resolvePurchaseUnitSelection,
+  type CustomUnitConversionRow,
   type ResolvedPurchaseUnit,
 } from '@/lib/inventory/purchase-units';
+import {
+  evaluatePurchaseLineAnomaly,
+  type PriceStatsSummary,
+  type PurchaseLineAnomalyResult,
+  type SuggestedUnitSwitch,
+} from '@/lib/purchases/price-anomaly';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -66,7 +77,9 @@ export interface PurchaseLineForm {
   line_total?: string | number | null;
   line_notes?: string;
   previous_rate?: number;
+  previous_base_rate?: number;
   previous_date?: string;
+  unit_selection_pending?: boolean;
 }
 
 interface PurchaseModalProps {
@@ -145,6 +158,32 @@ export function PurchaseModal({
   const flushDraftRef = useRef<() => void>(() => {});
   const skipDraftFlushRef = useRef(false);
 
+  // Cross-dimension conversions (yatra_ingredient_unit_conversions) & median price stats
+  const [customConversions, setCustomConversions] = useState<CustomUnitConversionRow[]>([]);
+  const [itemStatsMap, setItemStatsMap] = useState<Record<string, PriceStatsSummary>>({});
+  const [pkgDensityInput, setPkgDensityInput] = useState('');
+  const [anomalyConfirmLines, setAnomalyConfirmLines] = useState<
+    Array<{ idx: number; itemName: string; analysis: PurchaseLineAnomalyResult }>
+  >([]);
+  const anomalyConfirmedRef = useRef(false);
+
+  // Lazy-fetch verified unit conversions & real-time item median rates whenever modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    Promise.all([
+      fetch('/api/sops/conversions').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/finance/purchases/anomalies').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([convJson, anomJson]) => {
+      if (!active) return;
+      if (convJson?.conversions) setCustomConversions(convJson.conversions);
+      if (anomJson?.itemStatsMap) setItemStatsMap(anomJson.itemStatsMap);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
   // Keep a local merged copy of packagingUnits so newly created packs appear immediately
   const [createdPackagings, setCreatedPackagings] = useState<any[]>([]);
   const allPackagingUnits = useMemo(() => {
@@ -215,6 +254,9 @@ export function PurchaseModal({
         const usePack = Boolean(l.pack_unit_snapshot);
         const qVal = usePack ? (l.pack_quantity ?? l.quantity) : l.quantity;
         const rVal = usePack ? (l.pack_rate ?? l.rate) : l.rate;
+        const convFactor = l.conversion_factor_snapshot ? Number(l.conversion_factor_snapshot) : 1;
+        const vMem = vendorPriceMemory[l.item_id];
+        const prevBaseRate = vMem?.rate && vMem.rate > 0 ? vMem.rate : undefined;
 
         const itemDisp = formatInventoryItemDisplay(matchedItem || { name: l.item_name, brand_name_snapshot: l.brand_name_snapshot }, { locale });
         return {
@@ -230,10 +272,14 @@ export function PurchaseModal({
           pack_unit: l.pack_unit_snapshot || baseUnitDisplay,
           pack_quantity: usePack ? String(qVal) : '',
           pack_rate: usePack ? String(rVal) : '',
-          conversion_factor: l.conversion_factor_snapshot ? Number(l.conversion_factor_snapshot) : 1,
+          conversion_factor: convFactor,
           quantity: String(l.quantity),
           rate: String(l.rate),
           line_total: l.total_amount ? String(l.total_amount) : '',
+          previous_base_rate: prevBaseRate,
+          previous_rate: prevBaseRate ? prevBaseRate * (usePack ? convFactor : 1) : undefined,
+          previous_date: vMem?.date,
+          unit_selection_pending: false,
         };
       });
       setLines(mappedLines);
@@ -394,6 +440,7 @@ export function PurchaseModal({
   useModalKeyboard(Boolean(brandSelectGroup), () => setBrandSelectGroup(null));
   useModalKeyboard(showNewItemModal, () => setShowNewItemModal(false));
   useModalKeyboard(showAddBrandModal, () => setShowAddBrandModal(false));
+  useModalKeyboard(anomalyConfirmLines.length > 0, () => setAnomalyConfirmLines([]));
 
   const brandDialogRef = useRef<HTMLDivElement>(null);
   const unitDialogRef = useRef<HTMLDivElement>(null);
@@ -506,21 +553,33 @@ export function PurchaseModal({
     const prevMemory = data;
     const nextLines = [...lines];
     const vendorMemory = vendorPriceMemory[variantItem.id];
+    const statsMem = itemStatsMap[variantItem.id];
 
-    // Determine canonical symbol and localized display symbol
     const canonicalUnit = (variantItem.unit?.symbol || 'kg').toLowerCase();
     const baseUnitDisplay =
       getLocalizedMasterSymbol(variantItem.unit, locale) ||
       variantItem.unit?.symbol ||
       (locale === 'hi' ? 'किग्रा' : 'kg');
 
-    // Determine default packaging (includes newly created units in allPackagingUnits)
-    const itemPkgs = allPackagingUnits.filter((p) => (p.inventory_item_id || p.item_id) === variantItem.id && p.is_active !== false);
-    const defaultPkg = itemPkgs.find((p) => p.is_default) || itemPkgs[0];
+    // Canonical per-base-unit reference rate (prevents Last: ₹34/g bug when toggling g <-> kg!)
+    const resolvedPrevBaseRate =
+      (vendorMemory?.rate && vendorMemory.rate > 0 ? vendorMemory.rate : null) ??
+      (prevMemory?.rate && Number(prevMemory.rate) > 0 ? Number(prevMemory.rate) : null) ??
+      (statsMem?.lastBaseRate && statsMem.lastBaseRate > 0 ? statsMem.lastBaseRate : null) ??
+      undefined;
+    const resolvedPrevDate = vendorMemory?.date || prevMemory?.purchase_date || statsMem?.lastDate || undefined;
+
+    const unitRes = resolvePurchaseUnitSelection(
+      variantItem,
+      units,
+      allPackagingUnits,
+      locale,
+      customConversions
+    );
 
     const varDisp = formatInventoryItemDisplay(variantItem, { locale });
     const grpName = parentGroup ? getLocalizedMasterName(parentGroup, locale) : varDisp.canonicalName;
-    let newLine: PurchaseLineForm = {
+    const newLine: PurchaseLineForm = {
       item_id: variantItem.id,
       item_name: varDisp.canonicalName || ((locale === 'hi' && variantItem.name_hi) ? variantItem.name_hi : variantItem.name),
       brand_name: varDisp.brandLabel || variantItem.brand_name || (locale === 'hi' ? 'सामान्य' : 'Generic'),
@@ -531,82 +590,38 @@ export function PurchaseModal({
       rate: '',
       pack_quantity: '',
       pack_rate: '',
+      previous_base_rate: resolvedPrevBaseRate,
+      previous_date: resolvedPrevDate,
     };
 
-    // Priority 1: Use previous purchase history memory for packaging unit & size
-    // (respecting active itemPkgs renames/updates and falling back if that unit was archived/deleted)
-    if (prevMemory) {
-      const activeMatchedPkg = prevMemory.packaging_unit_id
-        ? itemPkgs.find((p) => p.id === prevMemory.packaging_unit_id)
-        : null;
-
-      if (prevMemory.packaging_unit_id && !activeMatchedPkg) {
-        // Previously used packaging unit was archived/deleted; use current active default or base unit
-        if (defaultPkg) {
-          newLine.use_pack = true;
-          newLine.packaging_unit_id = defaultPkg.id;
-          newLine.pack_unit = defaultPkg.pack_unit_name || defaultPkg.packaging_name || `${defaultPkg.pack_size_in_base_units} ${baseUnitDisplay}`;
-          newLine.conversion_factor = Number(defaultPkg.pack_size_in_base_units) || 1;
-          newLine.previous_rate = defaultPkg.default_purchase_rate ? Number(defaultPkg.default_purchase_rate) : (vendorMemory ? vendorMemory.rate * newLine.conversion_factor : undefined);
-          newLine.previous_date = vendorMemory?.date || prevMemory.purchase_date;
-        } else {
-          newLine.use_pack = false;
-          newLine.conversion_factor = 1;
-          newLine.previous_rate = vendorMemory ? vendorMemory.rate : prevMemory.rate;
-          newLine.previous_date = prevMemory.purchase_date;
-        }
-      } else if (activeMatchedPkg) {
-        const effFactor = Number(activeMatchedPkg.pack_size_in_base_units) || Number(prevMemory.conversion_factor_snapshot) || 1;
-        newLine.use_pack = true;
-        newLine.packaging_unit_id = activeMatchedPkg.id;
-        newLine.pack_unit = activeMatchedPkg.pack_unit_name;
-        newLine.conversion_factor = effFactor;
-        newLine.previous_rate =
-          Math.abs(effFactor - Number(prevMemory.conversion_factor_snapshot || 0)) <= 0.001
-            ? (prevMemory.pack_rate || (vendorMemory ? vendorMemory.rate * effFactor : undefined))
-            : (vendorMemory ? vendorMemory.rate * effFactor : undefined);
-        newLine.previous_date = prevMemory.purchase_date;
-      } else if (prevMemory.pack_unit_snapshot && prevMemory.conversion_factor_snapshot && prevMemory.conversion_factor_snapshot > 0) {
-        newLine.use_pack = true;
-        newLine.pack_unit = prevMemory.pack_unit_snapshot;
-        newLine.conversion_factor = prevMemory.conversion_factor_snapshot;
-        newLine.packaging_unit_id = null;
-        newLine.previous_rate = prevMemory.pack_rate || (vendorMemory ? vendorMemory.rate * prevMemory.conversion_factor_snapshot : undefined);
-        newLine.previous_date = prevMemory.purchase_date;
-      } else {
-        newLine.use_pack = false;
-        newLine.conversion_factor = 1;
-        newLine.previous_rate = prevMemory.rate || (vendorMemory ? vendorMemory.rate : undefined);
-        newLine.previous_date = prevMemory.purchase_date;
-      }
-    } else if (defaultPkg) {
-      // Priority 2: Use default item packaging unit
-      newLine.use_pack = true;
-      newLine.packaging_unit_id = defaultPkg.id;
-      newLine.pack_unit = defaultPkg.pack_unit_name || defaultPkg.packaging_name || `${defaultPkg.pack_size_in_base_units} ${baseUnitDisplay}`;
-      newLine.conversion_factor = Number(defaultPkg.pack_size_in_base_units) || 1;
-      if (defaultPkg.default_purchase_rate) {
-        newLine.previous_rate = Number(defaultPkg.default_purchase_rate);
-      } else if (vendorMemory) {
-        newLine.previous_rate = vendorMemory.rate * newLine.conversion_factor;
-        newLine.previous_date = vendorMemory.date;
-      }
-    } else if (variantItem.secondary_unit_id && Number(variantItem.conversion_factor) > 0) {
-      // Priority 3: Legacy secondary unit
-      newLine.use_pack = true;
-      newLine.conversion_factor = Number(variantItem.conversion_factor);
-      newLine.pack_unit = variantItem.sec_unit?.symbol || 'Pack';
-      if (vendorMemory) {
-        newLine.previous_rate = vendorMemory.rate * newLine.conversion_factor;
-        newLine.previous_date = vendorMemory.date;
-      }
-    } else {
-      // Priority 4: Base unit
+    // Strict blank enforcement when default_purchase_unit_key is NULL ('auto_learn') or 'ask'
+    if (unitRes.selectionMode !== 'configured' || !unitRes.defaultOption) {
       newLine.use_pack = false;
+      newLine.packaging_unit_id = null;
+      newLine.pack_unit = '';
       newLine.conversion_factor = 1;
-      if (vendorMemory) {
-        newLine.previous_rate = vendorMemory.rate;
-        newLine.previous_date = vendorMemory.date;
+      newLine.unit_selection_pending = true;
+      newLine.previous_rate = resolvedPrevBaseRate;
+    } else {
+      const def = unitRes.defaultOption;
+      newLine.unit_selection_pending = false;
+      if (def.kind === 'base') {
+        newLine.use_pack = false;
+        newLine.packaging_unit_id = null;
+        newLine.conversion_factor = 1;
+        newLine.previous_rate = resolvedPrevBaseRate;
+      } else {
+        newLine.use_pack = true;
+        newLine.packaging_unit_id = def.packagingUnitId || null;
+        newLine.pack_unit =
+          def.kind === 'standard' || def.kind === 'converted' ? def.shortSymbol : def.label;
+        newLine.conversion_factor = def.factorToBase;
+        newLine.previous_rate =
+          def.defaultRate && def.defaultRate > 0
+            ? def.defaultRate
+            : resolvedPrevBaseRate
+            ? resolvedPrevBaseRate * def.factorToBase
+            : undefined;
       }
     }
 
@@ -849,36 +864,136 @@ export function PurchaseModal({
     }
   };
 
-  // Handler: Selecting any unified purchase unit (base / standard / packaging / legacy)
+  // Helper: Resolve previous_rate scaled dynamically to line's currently active unit
+  const getDisplayPreviousRate = (line: PurchaseLineForm): number | undefined => {
+    const conv = Number(line.conversion_factor) || 1;
+    if (line.previous_base_rate && line.previous_base_rate > 0) {
+      return line.use_pack ? line.previous_base_rate * conv : line.previous_base_rate;
+    }
+    if (line.previous_rate && line.previous_rate > 0) {
+      return line.previous_rate;
+    }
+    const stat = itemStatsMap[line.item_id] || (vendorPriceMemory[line.item_id] ? { lastBaseRate: vendorPriceMemory[line.item_id].rate } : null);
+    if (stat?.lastBaseRate && stat.lastBaseRate > 0) {
+      return line.use_pack ? stat.lastBaseRate * conv : stat.lastBaseRate;
+    }
+    return undefined;
+  };
+
+  // Helper: Analyze price & unit sanity for a given line
+  const analyzeLine = (line: PurchaseLineForm): PurchaseLineAnomalyResult => {
+    const itemObj = items.find((it) => it.id === line.item_id);
+    const q = Number(line.use_pack ? line.pack_quantity : line.quantity) || 0;
+    const r = Number(line.use_pack ? line.pack_rate : line.rate) || 0;
+    const conv = line.use_pack ? Number(line.conversion_factor) || 1 : 1;
+    const lineTotal =
+      line.line_total !== undefined && line.line_total !== null && line.line_total !== ''
+        ? Number(line.line_total)
+        : q * r;
+    const baseCanon = itemObj?.unit?.symbol || line.base_unit_canonical || 'unit';
+    const baseSymHi = itemObj?.unit?.symbol_hi || line.base_unit_symbol;
+    const unitLabel = line.unit_selection_pending
+      ? t('purchases.bills.selectUnitShort')
+      : line.use_pack
+      ? line.pack_unit || baseCanon
+      : line.base_unit_symbol || baseCanon;
+
+    const mem = itemStatsMap[line.item_id];
+    const vMem = vendorPriceMemory[line.item_id];
+    const baseStats: PriceStatsSummary = {
+      medianBaseRate: mem?.medianBaseRate ?? null,
+      lastBaseRate: vMem?.rate || line.previous_base_rate || mem?.lastBaseRate || null,
+      lastDate: vMem?.date || line.previous_date || mem?.lastDate || null,
+      sampleCount: mem?.sampleCount ?? (vMem?.rate ? 1 : 0),
+    };
+
+    const availableUnits = itemObj
+      ? getItemPurchaseUnits(itemObj, units, allPackagingUnits, locale, customConversions)
+      : [];
+
+    return evaluatePurchaseLineAnomaly({
+      item: itemObj,
+      baseSymbol: baseCanon,
+      baseSymbolHi: baseSymHi,
+      enteredQty: q,
+      enteredRate: r,
+      enteredTotal: lineTotal,
+      factorToBase: conv,
+      unitLabel,
+      isPackOrConverted: Boolean(line.use_pack),
+      stats: baseStats,
+      availableUnits,
+      locale,
+    });
+  };
+
+  // Handler: Selecting any unified purchase unit (base / standard / converted / packaging / legacy)
   const handleSelectResolvedUnit = (lineIdx: number, opt: ResolvedPurchaseUnit) => {
     const nextLines = [...lines];
     const line = nextLines[lineIdx];
     if (!line) return;
 
+    const prevQty = line.use_pack ? line.pack_quantity : line.quantity;
+    const prevRate = line.use_pack ? line.pack_rate : line.rate;
+    const prevBaseRate =
+      line.previous_base_rate ??
+      vendorPriceMemory[line.item_id]?.rate ??
+      itemStatsMap[line.item_id]?.lastBaseRate;
+
+    line.unit_selection_pending = false;
+    if (prevBaseRate && prevBaseRate > 0) {
+      line.previous_base_rate = prevBaseRate;
+    }
+
     if (opt.kind === 'base') {
       line.use_pack = false;
       line.is_custom_pack = false;
       line.packaging_unit_id = null;
+      line.pack_unit = line.base_unit_symbol || opt.shortSymbol;
       line.conversion_factor = 1;
-      if (line.pack_quantity && !line.quantity) line.quantity = line.pack_quantity;
-      if (line.pack_rate && !line.rate) line.rate = line.pack_rate;
+      line.quantity = prevQty ?? '';
+      line.rate = prevRate ?? '';
+      line.pack_quantity = '';
+      line.pack_rate = '';
+      line.previous_rate = prevBaseRate;
     } else {
       line.use_pack = true;
       line.is_custom_pack = false;
       line.packaging_unit_id = opt.packagingUnitId || null;
-      line.pack_unit = opt.kind === 'standard' ? opt.shortSymbol : opt.label;
+      line.pack_unit = opt.kind === 'standard' || opt.kind === 'converted' ? opt.shortSymbol : opt.shortSymbol || opt.label;
       line.conversion_factor = opt.factorToBase;
-      if (opt.defaultRate && opt.defaultRate > 0) {
-        line.previous_rate = opt.defaultRate;
-      }
-      if (line.quantity && !line.pack_quantity) line.pack_quantity = line.quantity;
-      if (line.rate && !line.pack_rate) line.pack_rate = line.rate;
+      line.pack_quantity = prevQty ?? '';
+      line.pack_rate = prevRate ?? '';
+      line.quantity = '';
+      line.rate = '';
+      line.previous_rate =
+        opt.defaultRate && opt.defaultRate > 0
+          ? opt.defaultRate
+          : prevBaseRate
+          ? prevBaseRate * opt.factorToBase
+          : undefined;
     }
 
     setLines(nextLines);
     setPkgCreatorOpen(false);
+    setPkgDensityInput('');
     setUnitSelectLineIndex(null);
     focusVisibleField(`[data-purchase-rate="${lineIdx}"]`);
+  };
+
+  // One-tap auto-fix switch (e.g. g -> kg or Packet -> kg)
+  const handleOneTapSwitchUnit = (lineIdx: number, switchTarget: SuggestedUnitSwitch) => {
+    const line = lines[lineIdx];
+    if (!line) return;
+    const itemObj = items.find((it) => it.id === line.item_id);
+    if (!itemObj) return;
+    const opts = getItemPurchaseUnits(itemObj, units, allPackagingUnits, locale, customConversions);
+    const matchedOpt =
+      opts.find((o) => o.key === switchTarget.optionKey) ||
+      opts.find((o) => o.shortSymbol.toLowerCase() === switchTarget.targetSymbol.toLowerCase());
+    if (matchedOpt) {
+      handleSelectResolvedUnit(lineIdx, matchedOpt);
+    }
   };
 
   // Handler: Create & immediately persist direct or nested custom packaging unit
@@ -888,14 +1003,26 @@ export function PurchaseModal({
     const itemObj = items.find((it) => it.id === line.item_id);
     const baseCanon = itemObj?.unit?.symbol || line.base_unit_canonical || 'unit';
 
-    const label = (pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel : pkgLabelPreset).trim();
-    if (!label) {
+    const baseLabel = (pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel : pkgLabelPreset).trim();
+    if (!baseLabel) {
       alert(t('inventory.modal.packLabelRequired'));
       return;
     }
 
+    const label =
+      pkgMode === 'direct' && pkgDirectSize && !/\([^)]+\)\s*$/.test(baseLabel)
+        ? `${baseLabel} (${pkgDirectSize} ${pkgDirectUnit || baseCanon})`
+        : baseLabel;
+
     const activeItemPacks = allPackagingUnits.filter(
       (p) => (p.inventory_item_id || p.item_id) === line.item_id && p.is_active !== false
+    );
+
+    const measureOpts = itemObj
+      ? getCrossDimensionMeasureOptions(itemObj, units, customConversions, locale)
+      : [];
+    const selectedMeasure = measureOpts.find(
+      (o) => o.symbol.toLowerCase() === (pkgDirectUnit || baseCanon).toLowerCase()
     );
 
     let computedBaseFactor = 0;
@@ -913,12 +1040,44 @@ export function PurchaseModal({
         alert(t('inventory.modal.packSizeRequired'));
         return;
       }
-      const stdF = getStandardConversionFactor(pkgDirectUnit, baseCanon);
-      computedBaseFactor = stdF !== null ? Number((num * stdF).toFixed(6)) : num;
+      const resolved = itemObj
+        ? resolveConversionFactorToBase(pkgDirectUnit || baseCanon, itemObj, units, customConversions)
+        : getStandardConversionFactor(pkgDirectUnit, baseCanon);
+      if (resolved !== null && resolved > 0) {
+        computedBaseFactor = Number((num * resolved).toFixed(6));
+      } else if (selectedMeasure?.requiresDensityPrompt && Number(pkgDensityInput) > 0) {
+        computedBaseFactor = Number((num * Number(pkgDensityInput)).toFixed(6));
+      } else {
+        alert(t('inventory.modal.densityRequired'));
+        return;
+      }
     }
 
     setPkgSaving(true);
     try {
+      if (pkgMode === 'direct' && selectedMeasure?.requiresDensityPrompt) {
+        const densityNum = Number(pkgDensityInput);
+        if (!Number.isFinite(densityNum) || densityNum <= 0) {
+          throw new Error(t('inventory.modal.densityRequired'));
+        }
+        const convRes = await fetch('/api/sops/conversions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            inventory_item_id: line.item_id,
+            from_unit: selectedMeasure.symbol.toLowerCase(),
+            to_unit: baseCanon.toLowerCase(),
+            conversion_factor: densityNum,
+            notes: `Cross-dimension packaging density (1 ${selectedMeasure.symbol} = ${densityNum} ${baseCanon})`,
+          }),
+        });
+        const convJson = await convRes.json().catch(() => ({}));
+        if (!convRes.ok) throw new Error(convJson.error || 'Failed to save density conversion');
+        if (convJson?.conversion) {
+          setCustomConversions((prev) => [...prev, convJson.conversion]);
+        }
+      }
+
       const payload: Record<string, any> = {
         inventory_item_id: line.item_id,
         brand_name: (line.brand_name || itemObj?.brand_name || 'Generic').trim(),
@@ -949,18 +1108,29 @@ export function PurchaseModal({
 
       const nextLines = [...lines];
       const target = nextLines[lineIdx];
+      const prevQty = target.use_pack ? target.pack_quantity : target.quantity;
+      const prevRate = target.use_pack ? target.pack_rate : target.rate;
+      const effConv = Number(createdPkg?.pack_size_in_base_units) || computedBaseFactor;
+
+      target.unit_selection_pending = false;
       target.use_pack = true;
       target.is_custom_pack = false;
       target.packaging_unit_id = createdPkg?.id || null;
       target.pack_unit = createdPkg?.pack_unit_name || label;
-      target.conversion_factor = Number(createdPkg?.pack_size_in_base_units) || computedBaseFactor;
-      if (target.quantity && !target.pack_quantity) target.pack_quantity = target.quantity;
-      if (target.rate && !target.pack_rate) target.pack_rate = target.rate;
+      target.conversion_factor = effConv;
+      target.pack_quantity = prevQty ?? '';
+      target.pack_rate = prevRate ?? '';
+      target.quantity = '';
+      target.rate = '';
+      if (target.previous_base_rate && target.previous_base_rate > 0) {
+        target.previous_rate = target.previous_base_rate * effConv;
+      }
 
       setLines(nextLines);
       setPkgCreatorOpen(false);
       setPkgCustomLabel('');
       setPkgDirectSize('');
+      setPkgDensityInput('');
       setPkgUnitsPerParent('');
       setUnitSelectLineIndex(null);
     } catch (err: any) {
@@ -1048,8 +1218,7 @@ export function PurchaseModal({
   };
 
   // Handler: Post / Save Purchase
-  const handleSubmitPurchase = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performSubmitPurchase = async () => {
     if (!selectedVendorId) {
       alert(t('purchases.bills.errSelectVendor'));
       return;
@@ -1065,13 +1234,18 @@ export function PurchaseModal({
       return;
     }
 
-    // Verify all lines have quantity and rate > 0
+    // Verify all lines have unit selected, quantity and rate > 0
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       const q = line.use_pack ? Number(line.pack_quantity) : Number(line.quantity);
       const r = line.use_pack ? Number(line.pack_rate) : Number(line.rate);
       if (!line.item_id) {
         alert(t('purchases.discovery.lineItem', { row: i + 1 }));
+        return;
+      }
+      if (line.unit_selection_pending) {
+        setErrorMessage(t('purchases.bills.selectUnitRequired', { row: i + 1, item: line.item_name || 'Item' }));
+        focusVisibleField(`[data-purchase-unit="${i}"]`);
         return;
       }
       if (isNaN(q) || q <= 0) {
@@ -1083,6 +1257,22 @@ export function PurchaseModal({
         return;
       }
     }
+
+    // 3-tier price & unit-confusion guardrail check (extreme deviations require one-click confirmation)
+    if (!anomalyConfirmedRef.current) {
+      const flagged: Array<{ idx: number; itemName: string; analysis: PurchaseLineAnomalyResult }> = [];
+      lines.forEach((l, idx) => {
+        const analysis = analyzeLine(l);
+        if (analysis.severity === 'extreme') {
+          flagged.push({ idx, itemName: l.item_name || l.group_name || 'Item', analysis });
+        }
+      });
+      if (flagged.length > 0) {
+        setAnomalyConfirmLines(flagged);
+        return;
+      }
+    }
+    anomalyConfirmedRef.current = false;
 
     setSaving(true);
     setErrorMessage(null);
@@ -1203,6 +1393,11 @@ export function PurchaseModal({
     }
   };
 
+  const handleSubmitPurchase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await performSubmitPurchase();
+  };
+
   const selectedVendor = vendors.find((v) => v.vendor_id === selectedVendorId);
 
   if (!isOpen) return null;
@@ -1218,7 +1413,7 @@ export function PurchaseModal({
         }
       }}
     >
-      <div className="bg-white rounded-xl max-w-3xl w-full shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="bg-white rounded-xl max-w-5xl xl:max-w-6xl w-[96vw] sm:w-[94vw] shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Header */}
         <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between gap-2 bg-stone-50 shrink-0">
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
@@ -1279,7 +1474,7 @@ export function PurchaseModal({
 
         {/* Content + Sticky Footer */}
         <form onSubmit={handleSubmitPurchase} className="flex-1 flex flex-col min-h-0">
-          <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3.5 text-xs">
+          <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-6 space-y-4 text-xs sm:text-sm">
           {errorMessage && (
             <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2 text-xs">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -1387,146 +1582,199 @@ export function PurchaseModal({
             ) : (
               <>
                 {/* 1. Desktop 5-Column Table View (Screen >= 640px) */}
-                <div className="hidden sm:block border border-stone-200 rounded-lg overflow-hidden bg-white">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold">
+                <div className="hidden sm:block border border-stone-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-stone-50 border-b border-stone-200 text-stone-700 font-semibold text-xs uppercase tracking-wide">
                       <tr>
                         <th className="py-2.5 px-3">{t('purchases.bills.particulars')}</th>
                         <th className="py-2.5 px-3 w-28">{t('purchases.bills.qty')}</th>
-                        <th className="py-2.5 px-3 w-32">{t('purchases.bills.unit')}</th>
-                        <th className="py-2.5 px-3 w-28">{t('purchases.bills.rate')}</th>
-                        <th className="py-2.5 px-3 w-32">{t('purchases.bills.lineTotal')}</th>
+                        <th className="py-2.5 px-3 w-44">{t('purchases.bills.unit')}</th>
+                        <th className="py-2.5 px-3 w-32">{t('purchases.bills.rate')}</th>
+                        <th className="py-2.5 px-3 w-36">{t('purchases.bills.lineTotal')}</th>
                         <th className="py-2.5 px-2 w-10 text-center"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">
                       {lines.map((line, idx) => {
-                        const q = Number(line.use_pack ? line.pack_quantity : line.quantity) || 0;
-                        const r = Number(line.use_pack ? line.pack_rate : line.rate) || 0;
-                        const conv = Number(line.conversion_factor) || 1;
-                        const baseQty = line.use_pack ? q * conv : q;
-                        const lineTotal = line.line_total !== undefined && line.line_total !== null && line.line_total !== ''
-                          ? Number(line.line_total)
-                          : q * r;
-                        const baseRate = baseQty > 0 ? lineTotal / baseQty : (line.use_pack && conv > 0 ? r / conv : r);
+                        const analysis = analyzeLine(line);
+                        const prevRateDisp = getDisplayPreviousRate(line);
+                        const activeUnitLabel = line.unit_selection_pending
+                          ? t('purchases.bills.selectUnitShort')
+                          : line.use_pack
+                          ? line.pack_unit
+                          : line.base_unit_symbol;
+                        const prevRateStr =
+                          prevRateDisp !== undefined && prevRateDisp > 0
+                            ? prevRateDisp >= 1
+                              ? formatINR(Math.round(prevRateDisp * 100) / 100)
+                              : `₹${parseFloat(prevRateDisp.toFixed(4))}`
+                            : null;
+                        const hasSubRow =
+                          Boolean(analysis.equivBulkText) ||
+                          Boolean(prevRateStr && !line.unit_selection_pending) ||
+                          Boolean(analysis.comparisonPillText) ||
+                          Boolean(analysis.warningMessage);
 
                         return (
-                          <tr key={idx} className="hover:bg-amber-50/20 transition-colors">
-                            {/* Particulars (Item & Brand) with tappable brand chip */}
-                            <td className="py-2 px-3 align-middle">
-                              <div className="flex items-center gap-1.5 truncate">
-                                <span className="font-bold text-stone-900 truncate">
-                                  {line.group_name || line.item_name}
-                                </span>
+                          <React.Fragment key={idx}>
+                            <tr className="hover:bg-amber-50/20 transition-colors">
+                              {/* Particulars (Item & Brand) with tappable brand chip */}
+                              <td className="py-2.5 px-3 align-middle">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="font-bold text-stone-900 text-sm truncate">
+                                    {line.group_name || line.item_name}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenBrandSelector(idx)}
+                                    className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-semibold shrink-0 flex items-center gap-1 transition-colors cursor-pointer border border-amber-300"
+                                    title={t('purchases.bills.selectBrand')}
+                                  >
+                                    <span>{!line.brand_name || line.brand_name === 'Generic' ? t('purchases.discovery.generic') : line.brand_name}</span>
+                                    <ChevronDown className="h-3 w-3 text-amber-700" />
+                                  </button>
+                                </div>
+                              </td>
+
+                              {/* Quantity Input */}
+                              <td className="py-2.5 px-3 align-middle">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  data-purchase-qty={idx}
+                                  value={line.use_pack ? (line.pack_quantity ?? '') : (line.quantity ?? '')}
+                                  onChange={(e) => handleQuantityChange(idx, e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      focusVisibleField(`[data-purchase-rate="${idx}"]`);
+                                    }
+                                  }}
+                                  placeholder={t('purchases.bills.enterQty')}
+                                  className="w-full h-11 rounded-lg border border-stone-300 px-2.5 text-stone-900 text-base font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 bg-white"
+                                />
+                              </td>
+
+                              {/* Unit Selector Button */}
+                              <td className="py-2.5 px-3 align-middle">
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenBrandSelector(idx)}
-                                  className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-semibold shrink-0 flex items-center gap-1 transition-colors cursor-pointer border border-amber-300"
-                                  title={t('purchases.bills.selectBrand')}
+                                  data-purchase-unit={idx}
+                                  onClick={() => setUnitSelectLineIndex(idx)}
+                                  className={`w-full h-11 px-2.5 rounded-lg border text-sm font-semibold flex items-center justify-between transition-colors ${
+                                    line.unit_selection_pending
+                                      ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-400/40 animate-pulse'
+                                      : 'border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100'
+                                  }`}
                                 >
-                                  <span>{!line.brand_name || line.brand_name === 'Generic' ? t('purchases.discovery.generic') : line.brand_name}</span>
-                                  <ChevronDown className="h-2.5 w-2.5 text-amber-700" />
+                                  <span className="truncate">{activeUnitLabel}</span>
+                                  <ChevronDown className="h-3.5 w-3.5 text-amber-700 shrink-0 ml-1" />
                                 </button>
-                              </div>
-                              {/* Subline helper */}
-                              {((line.use_pack && q > 0) || line.previous_rate) && (
-                                <div className="text-[10px] text-stone-500 pt-0.5 flex items-center gap-2">
-                                  {line.use_pack && q > 0 && (
-                                    <span className="font-mono text-amber-900">
-                                      ↳ {q} {line.pack_unit} = <strong>{formatSmartQty(baseQty, line.base_unit_canonical || line.base_unit_symbol, locale, line.base_unit_symbol)}</strong> @ {formatSmartRate(baseRate, line.base_unit_canonical || line.base_unit_symbol, locale, { forQty: baseQty, unitSymbolHi: line.base_unit_symbol })}
-                                    </span>
-                                  )}
-                                  {line.previous_rate && (
-                                    <span className="text-stone-400">
-                                      Last: {formatINR(line.previous_rate)}/{line.use_pack ? line.pack_unit : line.base_unit_symbol} {line.previous_date ? `(${line.previous_date})` : ''}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </td>
+                              </td>
 
-                            {/* Quantity Input */}
-                            <td className="py-2 px-3 align-middle">
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                data-purchase-qty={idx}
-                                value={line.use_pack ? (line.pack_quantity ?? '') : (line.quantity ?? '')}
-                                onChange={(e) => handleQuantityChange(idx, e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    focusVisibleField(`[data-purchase-rate="${idx}"]`);
-                                  }
-                                }}
-                                placeholder={t('purchases.bills.enterQty')}
-                                className="w-full rounded border border-stone-300 p-1.5 text-stone-900 text-xs font-semibold focus:outline-none focus:border-amber-500 bg-white"
-                              />
-                            </td>
+                              {/* Rate Input */}
+                              <td className="py-2.5 px-3 align-middle">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  data-purchase-rate={idx}
+                                  value={line.use_pack ? (line.pack_rate ?? '') : (line.rate ?? '')}
+                                  onChange={(e) => handleRateChange(idx, e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      focusVisibleField(`[data-purchase-amount="${idx}"]`);
+                                    }
+                                  }}
+                                  placeholder={t('purchases.bills.enterRate')}
+                                  className="w-full h-11 rounded-lg border border-stone-300 px-2.5 text-stone-900 text-base font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 bg-white"
+                                />
+                              </td>
 
-                            {/* Unit Selector Button */}
-                            <td className="py-2 px-3 align-middle">
-                              <button
-                                type="button"
-                                data-purchase-unit={idx}
-                                onClick={() => setUnitSelectLineIndex(idx)}
-                                className="w-full px-2 py-1.5 rounded border border-amber-300 bg-amber-50/70 text-amber-900 text-xs font-semibold hover:bg-amber-100 flex items-center justify-between transition-colors"
-                              >
-                                <span className="truncate">{line.use_pack ? line.pack_unit : line.base_unit_symbol}</span>
-                                <ChevronDown className="h-3 w-3 text-amber-700 shrink-0 ml-1" />
-                              </button>
-                            </td>
+                              {/* Line Amount Input (Editable!) */}
+                              <td className="py-2.5 px-3 align-middle">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  data-purchase-amount={idx}
+                                  value={line.line_total ?? ''}
+                                  onChange={(e) => handleTotalChange(idx, e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      focusVisibleField('[data-purchase-add-item]');
+                                    }
+                                  }}
+                                  placeholder="0.00"
+                                  className="w-full h-11 rounded-lg border border-amber-300 bg-amber-50/30 px-2.5 text-stone-900 text-base font-bold tabular-nums text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                                />
+                              </td>
 
-                            {/* Rate Input */}
-                            <td className="py-2 px-3 align-middle">
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                data-purchase-rate={idx}
-                                value={line.use_pack ? (line.pack_rate ?? '') : (line.rate ?? '')}
-                                onChange={(e) => handleRateChange(idx, e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    focusVisibleField(`[data-purchase-amount="${idx}"]`);
-                                  }
-                                }}
-                                placeholder={t('purchases.bills.enterRate')}
-                                className="w-full rounded border border-stone-300 p-1.5 text-stone-900 text-xs font-semibold focus:outline-none focus:border-amber-500 bg-white"
-                              />
-                            </td>
+                              {/* Delete Action */}
+                              <td className="py-2.5 px-2 align-middle text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                                  className="text-stone-400 hover:text-rose-600 p-1.5 rounded transition-colors"
+                                  title={t('purchases.bills.delete')}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </td>
+                            </tr>
 
-                            {/* Line Amount Input (Editable!) */}
-                            <td className="py-2 px-3 align-middle">
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                data-purchase-amount={idx}
-                                value={line.line_total ?? ''}
-                                onChange={(e) => handleTotalChange(idx, e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    focusVisibleField('[data-purchase-add-item]');
-                                  }
-                                }}
-                                placeholder="0.00"
-                                className="w-full rounded border border-amber-300 bg-amber-50/30 p-1.5 text-stone-900 text-xs font-bold text-right focus:outline-none focus:border-amber-500"
-                              />
-                            </td>
+                            {/* Full-width single-line high-contrast helper & anomaly sub-row */}
+                            {hasSubRow && (
+                              <tr className={analysis.severity === 'extreme' ? 'bg-rose-50/70' : analysis.severity === 'notable' ? 'bg-amber-50/50' : 'bg-stone-50/50'}>
+                                <td colSpan={6} className="px-3 py-1.5 border-t border-stone-100/80">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-stone-700 tabular-nums">
+                                    <div className="flex flex-wrap items-center gap-3">
+                                      {analysis.equivBulkText && (
+                                        <span className="font-mono text-amber-950 font-semibold">
+                                          {analysis.equivBulkText}
+                                        </span>
+                                      )}
+                                      {prevRateStr && !line.unit_selection_pending && (
+                                        <span className="text-stone-700">
+                                          {t('purchases.bills.lastRatePrefix')}: <strong className="text-stone-900">{prevRateStr}/{activeUnitLabel}</strong>
+                                          {line.previous_date ? <span className="text-stone-500 ml-1">({line.previous_date})</span> : null}
+                                        </span>
+                                      )}
+                                      {analysis.comparisonPillText && analysis.severity !== 'extreme' && (
+                                        <span
+                                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                                            analysis.severity === 'notable'
+                                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                              : 'bg-stone-100 text-stone-700 border-stone-200'
+                                          }`}
+                                        >
+                                          {analysis.comparisonPillText}
+                                        </span>
+                                      )}
+                                    </div>
 
-                            {/* Delete Action */}
-                            <td className="py-2 px-2 align-middle text-center">
-                              <button
-                                type="button"
-                                onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                                className="text-stone-400 hover:text-rose-600 p-1 rounded transition-colors"
-                                title={t('purchases.bills.delete')}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </td>
-                          </tr>
+                                    {analysis.severity === 'extreme' && analysis.warningMessage && (
+                                      <div className="flex flex-wrap items-center gap-2 text-rose-800 font-semibold text-sm">
+                                        <span className="inline-flex items-center gap-1">
+                                          <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                                          {analysis.warningMessage}
+                                        </span>
+                                        {analysis.suggestedUnitSwitch && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOneTapSwitchUnit(idx, analysis.suggestedUnitSwitch!)}
+                                            className="px-2.5 py-1 rounded-md bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                                          >
+                                            {t('purchases.bills.switchUnitBtn', { unit: analysis.suggestedUnitSwitch.targetSymbol })}
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
                         );
                       })}
                     </tbody>
@@ -1534,115 +1782,160 @@ export function PurchaseModal({
                 </div>
 
                 {/* 2. Mobile 2x2 Grid View (Screen < 640px) */}
-                <div className="block sm:hidden divide-y divide-stone-200 border border-stone-200 rounded-lg bg-stone-50/40 overflow-hidden">
+                <div className="block sm:hidden divide-y divide-stone-200 border border-stone-200 rounded-xl bg-stone-50/40 overflow-hidden">
                   {lines.map((line, idx) => {
-                    const q = Number(line.use_pack ? line.pack_quantity : line.quantity) || 0;
-                    const r = Number(line.use_pack ? line.pack_rate : line.rate) || 0;
-                    const conv = Number(line.conversion_factor) || 1;
-                    const baseQty = line.use_pack ? q * conv : q;
-                    const lineTotal = line.line_total !== undefined && line.line_total !== null && line.line_total !== ''
-                      ? Number(line.line_total)
-                      : q * r;
-                    const baseRate = baseQty > 0 ? lineTotal / baseQty : (line.use_pack && conv > 0 ? r / conv : r);
+                    const analysis = analyzeLine(line);
+                    const prevRateDisp = getDisplayPreviousRate(line);
+                    const activeUnitLabel = line.unit_selection_pending
+                      ? t('purchases.bills.selectUnitShort')
+                      : line.use_pack
+                      ? line.pack_unit
+                      : line.base_unit_symbol;
+                    const prevRateStr =
+                      prevRateDisp !== undefined && prevRateDisp > 0
+                        ? prevRateDisp >= 1
+                          ? formatINR(Math.round(prevRateDisp * 100) / 100)
+                          : `₹${parseFloat(prevRateDisp.toFixed(4))}`
+                        : null;
 
                     return (
-                      <div key={idx} className="p-3 space-y-2 bg-white">
+                      <div key={idx} className="p-3.5 space-y-2.5 bg-white">
                         {/* Row 1: Item Name + Brand chip + Delete button */}
-                        <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 truncate flex-1 min-w-0">
-                            <span className="font-bold text-stone-900 text-xs truncate">
+                            <span className="font-bold text-stone-900 text-sm truncate">
                               {line.group_name || line.item_name}
                             </span>
                             <button
                               type="button"
                               onClick={() => handleOpenBrandSelector(idx)}
-                              className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-semibold shrink-0 flex items-center gap-1 transition-colors cursor-pointer border border-amber-300"
+                              className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-semibold shrink-0 flex items-center gap-1 transition-colors cursor-pointer border border-amber-300"
                             >
                               <span>{!line.brand_name || line.brand_name === 'Generic' ? t('purchases.discovery.generic') : line.brand_name}</span>
-                              <ChevronDown className="h-2.5 w-2.5 text-amber-700" />
+                              <ChevronDown className="h-3 w-3 text-amber-700" />
                             </button>
                           </div>
                           <button
                             type="button"
                             onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                            className="text-stone-400 hover:text-rose-600 p-1 rounded transition-colors shrink-0"
+                            className="text-stone-400 hover:text-rose-600 p-1.5 rounded transition-colors shrink-0"
                             title={t('purchases.bills.delete')}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
 
-                        {/* Row 2: 2x2 grid (Qty + Unit; Rate + Total) */}
-                        <div className="grid grid-cols-2 gap-2 pt-0.5">
+                        {/* Row 2: 2x2 grid (Qty + Unit; Rate + Total) with 48px touch targets */}
+                        <div className="grid grid-cols-2 gap-2.5 pt-0.5">
                           <div>
-                            <label className="text-[10px] font-semibold text-stone-500 mb-0.5 block">
+                            <label className="text-[13px] font-semibold text-stone-700 mb-1 block">
                               {t('purchases.bills.qty')}
                             </label>
                             <input
                               type="text"
                               inputMode="decimal"
+                              data-purchase-qty={idx}
                               value={line.use_pack ? (line.pack_quantity ?? '') : (line.quantity ?? '')}
                               onChange={(e) => handleQuantityChange(idx, e.target.value)}
                               placeholder="0"
-                              className="w-full rounded border border-stone-300 p-1.5 text-stone-900 text-xs font-semibold focus:outline-none focus:border-amber-500 bg-white"
+                              className="w-full min-h-[48px] rounded-lg border border-stone-300 px-3 text-stone-900 text-base font-semibold tabular-nums focus:outline-none focus:border-amber-500 bg-white"
                             />
                           </div>
 
                           <div>
-                            <label className="text-[10px] font-semibold text-stone-500 mb-0.5 block">
+                            <label className="text-[13px] font-semibold text-stone-700 mb-1 block">
                               {t('purchases.bills.unit')}
                             </label>
                             <button
                               type="button"
+                              data-purchase-unit={idx}
                               onClick={() => setUnitSelectLineIndex(idx)}
-                              className="w-full px-2 py-1.5 rounded border border-amber-300 bg-amber-50/70 text-amber-900 text-xs font-semibold hover:bg-amber-100 flex items-center justify-between transition-colors"
+                              className={`w-full min-h-[48px] px-3 rounded-lg border text-base font-semibold flex items-center justify-between transition-colors ${
+                                line.unit_selection_pending
+                                  ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-400/40'
+                                  : 'border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100'
+                              }`}
                             >
-                              <span className="truncate">{line.use_pack ? line.pack_unit : line.base_unit_symbol}</span>
-                              <ChevronDown className="h-3 w-3 text-amber-700 shrink-0 ml-1" />
+                              <span className="truncate">{activeUnitLabel}</span>
+                              <ChevronDown className="h-4 w-4 text-amber-700 shrink-0 ml-1" />
                             </button>
                           </div>
 
                           <div>
-                            <label className="text-[10px] font-semibold text-stone-500 mb-0.5 block">
-                              {t('purchases.bills.rate')} (₹)
+                            <label className="text-[13px] font-semibold text-stone-700 mb-1 block">
+                              {t('purchases.bills.rate')}
                             </label>
                             <input
                               type="text"
                               inputMode="decimal"
+                              data-purchase-rate={idx}
                               value={line.use_pack ? (line.pack_rate ?? '') : (line.rate ?? '')}
                               onChange={(e) => handleRateChange(idx, e.target.value)}
                               placeholder="0.00"
-                              className="w-full rounded border border-stone-300 p-1.5 text-stone-900 text-xs font-semibold focus:outline-none focus:border-amber-500 bg-white"
+                              className="w-full min-h-[48px] rounded-lg border border-stone-300 px-3 text-stone-900 text-base font-semibold tabular-nums focus:outline-none focus:border-amber-500 bg-white"
                             />
                           </div>
 
                           <div>
-                            <label className="text-[10px] font-semibold text-stone-500 mb-0.5 block">
-                              {t('purchases.bills.amount')} (₹)
+                            <label className="text-[13px] font-semibold text-stone-700 mb-1 block">
+                              {t('purchases.bills.amount')}
                             </label>
                             <input
                               type="text"
                               inputMode="decimal"
+                              data-purchase-amount={idx}
                               value={line.line_total ?? ''}
                               onChange={(e) => handleTotalChange(idx, e.target.value)}
                               placeholder="0.00"
-                              className="w-full rounded border border-amber-300 bg-amber-50/30 p-1.5 text-stone-900 text-xs font-bold text-right focus:outline-none focus:border-amber-500"
+                              className="w-full min-h-[48px] rounded-lg border border-amber-300 bg-amber-50/30 px-3 text-stone-900 text-base font-bold tabular-nums text-right focus:outline-none focus:border-amber-500"
                             />
                           </div>
                         </div>
 
-                        {/* Row 3: Subline helper (hidden if qty <= 0 and no previous rate) */}
-                        {((line.use_pack && q > 0) || line.previous_rate) && (
-                          <div className="flex items-center justify-between text-[10px] text-stone-500 pt-1 border-t border-stone-100">
-                            {line.use_pack && q > 0 ? (
-                              <span className="font-mono text-amber-900 truncate">
-                                ↳ {q} {line.pack_unit} = <strong>{formatSmartQty(baseQty, line.base_unit_canonical || line.base_unit_symbol, locale, line.base_unit_symbol)}</strong> @ {formatSmartRate(baseRate, line.base_unit_canonical || line.base_unit_symbol, locale, { forQty: baseQty, unitSymbolHi: line.base_unit_symbol })}
-                              </span>
-                            ) : <span />}
-                            {line.previous_rate && (
-                              <span className="text-stone-400 shrink-0 ml-2">
-                                Last: {formatINR(line.previous_rate)}/{line.use_pack ? line.pack_unit : line.base_unit_symbol}
-                              </span>
+                        {/* Row 3: Subline helper + anomaly warning */}
+                        {(analysis.equivBulkText || (prevRateStr && !line.unit_selection_pending) || analysis.comparisonPillText || analysis.warningMessage) && (
+                          <div className="space-y-1.5 pt-2 border-t border-stone-100 text-xs sm:text-sm font-medium text-stone-700 tabular-nums">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              {analysis.equivBulkText ? (
+                                <span className="font-mono text-amber-950 font-semibold">
+                                  {analysis.equivBulkText}
+                                </span>
+                              ) : <span />}
+                              {prevRateStr && !line.unit_selection_pending && (
+                                <span className="text-stone-700 shrink-0">
+                                  {t('purchases.bills.lastRatePrefix')}: <strong className="text-stone-900">{prevRateStr}/{activeUnitLabel}</strong>
+                                </span>
+                              )}
+                            </div>
+                            {analysis.comparisonPillText && analysis.severity !== 'extreme' && (
+                              <div>
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                                    analysis.severity === 'notable'
+                                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                      : 'bg-stone-100 text-stone-700 border-stone-200'
+                                  }`}
+                                >
+                                  {analysis.comparisonPillText}
+                                </span>
+                              </div>
+                            )}
+                            {analysis.severity === 'extreme' && analysis.warningMessage && (
+                              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 space-y-1.5">
+                                <div className="flex items-start gap-1.5 font-semibold text-xs leading-snug">
+                                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                                  <span>{analysis.warningMessage}</span>
+                                </div>
+                                {analysis.suggestedUnitSwitch && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOneTapSwitchUnit(idx, analysis.suggestedUnitSwitch!)}
+                                    className="px-3 py-1.5 rounded-md bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold shadow-2xs transition-colors"
+                                  >
+                                    {t('purchases.bills.switchUnitBtn', { unit: analysis.suggestedUnitSwitch.targetSymbol })}
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
                         )}
@@ -1658,12 +1951,11 @@ export function PurchaseModal({
                       size="sm"
                       onClick={() => {
                         setActiveLineIndex(lines.length);
-
                         setShowItemSearch(true);
                       }}
-                      className="w-full justify-center gap-1.5 text-xs font-bold py-2 shadow-xs"
+                      className="w-full justify-center gap-1.5 min-h-[44px] text-sm font-bold shadow-xs"
                     >
-                      <Plus className="h-3.5 w-3.5" /> {t('purchases.bills.addItem')}
+                      <Plus className="h-4 w-4" /> {t('purchases.bills.addItem')}
                     </Button>
                   </div>
                 </div>
@@ -1671,10 +1963,23 @@ export function PurchaseModal({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-4 items-end justify-end border-t border-stone-200 pt-3">
-            <span>{t('purchases.discovery.subtotal')} <strong>{formatINR(invoiceTotal)}</strong></span>
-            <label>{t('purchases.discovery.freight')} <input type="number" min="0" step="0.01" value={freight}
-              onChange={e => setFreight(e.target.value)} placeholder="0" className="w-24 rounded border p-1.5 text-right" /></label>
+          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 sm:gap-5 items-stretch sm:items-center justify-end border-t border-stone-200 pt-3 pb-2 text-sm">
+            <div className="flex items-center justify-between sm:justify-end gap-2">
+              <span className="text-stone-600 font-medium">{t('purchases.discovery.subtotal')}</span>
+              <strong className="text-stone-900 tabular-nums">{formatINR(invoiceTotal)}</strong>
+            </div>
+            <label className="flex items-center justify-between sm:justify-end gap-2">
+              <span className="text-stone-700 font-semibold">{t('purchases.discovery.freight')}</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={freight}
+                onChange={e => setFreight(e.target.value)}
+                placeholder="0"
+                className="w-32 sm:w-28 min-h-[44px] sm:min-h-[38px] rounded-lg border border-stone-300 px-3 py-1.5 text-base sm:text-sm font-semibold text-right tabular-nums bg-white focus:outline-none focus:border-amber-500"
+              />
+            </label>
           </div>
           {matches.length > 0 && <aside className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3" role="alert">
             <strong>{t('purchases.discovery.duplicate')}</strong>
@@ -1997,12 +2302,19 @@ export function PurchaseModal({
         const activeLine = lines[unitSelectLineIndex];
         const lineItem = items.find((it) => it.id === activeLine?.item_id);
         const resolvedUnits = lineItem
-          ? getItemPurchaseUnits(lineItem, units, allPackagingUnits, locale)
+          ? getItemPurchaseUnits(lineItem, units, allPackagingUnits, locale, customConversions)
           : [];
+        const primaryUnits = resolvedUnits.filter((u) => u.tier === 'primary');
+        const baseUnits = resolvedUnits.filter((u) => u.tier === 'base');
         const baseSym = lineItem?.unit?.symbol || activeLine?.base_unit_canonical || 'unit';
         const baseDim = getUnitDimensionSimple(baseSym);
-        const directMeasureOpts =
-          baseDim === 'mass' ? ['g', 'kg', 'mg'] : baseDim === 'volume' ? ['ml', 'L'] : ['pcs', 'dozen'];
+        const directMeasureOpts = lineItem
+          ? getCrossDimensionMeasureOptions(lineItem, units, customConversions, locale)
+          : [];
+        const selectedMeasureOpt =
+          directMeasureOpts.find(
+            (o) => o.symbol.toLowerCase() === (pkgDirectUnit || baseSym).toLowerCase()
+          ) || null;
         const activePacksForNest = allPackagingUnits.filter(
           (p) => (p.inventory_item_id || p.item_id) === activeLine?.item_id && p.is_active !== false
         );
@@ -2010,8 +2322,15 @@ export function PurchaseModal({
         const previewDirectSize = (() => {
           const n = Number(pkgDirectSize);
           if (!Number.isFinite(n) || n <= 0) return null;
-          const std = getStandardConversionFactor(pkgDirectUnit || baseSym, baseSym);
-          return std !== null ? Number((n * std).toFixed(6)) : n;
+          const conv = lineItem
+            ? resolveConversionFactorToBase(pkgDirectUnit || baseSym, lineItem, units, customConversions)
+            : getStandardConversionFactor(pkgDirectUnit || baseSym, baseSym);
+          if (conv !== null && conv > 0) return Number((n * conv).toFixed(6));
+          const density = Number(pkgDensityInput);
+          if (selectedMeasureOpt?.requiresDensityPrompt && Number.isFinite(density) && density > 0) {
+            return Number((n * density).toFixed(6));
+          }
+          return null;
         })();
 
         const previewNestedSize = (() => {
@@ -2073,15 +2392,16 @@ export function PurchaseModal({
               <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
                 {!pkgCreatorOpen ? (
                   <>
-                    {resolvedUnits.map((opt) => {
+                    {primaryUnits.map((opt) => {
                       const isSelected =
-                        opt.kind === 'base'
+                        !activeLine?.unit_selection_pending &&
+                        (opt.kind === 'base'
                           ? !activeLine?.use_pack
                           : opt.packagingUnitId
                           ? activeLine?.use_pack && activeLine?.packaging_unit_id === opt.packagingUnitId
                           : activeLine?.use_pack &&
                             !activeLine?.packaging_unit_id &&
-                            (activeLine?.pack_unit || '').toLowerCase() === opt.shortSymbol.toLowerCase();
+                            (activeLine?.pack_unit || '').toLowerCase() === opt.shortSymbol.toLowerCase());
 
                       return (
                         <button
@@ -2097,7 +2417,7 @@ export function PurchaseModal({
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-stone-900">{opt.label}</span>
+                              <span className="font-bold text-stone-900 text-sm">{opt.label}</span>
                               {opt.isDefault && (
                                 <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                                   {t('inventory.modal.defaultBadge')}
@@ -2119,6 +2439,45 @@ export function PurchaseModal({
                         </button>
                       );
                     })}
+
+                    {baseUnits.length > 0 && (
+                      <div className="pt-2 mt-2 border-t border-dashed border-stone-200 space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400 px-0.5">
+                          {t('purchases.bills.smallBaseUnitSection')}
+                        </div>
+                        {baseUnits.map((opt) => {
+                          const isSelected =
+                            !activeLine?.unit_selection_pending &&
+                            (opt.kind === 'base'
+                              ? !activeLine?.use_pack
+                              : activeLine?.use_pack &&
+                                !activeLine?.packaging_unit_id &&
+                                (activeLine?.pack_unit || '').toLowerCase() === opt.shortSymbol.toLowerCase());
+
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              data-unit-option="true"
+                              onClick={() => handleSelectResolvedUnit(unitSelectLineIndex, opt)}
+                              className={`w-full p-2 rounded-lg border text-left flex items-center justify-between gap-2 transition-colors focus:outline-none focus:ring-2 focus:ring-amber-500 ${
+                                isSelected
+                                  ? 'border-amber-400 bg-amber-50/70 text-amber-950 font-semibold'
+                                  : 'border-stone-200/80 bg-white hover:bg-stone-50 text-stone-600 font-medium'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <span className="text-xs">{opt.label}</span>
+                                {opt.nestingFormula && (
+                                  <div className="text-[10px] text-stone-400 font-mono">{opt.nestingFormula}</div>
+                                )}
+                              </div>
+                              {isSelected && <Check className="h-4 w-4 text-emerald-600 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     <div className="pt-2 border-t border-stone-200">
                       <button
@@ -2242,44 +2601,68 @@ export function PurchaseModal({
                             <option value="">{t('inventory.modal.selectParentPack')}</option>
                             {activePacksForNest.map((p) => (
                               <option key={p.id} value={p.id}>
-                                {p.pack_unit_name} ({formatSmartQty(Number(p.pack_size_in_base_units), baseSym, locale, activeLine?.base_unit_symbol)})
+                                {formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSym, locale, activeLine?.base_unit_symbol)}
                               </option>
                             ))}
                           </select>
                         </div>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-12 gap-2 items-end">
-                        <div className="col-span-7">
-                          <label className="block font-semibold text-stone-700 mb-1">
-                            1 {pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel || 'Unit' : pkgLabelPreset} {t('inventory.modal.containsLabel')}
-                          </label>
-                          <input
-                            type="number"
-                            step="any"
-                            min="0.0001"
-                            value={pkgDirectSize}
-                            onChange={(e) => setPkgDirectSize(e.target.value)}
-                            placeholder="e.g. 850"
-                            className="w-full rounded-lg border border-stone-300 p-2 text-xs font-mono"
-                          />
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-12 gap-2 items-end">
+                          <div className="col-span-7">
+                            <label className="block font-semibold text-stone-700 mb-1">
+                              1 {pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel || 'Unit' : pkgLabelPreset} {t('inventory.modal.containsLabel')}
+                            </label>
+                            <input
+                              type="number"
+                              step="any"
+                              min="0.0001"
+                              value={pkgDirectSize}
+                              onChange={(e) => setPkgDirectSize(e.target.value)}
+                              placeholder="e.g. 15"
+                              className="w-full rounded-lg border border-stone-300 p-2 text-xs font-mono"
+                            />
+                          </div>
+                          <div className="col-span-5">
+                            <label className="block font-semibold text-stone-700 mb-1">
+                              {t('inventory.modal.measureUnitLabel')}
+                            </label>
+                            <select
+                              value={pkgDirectUnit || baseSym}
+                              onChange={(e) => {
+                                setPkgDirectUnit(e.target.value);
+                                setPkgDensityInput('');
+                              }}
+                              className="w-full rounded-lg border border-stone-300 p-2 text-xs bg-white"
+                            >
+                              {directMeasureOpts.map((opt) => (
+                                <option key={opt.symbol} value={opt.symbol}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                         </div>
-                        <div className="col-span-5">
-                          <label className="block font-semibold text-stone-700 mb-1">
-                            {t('inventory.modal.measureUnitLabel')}
-                          </label>
-                          <select
-                            value={pkgDirectUnit || baseSym}
-                            onChange={(e) => setPkgDirectUnit(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 p-2 text-xs bg-white"
-                          >
-                            {directMeasureOpts.map((u) => (
-                              <option key={u} value={u}>
-                                {u}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+
+                        {selectedMeasureOpt?.requiresDensityPrompt && (
+                          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 space-y-1.5 text-[11px] text-amber-950">
+                            <div className="font-semibold">{t('inventory.modal.densityPromptTitle')}</div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold">1 {selectedMeasureOpt.symbol} =</span>
+                              <input
+                                type="number"
+                                step="any"
+                                min="0.0001"
+                                value={pkgDensityInput}
+                                onChange={(e) => setPkgDensityInput(e.target.value)}
+                                placeholder="e.g. 920"
+                                className="w-24 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                              />
+                              <span className="font-mono font-bold">{baseSym}</span>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -2316,6 +2699,87 @@ export function PurchaseModal({
           </div>
         );
       })()}
+
+      {/* ======================================================== */}
+      {/* 5. Confirm Unusual Price / Unit Guardrail Modal           */}
+      {/* ======================================================== */}
+      {anomalyConfirmLines.length > 0 && (
+        <div className="fixed inset-0 z-80 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl border border-rose-200 text-sm">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-rose-100 text-rose-700 shrink-0">
+                <AlertCircle className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-bold text-stone-900 text-base">
+                  {t('purchases.bills.anomalyConfirmTitle')}
+                </h3>
+                <p className="text-xs text-stone-600 leading-relaxed">
+                  {t('purchases.bills.anomalyConfirmSubtitle')}
+                </p>
+              </div>
+            </div>
+
+            <div className="max-h-60 overflow-y-auto space-y-2.5">
+              {anomalyConfirmLines.map(({ idx, itemName, analysis }) => (
+                <div
+                  key={idx}
+                  className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-stone-900">{itemName}</span>
+                    {analysis.ratio !== null && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-xs font-mono font-bold">
+                        {analysis.ratio.toFixed(2)}×
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-medium text-rose-900 leading-snug">
+                    {analysis.warningMessage}
+                  </p>
+                  {analysis.suggestedUnitSwitch && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleOneTapSwitchUnit(idx, analysis.suggestedUnitSwitch!);
+                        setAnomalyConfirmLines([]);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold shadow-2xs transition-colors"
+                    >
+                      {t('purchases.bills.switchUnitBtn', { unit: analysis.suggestedUnitSwitch.targetSymbol })}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-stone-200">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setAnomalyConfirmLines([])}
+              >
+                {t('purchases.bills.goBackAndFix')}
+              </Button>
+              <Button
+                type="button"
+                variant="amber"
+                size="sm"
+                disabled={saving}
+                onClick={() => {
+                  anomalyConfirmedRef.current = true;
+                  setAnomalyConfirmLines([]);
+                  performSubmitPurchase();
+                }}
+                className="font-bold"
+              >
+                {t('purchases.bills.confirmAndSaveBill')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

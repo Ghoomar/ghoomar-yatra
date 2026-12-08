@@ -391,7 +391,15 @@
     "enterInKg": "किग्रा में दर्ज करें",
     "enterInL": "लीटर में दर्ज करें",
     "enterInBase": "मूल इकाई में दर्ज करें",
-    "liveConversion": "अनुमानित: {entered} = {converted}"
+    "liveConversion": "अनुमानित: {entered} = {converted}",
+    "defaultPurchaseUnitLabel": "डिफ़ॉल्ट खरीद यूनिट व्यवहार",
+    "defaultModeAutoLearn": "पहली खरीद पर अपने आप सीखें (सेट नहीं — एक बार पूछें)",
+    "defaultModeAskEveryTime": "हर बार पूछें (हमेशा खाली — कभी ऑटो-सेव नहीं)",
+    "defaultModeAskHint": "खरीद जोड़ें में हमेशा खाली खुलेगा ताकि स्टाफ हर बार सही पैक चुनें।",
+    "defaultModeUnsetHint": "पहली पक्की खरीद पर चुनी गई यूनिट अपने आप डिफ़ॉल्ट बन जाएगी।",
+    "defaultModeConfiguredHint": "खरीद जोड़ें में अपने आप चुनी रहेगी (गलती से नहीं बदलेगी)।",
+    "densityPromptTitle": "मूल वजन/माप निकालने के लिए घनत्व रूपांतरण दर्ज करें:",
+    "densityRequired": "कृपया सही घनत्व मान (जैसे 920) दर्ज करें।"
   },
   "categories": {
     "title": "इन्वेंटरी कैटेगरी",

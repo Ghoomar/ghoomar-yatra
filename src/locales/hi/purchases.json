@@ -183,7 +183,17 @@
     "refreshItemsUnits": "सामान और यूनिट रिफ्रेश करें",
     "nestedBadge": "नेस्टेड",
     "addCustomOrNestedUnit": "नई कस्टम / नेस्टेड पैकिंग यूनिट जोड़ें",
-    "saveAndUseUnit": "यूनिट सेव करें और चुनें"
+    "saveAndUseUnit": "यूनिट सेव करें और चुनें",
+    "selectUnitShort": "यूनिट चुनें *",
+    "selectUnitRequired": "कृपया पंक्ति #{row} ({item}) के लिए खरीद यूनिट चुनें।",
+    "lastRatePrefix": "पिछली दर",
+    "switchUnitBtn": "{unit} में बदलें?",
+    "smallBaseUnitSection": "छोटी / मूल यूनिट",
+    "anomalyConfirmTitle": "असामान्य दर या यूनिट की पुष्टि करें",
+    "anomalyConfirmSubtitle": "एक या अधिक पंक्तियाँ आपकी सामान्य दर से काफी अलग हैं या पैक बनाम किलो/लीटर की गलती जैसी लगती हैं। सेव करने से पहले नीचे जांचें।",
+    "goBackAndFix": "वापस जाकर सुधारें",
+    "confirmAndSaveBill": "पुष्टि करें और बिल सेव करें",
+    "anomalyLineBadge": "{ratio}× (औसत {median})"
   },
   "tabs": {
     "vendors": "वेंडर",
@@ -223,7 +233,9 @@
     "unit": "इकाई",
     "qty": "मात्रा",
     "rate": "रेट",
-    "lineTotal": "कुल"
+    "lineTotal": "कुल",
+    "anomaliesOnly": "केवल विसंगतियाँ",
+    "priceCheckBadge": "{count} दर जांच"
   },
   "vendors": {
     "title": "वेंडर लिस्ट",

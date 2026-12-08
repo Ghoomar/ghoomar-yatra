@@ -16,6 +16,7 @@ import { Vendor, VendorLedgerEntry } from '@/lib/types/database';
 import { VendorModal } from '@/components/vendors/VendorModal';
 import { PurchaseModal } from '@/components/purchases/PurchaseModal';
 import { EditPaymentModal } from '@/components/purchases/EditPaymentModal';
+import type { HistoricalLineAnomalyMeta } from '@/lib/purchases/price-anomaly';
 import { useAppRole } from '@/components/layout/AppShell';
 import {
   Building2,
@@ -31,6 +32,7 @@ import {
   ShoppingBag,
   CheckCircle,
   AlertCircle,
+  AlertTriangle,
   Package,
   Layers,
   Power,
@@ -184,6 +186,11 @@ export default function VendorDetailPage({
   const [customRate, setCustomRate] = useState<number>(0);
   const [linkingItem, setLinkingItem] = useState(false);
 
+  // Price Anomaly visibility state
+  const [vendorAnomaliesOnly, setVendorAnomaliesOnly] = useState(false);
+  const [anomalyByLineId, setAnomalyByLineId] = useState<Record<string, HistoricalLineAnomalyMeta>>({});
+  const [anomalyByPurchaseId, setAnomalyByPurchaseId] = useState<Record<string, { count: number; maxDeviationRatio: number }>>({});
+
   useModalKeyboard(showLinkItemModal, () => {
     if (!linkingItem) setShowLinkItemModal(false);
   });
@@ -206,6 +213,17 @@ export default function VendorDetailPage({
   const loadVendorData = async () => {
     setLoading(true);
     try {
+      // Fetch anomaly metadata cleanly in parallel
+      fetch('/api/finance/purchases/anomalies')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((anomJson) => {
+          if (anomJson?.success) {
+            setAnomalyByLineId(anomJson.anomaliesByLineId || {});
+            setAnomalyByPurchaseId(anomJson.anomaliesByPurchaseId || {});
+          }
+        })
+        .catch(() => {});
+
       // 1. Fetch Vendor Details
       const { data: vData, error: vErr } = await supabase
         .from('vendors')
@@ -1144,8 +1162,24 @@ export default function VendorDetailPage({
       {activeTab === 'purchases' && (
         <Card className="overflow-hidden">
           <CardHeader className="pb-3 border-b border-stone-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-sm">{t('purchases.vendors.detail.tabs.purchases')}</CardTitle>
+              {purchases.some((p) => anomalyByPurchaseId[p.id]) && (
+                <button
+                  type="button"
+                  onClick={() => setVendorAnomaliesOnly((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold transition-colors cursor-pointer ${
+                    vendorAnomaliesOnly
+                      ? 'border-rose-500 bg-rose-600 text-white'
+                      : 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                  }`}
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <span>
+                    {t('purchases.invoices.anomaliesOnly')} ({purchases.filter((p) => anomalyByPurchaseId[p.id]).length})
+                  </span>
+                </button>
+              )}
             </div>
             <Link href="/finance/purchases?view=invoices" className="shrink-0">
               <Button variant="outline" size="sm" className="gap-1 text-xs w-full sm:w-auto">
@@ -1176,13 +1210,18 @@ export default function VendorDetailPage({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {ordered(purchases,purchaseSort,p => {
-                      if (purchaseSort.field==='items') return p.lines.length;
-                      if (purchaseSort.field==='balance') return p.net_amount-p.allocated_amount;
-                      return p[purchaseSort.field as 'purchase_number'|'invoice_number'|'purchase_date'|'net_amount'|'allocated_amount'];
-                    }).map((p) => {
+                    {ordered(
+                      vendorAnomaliesOnly ? purchases.filter((p) => anomalyByPurchaseId[p.id]) : purchases,
+                      purchaseSort,
+                      p => {
+                        if (purchaseSort.field==='items') return p.lines.length;
+                        if (purchaseSort.field==='balance') return p.net_amount-p.allocated_amount;
+                        return p[purchaseSort.field as 'purchase_number'|'invoice_number'|'purchase_date'|'net_amount'|'allocated_amount'];
+                      }
+                    ).map((p) => {
                       const balanceDue = p.net_amount - p.allocated_amount;
                       const isExpanded = expandedPurchaseId === p.id;
+                      const invAnom = anomalyByPurchaseId[p.id];
                       return (
                         <React.Fragment key={p.id}>
                           <tr
@@ -1205,7 +1244,14 @@ export default function VendorDetailPage({
                               )}
                             </td>
                             <td className="py-3 px-3 font-mono font-semibold text-stone-900 whitespace-nowrap">
-                              {p.purchase_number}
+                              <div className="flex items-center gap-1.5">
+                                <span>{p.purchase_number}</span>
+                                {invAnom && (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800">
+                                    <AlertTriangle className="h-3 w-3" /> {t('purchases.invoices.priceCheckBadge', { count: invAnom.count })}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-3 px-3 font-mono text-stone-600 whitespace-nowrap">
                               {p.invoice_number || '—'}
@@ -1288,14 +1334,21 @@ export default function VendorDetailPage({
                                           variant_name: l.variant_name,
                                         }, { locale });
                                         const rawSym = l.raw_unit_symbol || l.unit_symbol || '';
+                                        const lineAnom = anomalyByLineId[l.id];
                                         return (
-                                        <tr key={l.id}>
+                                        <tr key={l.id} className={lineAnom ? 'bg-rose-50/70' : undefined}>
                                           <td className="py-1.5 px-2 font-mono text-stone-500 whitespace-nowrap">
                                             {l.item_code}
                                           </td>
                                           <td className="py-1.5 px-2 font-medium text-stone-800 break-words">
                                             <span>{lDisp.canonicalName || l.item_name}</span>
                                             {lDisp.brandLabel && <span className="ml-1.5 rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800">{lDisp.brandLabel}</span>}
+                                            {lineAnom && (
+                                              <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800">
+                                                <AlertTriangle className="h-2.5 w-2.5" />
+                                                {lineAnom.ratio.toFixed(2)}× vs {formatINR(Math.round(lineAnom.displayMedianBulkRate * 100) / 100)}/{lineAnom.displayBulkUnit}
+                                              </span>
+                                            )}
                                           </td>
                                           <td className="py-1.5 px-2 text-right text-stone-700 whitespace-nowrap">
                                             {formatSmartQty(l.quantity, rawSym, locale, l.raw_unit_symbol_hi)}
