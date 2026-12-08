@@ -3,6 +3,7 @@
 import React, { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/context";
+import { useModalKeyboard } from "@/lib/keyboard/modal-stack";
 import type {
   Card as DomainCard,
   Driver,
@@ -101,6 +102,13 @@ export default function DriverProfile({
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const [selectedPunch, setSelectedPunch] = useState<Punch | null>(null);
+
+  useModalKeyboard(activeModal !== null, () => {
+    setActiveModal(null);
+    setSelectedVehicle(null);
+    setSelectedPunch(null);
+  });
+  useModalKeyboard(selectedVisitId !== null, () => setSelectedVisitId(null));
 
   // Accordion toggles
   const [showCreditHistory, setShowCreditHistory] = useState(false);
@@ -837,7 +845,7 @@ export default function DriverProfile({
 
       {/* 1. Edit Driver Modal */}
       {activeModal === "edit_driver" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-stone-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-stone-900 text-base">
@@ -881,7 +889,7 @@ export default function DriverProfile({
 
       {/* 2. Edit Vehicle Modal */}
       {activeModal === "edit_vehicle" && selectedVehicle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-stone-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-stone-900 text-base">
@@ -937,7 +945,7 @@ export default function DriverProfile({
 
       {/* 3. End Association Modal */}
       {activeModal === "end_association" && selectedVehicle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-stone-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-stone-900 text-base text-rose-800">
@@ -972,7 +980,7 @@ export default function DriverProfile({
 
       {/* 4. Redeem Reward Modal */}
       {activeModal === "redeem" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-stone-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-stone-900 text-base">
@@ -1014,7 +1022,7 @@ export default function DriverProfile({
 
       {/* 5. Opening Balance Modal */}
       {activeModal === "opening" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-stone-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-stone-900 text-base">
@@ -1062,7 +1070,7 @@ export default function DriverProfile({
 
       {/* 6. Adjust Opening Modal */}
       {activeModal === "adjust_opening" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-stone-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-stone-900 text-base">
@@ -1111,7 +1119,7 @@ export default function DriverProfile({
 
       {/* 7. Resolve Exception Modal */}
       {activeModal === "resolve_exception" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-stone-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-stone-900 text-base">
@@ -1142,7 +1150,7 @@ export default function DriverProfile({
 
       {/* 8. Correct Opening Credit Modal */}
       {activeModal === "correct_opening" && selectedPunch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-stone-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-stone-900 text-base">
@@ -1181,7 +1189,7 @@ export default function DriverProfile({
 
       {/* 9. Visit Editor Modal Dialog */}
       {selectedVisitId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl border border-stone-200">
             <div className="flex items-center justify-between border-b pb-3 mb-4">
               <h3 className="font-bold text-stone-900 text-base">

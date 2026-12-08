@@ -3,6 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import { ordered, useTableSort, SortHeader } from '@/components/ui/TableSort';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -51,6 +53,7 @@ export function VendorsView({
   onInitiateDelete,
 }: VendorsViewProps) {
   const { t, locale } = useI18n();
+  const router = useRouter();
   const { role, hasPermission } = useAppRole();
   const isAdmin = role === 'Admin';
   const canEditVendors = isAdmin || hasPermission('finance.vendors.edit');
@@ -279,7 +282,17 @@ export function VendorsView({
                     const balance = Number(v.outstanding_balance) || 0;
                     const isSettled = balance <= 0;
                     return (
-                      <tr key={v.vendor_id} className="hover:bg-stone-50/80 transition-colors">
+                      <tr
+                        key={v.vendor_id}
+                        data-kbd-row="true"
+                        tabIndex={0}
+                        onKeyDown={(e) =>
+                          handleInteractiveRowKeyDown(e, () =>
+                            router.push(`/finance/vendors/${v.vendor_id}`)
+                          )
+                        }
+                        className="hover:bg-stone-50/80 transition-colors"
+                      >
                         {/* Code */}
                         <td className="py-3 px-3 font-mono text-stone-500 whitespace-nowrap">
                           {v.vendor_code || 'VEND'}

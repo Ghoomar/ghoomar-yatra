@@ -3,7 +3,16 @@
   "unauthorized": "You are not authorized to perform this action.",
   "forbidden": "Access restricted. You do not have sufficient permissions.",
   "notFound": "Requested resource not found.",
-  "networkError": "Network connection error. Working in offline mode.",
+  "networkError": "Network connection error. Please check your internet connection.",
   "syncFailed": "Unable to synchronize with central server. Check internet connection.",
-  "validationFailed": "Please correct the highlighted errors before submitting."
+  "validationFailed": "Please correct the highlighted errors before submitting.",
+  "timeout": "Request timed out. Please try again.",
+  "duplicate": "A duplicate record already exists.",
+  "conflict": "This record changed or conflicts with an existing entry. Please refresh and retry.",
+  "deleteProtected": "This record is referenced elsewhere and cannot be deleted.",
+  "deleteFailed": "Could not delete this record. Please try again.",
+  "overrideFailed": "Failed to save attendance override. Please verify inputs and retry.",
+  "saveFailed": "Could not save changes. Please try again.",
+  "loadFailed": "Could not load data. Please retry.",
+  "serverError": "Server error occurred while processing the request."
 }

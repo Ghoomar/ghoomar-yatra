@@ -10,6 +10,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { localizeErrorMessage } from '@/lib/i18n/error-message';
 
 interface VendorCategoryModalProps {
   isOpen: boolean;
@@ -45,7 +46,7 @@ export function VendorCategoryModal({ isOpen, onClose, onUpdated }: VendorCatego
       if (error) throw error;
       setCategories(data || []);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to load categories.');
+      setErrorMessage(localizeErrorMessage(err, t, 'errors.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -87,14 +88,14 @@ export function VendorCategoryModal({ isOpen, onClose, onUpdated }: VendorCatego
       loadCategories();
       if (onUpdated) onUpdated();
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to update category status.');
+      setErrorMessage(localizeErrorMessage(err, t, 'errors.saveFailed'));
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setErrorMessage('Category name is required.');
+      setErrorMessage(t('errors.validationFailed'));
       return;
     }
 
@@ -129,7 +130,7 @@ export function VendorCategoryModal({ isOpen, onClose, onUpdated }: VendorCatego
       loadCategories();
       if (onUpdated) onUpdated();
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to save vendor category.');
+      setErrorMessage(localizeErrorMessage(err, t, 'errors.saveFailed'));
     } finally {
       setSaving(false);
     }

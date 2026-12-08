@@ -12,6 +12,7 @@ import {
   normalizeRegistration,
 } from "@/lib/marketing/domain";
 import { sanitizePhoneInput, isValidIndianPhone } from "@/lib/validation/phone";
+import { useModalKeyboard } from "@/lib/keyboard/modal-stack";
 import {
   marketingRead,
   useMarketingMutation,
@@ -50,6 +51,8 @@ export function TaxiArrivalModal({
 }: TaxiArrivalModalProps) {
   const { t, locale } = useI18n();
   const { mutate, busy, error: mutationError } = useMarketingMutation();
+
+  useModalKeyboard(isOpen, onClose);
 
   // License plate input state
   const [prefix, setPrefix] = useState("");

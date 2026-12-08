@@ -22,15 +22,17 @@ export function isImeComposing(e: { nativeEvent?: KeyboardEvent; isComposing?: b
  * navigation keys (Space, ArrowLeft/ArrowRight, Home/End, typing) must keep native behavior.
  */
 export function isTextEditingElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  if (tag === 'TEXTAREA') return true;
-  if (tag === 'SELECT') return true;
+  if (!target || typeof target !== 'object') return false;
+  if (typeof HTMLElement !== 'undefined' && !(target instanceof HTMLElement)) return false;
+  const el = target as { tagName?: string; type?: string; isContentEditable?: boolean };
+  if (typeof el.tagName !== 'string') return false;
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
   if (tag === 'INPUT') {
-    const type = ((target as HTMLInputElement).type || 'text').toLowerCase();
+    const type = (el.type || 'text').toLowerCase();
     return !['button', 'submit', 'reset', 'checkbox', 'radio'].includes(type);
   }
-  return Boolean(target.isContentEditable);
+  return Boolean(el.isContentEditable);
 }
 
 /**
@@ -152,25 +154,90 @@ export function handleTabListKeyDown<T extends string>(
   if (tabKeys.length === 0) return;
 
   const idx = tabKeys.indexOf(currentKey);
+  const focusTab = (container: EventTarget & HTMLElement, key: T, nextIndex: number) => {
+    const byAttr = container.querySelector<HTMLElement>(`[data-tab-key="${key}"]`);
+    if (byAttr) {
+      byAttr.focus();
+      return;
+    }
+    const byRole = container.querySelectorAll<HTMLElement>('[role="tab"]')[nextIndex];
+    byRole?.focus();
+  };
   if (e.key === 'ArrowRight') {
     e.preventDefault();
-    const next = tabKeys[(idx + 1) % tabKeys.length];
+    const nextIdx = (idx + 1) % tabKeys.length;
+    const next = tabKeys[nextIdx];
     onChange(next);
-    (e.currentTarget.querySelector<HTMLElement>(`[data-tab-key="${next}"]`))?.focus();
+    focusTab(e.currentTarget as HTMLElement, next, nextIdx);
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault();
-    const next = tabKeys[(idx - 1 + tabKeys.length) % tabKeys.length];
+    const nextIdx = (idx - 1 + tabKeys.length) % tabKeys.length;
+    const next = tabKeys[nextIdx];
     onChange(next);
-    (e.currentTarget.querySelector<HTMLElement>(`[data-tab-key="${next}"]`))?.focus();
+    focusTab(e.currentTarget as HTMLElement, next, nextIdx);
   } else if (e.key === 'Home') {
     e.preventDefault();
     const first = tabKeys[0];
     onChange(first);
-    (e.currentTarget.querySelector<HTMLElement>(`[data-tab-key="${first}"]`))?.focus();
+    focusTab(e.currentTarget as HTMLElement, first, 0);
   } else if (e.key === 'End') {
     e.preventDefault();
-    const last = tabKeys[tabKeys.length - 1];
+    const lastIdx = tabKeys.length - 1;
+    const last = tabKeys[lastIdx];
     onChange(last);
-    (e.currentTarget.querySelector<HTMLElement>(`[data-tab-key="${last}"]`))?.focus();
+    focusTab(e.currentTarget as HTMLElement, last, lastIdx);
+  }
+}
+
+/**
+ * Handles ArrowUp / ArrowDown / Home / End navigation and Enter / Space activation
+ * for focusable interactive table rows and accordion headers marked with `data-kbd-row="true"`.
+ * Never triggers activation when focus is on a nested interactive element (Edit/Delete button, link, input).
+ */
+export function handleInteractiveRowKeyDown(
+  e: React.KeyboardEvent<HTMLElement>,
+  onActivate?: () => void,
+  rowSelector = '[data-kbd-row="true"]'
+) {
+  if (isImeComposing(e)) return;
+
+  const isSelf = e.target === e.currentTarget;
+  if (!isSelf) {
+    if (e.target instanceof HTMLElement && e.target.closest('button, a, input, select, textarea')) {
+      return;
+    }
+  }
+
+  if (e.key === 'Enter' || e.key === ' ') {
+    if (!onActivate) return;
+    if (e.currentTarget.tagName === 'BUTTON') return;
+    e.preventDefault();
+    onActivate();
+    return;
+  }
+
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+    const scope =
+      e.currentTarget.closest('tbody, [data-kbd-scope="true"], table, section, div.space-y-2, div.divide-y') ||
+      e.currentTarget.parentElement;
+    if (!scope) return;
+    const rows = Array.from(scope.querySelectorAll<HTMLElement>(rowSelector)).filter(
+      (el) => el.offsetParent !== null || el.getClientRects().length > 0
+    );
+    const idx = rows.indexOf(e.currentTarget as HTMLElement);
+    if (idx === -1 || rows.length === 0) return;
+
+    let nextIdx = idx;
+    if (e.key === 'ArrowDown') nextIdx = Math.min(rows.length - 1, idx + 1);
+    else if (e.key === 'ArrowUp') nextIdx = Math.max(0, idx - 1);
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = rows.length - 1;
+
+    if (nextIdx !== idx || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const target = rows[nextIdx];
+      target?.focus();
+      target?.scrollIntoView({ block: 'nearest' });
+    }
   }
 }

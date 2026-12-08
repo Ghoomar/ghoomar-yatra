@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { MonthlyReportCalendar } from '@/components/sales/MonthlyReportCalendar';
 import { MultidayImportPanel } from '@/components/sales/MultidayImportPanel';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { localizeErrorMessage } from '@/lib/i18n/error-message';
 
 interface SalesImportSectionProps {
   onImportSuccess?: () => void;
@@ -41,6 +43,11 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
 
   const [batchToDelete, setBatchToDelete] = useState<SalesImportBatch | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useModalKeyboard(duplicateModal.isOpen, () => setDuplicateModal({ isOpen: false, message: '' }));
+  useModalKeyboard(Boolean(batchToDelete), () => {
+    if (!deleting) setBatchToDelete(null);
+  });
 
   const [batches, setBatches] = useState<SalesImportBatch[]>([]);
   const [loadingBatches, setLoadingBatches] = useState(false);
@@ -168,7 +175,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
         onImportSuccess();
       }
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || t('finance.sales.import.failedImport') });
+      setMessage({ type: 'error', text: localizeErrorMessage(err, t, t('finance.sales.import.failedImport')) });
     } finally {
       setUploading(false);
     }
@@ -199,7 +206,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
         onImportSuccess();
       }
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Error deleting import batch.' });
+      setMessage({ type: 'error', text: localizeErrorMessage(err, t, t('errors.deleteFailed') || 'Error deleting import batch.') });
     } finally {
       setDeleting(false);
     }
@@ -449,7 +456,11 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
 
       {/* Duplicate Warning Modal */}
       {duplicateModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm animate-in fade-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm animate-in fade-in"
+        >
           <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-stone-200 overflow-hidden">
             <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4 bg-amber-50/50">
               <div className="flex items-center gap-2">
@@ -514,7 +525,11 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
 
       {/* Delete Confirmation Modal */}
       {batchToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm animate-in fade-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm animate-in fade-in"
+        >
           <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-stone-200 overflow-hidden">
             <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4 bg-rose-50/60">
               <div className="flex items-center gap-2">

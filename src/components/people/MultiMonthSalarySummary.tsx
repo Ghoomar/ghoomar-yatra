@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { RefreshCw, Search, AlertCircle, CalendarRange } from 'lucide-react';
+import { handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 
 interface MonthCell {
   gross: number;
@@ -336,9 +337,17 @@ export function MultiMonthSalarySummary({
     return (
       <tr
         key={`${r.employee_id}-${r.name}`}
+        data-kbd-row="true"
+        tabIndex={0}
         onClick={() => {
           if (isClickable && onSelectEmployee) onSelectEmployee(r.employee_id);
         }}
+        onKeyDown={(e) =>
+          handleInteractiveRowKeyDown(
+            e,
+            isClickable && onSelectEmployee ? () => onSelectEmployee(r.employee_id) : undefined
+          )
+        }
         title={isClickable ? t('people.financials.multiMonth.clickToOpenLedger') : undefined}
         className={`hover:bg-amber-50/30 transition-colors ${
           isClickable ? 'cursor-pointer' : ''

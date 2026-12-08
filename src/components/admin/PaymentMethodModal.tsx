@@ -8,6 +8,7 @@ import { X, Plus, Edit2, Check, Power, AlertCircle, RefreshCw, CreditCard } from
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface PaymentMethod {
   id: string;
@@ -37,6 +38,8 @@ export function PaymentMethodModal({ isOpen, onClose, onUpdated }: PaymentMethod
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   const loadMethods = async () => {
     setLoading(true);

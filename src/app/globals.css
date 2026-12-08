@@ -63,3 +63,20 @@ body {
   color: #1C1917;
   font-family: var(--font-sans);
 }
+
+@layer base {
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [data-kbd-row="true"]:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid #f59e0b;
+    outline-offset: 2px;
+  }
+  tr[data-kbd-row="true"]:focus-visible {
+    outline: 2px solid #f59e0b;
+    outline-offset: -2px;
+  }
+}

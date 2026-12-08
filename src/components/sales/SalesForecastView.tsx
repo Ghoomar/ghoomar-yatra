@@ -24,6 +24,9 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { DayForecastResult, GradedSnapshotRecord, EventType, GroupProfile } from '@/lib/forecasting/types';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
+import { localizeErrorMessage } from '@/lib/i18n/error-message';
 
 export function SalesForecastView() {
   const { t, locale } = useI18n();
@@ -40,6 +43,9 @@ export function SalesForecastView() {
   const [isContextModalOpen, setIsContextModalOpen] = useState(false);
   const [isConfidenceDrawerOpen, setIsConfidenceDrawerOpen] = useState(false);
   const [submittingContext, setSubmittingContext] = useState(false);
+
+  useModalKeyboard(isContextModalOpen, () => setIsContextModalOpen(false));
+  useModalKeyboard(isConfidenceDrawerOpen, () => setIsConfidenceDrawerOpen(false));
 
   // Context Form State
   const [formDate, setFormDate] = useState('');
@@ -97,7 +103,7 @@ export function SalesForecastView() {
         setIsContextModalOpen(false);
         await fetchForecast();
       } else {
-        alert(data.error || 'Failed to save context');
+        alert(localizeErrorMessage(data.error, t, t('errors.saveFailed') || 'Failed to save context'));
       }
     } catch (err) {
       console.error('Error saving day context:', err);
@@ -488,9 +494,22 @@ export function SalesForecastView() {
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-lg bg-stone-100 p-0.5 border border-stone-200 text-xs">
+            <div
+              role="tablist"
+              onKeyDown={(e) =>
+                handleTabListKeyDown(
+                  e,
+                  ['dishes', 'categories'] as const,
+                  breakdownView,
+                  setBreakdownView
+                )
+              }
+              className="inline-flex rounded-lg bg-stone-100 p-0.5 border border-stone-200 text-xs"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={breakdownView === 'dishes'}
                 onClick={() => setBreakdownView('dishes')}
                 className={`px-3 py-1 rounded-md font-semibold transition cursor-pointer ${
                   breakdownView === 'dishes'
@@ -596,7 +615,11 @@ export function SalesForecastView() {
 
       {/* Plan Event / Group Booking Modal */}
       {isContextModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+        >
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden">
             <div className="p-4 bg-stone-900 text-white flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">
@@ -734,7 +757,11 @@ export function SalesForecastView() {
 
       {/* Confidence Guide Drawer / Modal */}
       {isConfidenceDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+        >
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-stone-200 overflow-hidden">
             <div className="p-4 bg-stone-900 text-white flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">

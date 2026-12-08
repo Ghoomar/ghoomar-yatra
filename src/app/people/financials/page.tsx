@@ -34,6 +34,8 @@ import {
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { useAppRole } from '@/components/layout/AppShell';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 
 type ExtendedSalarySummaryRow = EmployeeSalarySummaryRow;
 
@@ -243,17 +245,12 @@ export default function StaffFinancialsPage() {
     }
   };
 
-  useEffect(() => {
-    if (!fifoModalOpen && !editingPeriod) return;
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        if (fifoModalOpen && !savingPayout) setFifoModalOpen(false);
-        if (editingPeriod && !savingEdit) setEditingPeriod(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [fifoModalOpen, editingPeriod, savingPayout, savingEdit]);
+  useModalKeyboard(fifoModalOpen, () => {
+    if (!savingPayout) setFifoModalOpen(false);
+  });
+  useModalKeyboard(Boolean(editingPeriod), () => {
+    if (!savingEdit) setEditingPeriod(null);
+  });
 
   const handlePrevMonth = () => {
     const [yearStr, monthStr] = salaryMonth.split('-');
@@ -584,6 +581,9 @@ export default function StaffFinancialsPage() {
       <div
         role="tablist"
         aria-label={t('people.financials.title')}
+        onKeyDown={(e) =>
+          handleTabListKeyDown(e, ['monthly', 'multiMonth'] as const, activeView, setActiveView)
+        }
         className="flex items-center gap-1 border-b border-stone-200 overflow-x-auto scrollbar-none"
       >
         <button
@@ -818,12 +818,22 @@ export default function StaffFinancialsPage() {
                         return (
                           <tr
                             key={r.period_id}
+                            data-kbd-row="true"
+                            tabIndex={0}
                             className="hover:bg-amber-50/20 transition-colors cursor-pointer group"
                             onClick={() => {
                               if (!r.is_contractor_aggregate) {
                                 setDrawerEmployeeId(r.employee_id);
                               }
                             }}
+                            onKeyDown={(e) =>
+                              handleInteractiveRowKeyDown(
+                                e,
+                                !r.is_contractor_aggregate
+                                  ? () => setDrawerEmployeeId(r.employee_id)
+                                  : undefined
+                              )
+                            }
                           >
                             <td className="p-3 font-semibold text-stone-900 whitespace-nowrap">
                               <div className="flex flex-wrap items-center gap-1.5">

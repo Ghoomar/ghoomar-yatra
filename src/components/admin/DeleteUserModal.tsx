@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   X,
   Trash2,
@@ -57,6 +58,8 @@ export function DeleteUserModal({
   const [deactivating, setDeactivating] = useState(false);
   const [checkResult, setCheckResult] = useState<DependencyCheckResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen && Boolean(user), onClose);
 
   useEffect(() => {
     if (isOpen && user?.id) {

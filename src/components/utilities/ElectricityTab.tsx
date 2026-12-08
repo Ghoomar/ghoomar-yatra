@@ -9,6 +9,8 @@ import { formatDisplayDate } from '@/components/ui/DatePicker';
 import { createClient } from '@/lib/supabase/client';
 import { formatNumber, formatINR } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import {
   ElectricityBillReconciliation,
   DailyElectricityAllocation,
@@ -92,6 +94,13 @@ export function ElectricityTab({
   const [showAddBill, setShowAddBill] = useState(false);
   const [expandedBillId, setExpandedBillId] = useState<string | null>(null);
   const [billSaving, setBillSaving] = useState(false);
+
+  useModalKeyboard(Boolean(deleteModalReading), () => {
+    if (!deletingReading) setDeleteModalReading(null);
+  });
+  useModalKeyboard(showAddBill, () => {
+    if (!billSaving) setShowAddBill(false);
+  });
 
   // New Bill Form States
   const [billMonth, setBillMonth] = useState('DEC-2026');
@@ -537,9 +546,22 @@ export function ElectricityTab({
     <div className="space-y-3 sm:space-y-4">
       {/* Sub-Navigation Switcher: Meter Readings vs Monthly Bill Reconciliation */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-0.5">
-        <div className="w-full sm:w-auto grid grid-cols-2 gap-1.5 p-1 bg-stone-100/90 rounded-xl border border-stone-200/80 shadow-2xs">
+        <div
+          role="tablist"
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['readings', 'reconciliation'] as const,
+              subTab,
+              setSubTab
+            )
+          }
+          className="w-full sm:w-auto grid grid-cols-2 gap-1.5 p-1 bg-stone-100/90 rounded-xl border border-stone-200/80 shadow-2xs"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={subTab === 'readings'}
             onClick={() => setSubTab('readings')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
               subTab === 'readings'
@@ -552,6 +574,8 @@ export function ElectricityTab({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={subTab === 'reconciliation'}
             onClick={() => setSubTab('reconciliation')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
               subTab === 'reconciliation'
@@ -1439,7 +1463,17 @@ export function ElectricityTab({
 
                       return (
                         <React.Fragment key={b.id}>
-                          <tr className="hover:bg-stone-50/80 transition-colors">
+                          <tr
+                            data-kbd-row="true"
+                            tabIndex={0}
+                            aria-expanded={isExpanded}
+                            onKeyDown={(e) =>
+                              handleInteractiveRowKeyDown(e, () =>
+                                setExpandedBillId(isExpanded ? null : b.id)
+                              )
+                            }
+                            className="hover:bg-stone-50/80 transition-colors"
+                          >
                             <td className="py-3 px-3 font-bold text-stone-900 font-mono">
                               {b.bill_month}
                             </td>
@@ -1545,7 +1579,11 @@ export function ElectricityTab({
 
       {/* Delete Meter Reading Confirmation Modal */}
       {deleteModalReading && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150"
+        >
           <div className="bg-white rounded-2xl border border-stone-200 shadow-xl max-w-md w-full p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-stone-100 pb-2.5">
               <div className="flex items-center gap-2 text-rose-600">

@@ -13,6 +13,7 @@ import { formatINR } from '@/lib/utils';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { getSearchableItemText } from '@/lib/inventory/search';
 import { createClient } from '@/lib/supabase/client';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   getCompatibleUnitOptions,
   getUnitDimension,
@@ -114,6 +115,12 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
     items: string[];
     onConfirm: () => void;
   } | null>(null);
+
+  useModalKeyboard(Boolean(blockerDialog?.open), () => setBlockerDialog(null));
+  useModalKeyboard(Boolean(warningDialog?.open), () => setWarningDialog(null));
+  useModalKeyboard(conversionModalOpen, () => {
+    if (!convSaving) setConversionModalOpen(false);
+  });
 
   const loadMasters = async () => {
     if (mastersLoaded || mastersLoading) return;
@@ -1933,7 +1940,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
 
       {/* Category Change Blocker Dialog */}
       {blockerDialog?.open && (
-        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden border border-rose-200 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-6 py-4 border-b border-rose-100 bg-rose-50/50">
               <h2 className="text-base font-bold text-rose-900 flex items-center gap-2">
@@ -1983,7 +1990,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
 
       {/* Category Change Warning Dialog */}
       {warningDialog?.open && (
-        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden border border-amber-200 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-6 py-4 border-b border-amber-100 bg-amber-50/50">
               <h2 className="text-base font-bold text-amber-900 flex items-center gap-2">
@@ -2065,7 +2072,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
 
       {/* Unit Conversion Modal */}
       {conversionModalOpen && (
-        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-lg w-full overflow-hidden border border-[#E7E2D8]">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E7E2D8] bg-[#FAF8F5]">
               <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">

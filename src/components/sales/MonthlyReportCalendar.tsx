@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
 import { getTodayBusinessDate, formatINR } from '@/lib/utils';
 import { SalesImportBatch } from '@/lib/types/sales';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -63,6 +64,8 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
   const [batches, setBatches] = useState<SalesImportBatch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedDay, setSelectedDay] = useState<DayCalendarData | null>(null);
+
+  useModalKeyboard(selectedDay !== null, () => setSelectedDay(null));
 
   // Load batches for selected month
   const loadMonthBatches = useCallback(async (monthStr: string) => {

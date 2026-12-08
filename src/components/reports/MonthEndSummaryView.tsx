@@ -15,6 +15,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { formatDisplayDate, formatINR, formatNumber } from '@/lib/utils';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
+import { handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 
 interface PurchaseItem {
   id: string;
@@ -528,7 +529,10 @@ export default function MonthEndSummaryView() {
                       <div key={cat.key} className="bg-white">
                         <button
                           type="button"
+                          data-kbd-row="true"
+                          aria-expanded={isOpen}
                           onClick={() => toggleSet(setOpenPurCats, cat.key)}
+                          onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
                           className="w-full flex items-center justify-between gap-2 px-3.5 py-3 text-left hover:bg-stone-50 transition-colors"
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -551,7 +555,10 @@ export default function MonthEndSummaryView() {
                                 <div key={subKey} className="rounded-lg border border-stone-200 bg-white overflow-hidden">
                                   <button
                                     type="button"
+                                    data-kbd-row="true"
+                                    aria-expanded={subOpen}
                                     onClick={() => toggleSet(setOpenPurSubs, subKey)}
+                                    onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
                                     className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs sm:text-sm hover:bg-stone-50"
                                   >
                                     <div className="flex items-center gap-1.5 min-w-0">
@@ -797,7 +804,10 @@ export default function MonthEndSummaryView() {
                     <div>
                       <button
                         type="button"
+                        data-kbd-row="true"
+                        aria-expanded={openPnlGroups.has('food_cost')}
                         onClick={() => toggleSet(setOpenPnlGroups, 'food_cost')}
+                        onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
                         className="w-full flex items-center justify-between px-3.5 py-2.5 font-semibold hover:bg-stone-50"
                       >
                         <span className="flex items-center gap-1.5">
@@ -826,7 +836,10 @@ export default function MonthEndSummaryView() {
                     <div>
                       <button
                         type="button"
+                        data-kbd-row="true"
+                        aria-expanded={openPnlGroups.has('fuel_utilities')}
                         onClick={() => toggleSet(setOpenPnlGroups, 'fuel_utilities')}
+                        onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
                         className="w-full flex items-center justify-between px-3.5 py-2.5 font-semibold hover:bg-stone-50"
                       >
                         <span className="flex items-center gap-1.5">
@@ -852,7 +865,10 @@ export default function MonthEndSummaryView() {
                     <div>
                       <button
                         type="button"
+                        data-kbd-row="true"
+                        aria-expanded={openPnlGroups.has('housekeeping')}
                         onClick={() => toggleSet(setOpenPnlGroups, 'housekeeping')}
+                        onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
                         className="w-full flex items-center justify-between px-3.5 py-2.5 font-semibold hover:bg-stone-50"
                       >
                         <span className="flex items-center gap-1.5">
@@ -876,7 +892,10 @@ export default function MonthEndSummaryView() {
                     <div>
                       <button
                         type="button"
+                        data-kbd-row="true"
+                        aria-expanded={openPnlGroups.has('salary_staff')}
                         onClick={() => toggleSet(setOpenPnlGroups, 'salary_staff')}
+                        onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
                         className="w-full flex items-center justify-between px-3.5 py-2.5 font-semibold hover:bg-stone-50"
                       >
                         <span className="flex items-center gap-1.5">
@@ -901,7 +920,10 @@ export default function MonthEndSummaryView() {
                     <div>
                       <button
                         type="button"
+                        data-kbd-row="true"
+                        aria-expanded={openPnlGroups.has('commissions')}
                         onClick={() => toggleSet(setOpenPnlGroups, 'commissions')}
+                        onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
                         className="w-full flex items-center justify-between px-3.5 py-2.5 font-semibold hover:bg-stone-50"
                       >
                         <span className="flex items-center gap-1.5">
@@ -930,7 +952,10 @@ export default function MonthEndSummaryView() {
                     <div>
                       <button
                         type="button"
+                        data-kbd-row="true"
+                        aria-expanded={openPnlGroups.has('other_expenses')}
                         onClick={() => toggleSet(setOpenPnlGroups, 'other_expenses')}
+                        onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
                         className="w-full flex items-center justify-between px-3.5 py-2.5 font-semibold hover:bg-stone-50"
                       >
                         <span className="flex items-center gap-1.5">
@@ -1044,7 +1069,11 @@ export default function MonthEndSummaryView() {
                       return (
                         <React.Fragment key={wk.week}>
                           <tr
+                            data-kbd-row="true"
+                            tabIndex={0}
+                            aria-expanded={isOpen}
                             onClick={() => toggleSet(setOpenWeeks, wk.week)}
+                            onKeyDown={(e) => handleInteractiveRowKeyDown(e, () => toggleSet(setOpenWeeks, wk.week))}
                             className="bg-stone-50/70 hover:bg-stone-100/80 cursor-pointer font-semibold"
                           >
                             <td className="px-3 py-2 flex items-center gap-1.5 whitespace-nowrap">
@@ -1116,7 +1145,10 @@ export default function MonthEndSummaryView() {
                     <div key={wk.week} className="rounded-xl border border-stone-200 overflow-hidden">
                       <button
                         type="button"
+                        data-kbd-row="true"
+                        aria-expanded={isOpen}
                         onClick={() => toggleSet(setOpenWeeks, wk.week)}
+                        onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
                         className="w-full flex items-center justify-between bg-stone-50 px-3 py-2.5 text-left text-xs font-semibold"
                       >
                         <span className="flex items-center gap-1.5">
@@ -1159,6 +1191,7 @@ export default function MonthEndSummaryView() {
             <CardHeader>
               <button
                 type="button"
+                aria-expanded={showItemControl}
                 onClick={() => setShowItemControl(v => !v)}
                 className="w-full flex items-center justify-between text-left"
               >

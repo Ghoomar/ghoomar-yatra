@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import { logAuditAction } from '@/lib/audit-logger';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   X,
   Layers,
@@ -41,6 +42,8 @@ export function DepartmentCategoryModal({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   const loadData = async () => {
     setLoading(true);

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { useAppRole } from '@/components/layout/AppShell';
+import { handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import {
   Calendar,
   CheckCircle2,
@@ -544,18 +545,11 @@ export function ForecastHistoryView() {
                             <tr
                               data-testid="expandable-bill-row"
                               data-bill-id={b.sales_order_id}
+                              data-kbd-row="true"
                               tabIndex={0}
                               aria-expanded={isExpanded}
                               onClick={() => toggleBillExpand(b.sales_order_id)}
-                              onKeyDown={(e) => {
-                                if (
-                                  e.target === e.currentTarget &&
-                                  (e.key === 'Enter' || e.key === ' ')
-                                ) {
-                                  e.preventDefault();
-                                  toggleBillExpand(b.sales_order_id);
-                                }
-                              }}
+                              onKeyDown={(e) => handleInteractiveRowKeyDown(e, () => toggleBillExpand(b.sales_order_id))}
                               className={`hover:bg-amber-50/30 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-600 focus-visible:outline-offset-[-2px] ${
                                 isExpanded ? 'bg-amber-50/40' : ''
                               }`}

@@ -25,6 +25,7 @@ import { LocationModal } from '@/components/admin/LocationModal';
 import { logAuditAction } from '@/lib/audit-logger';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import {
   Settings,
   Shield,
@@ -191,25 +192,39 @@ export default function AdminSettingsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-900 flex items-center gap-2">
             <Settings className="h-6 w-6 text-amber-600" />
-            {locale === 'hi' ? 'à¤¸à¤¿à¤¸à¥à¤Ÿà¤® à¤à¤¡à¤®à¤¿à¤¨à¤¿à¤¸à¥à¤Ÿà¥à¤°à¥‡à¤¶à¤¨ à¤”à¤° à¤¸à¥‡à¤Ÿà¤¿à¤‚à¤—à¥à¤¸' : 'System Administration & Master Configuration'}
+            {locale === 'hi' ? 'सिस्टम एडमिनिस्ट्रेशन और सेटिंग्स' : 'System Administration & Master Configuration'}
           </h1>
           <p className="text-sm text-stone-500">
             {locale === 'hi'
-              ? 'à¤®à¤¾à¤¸à¥à¤Ÿà¤° à¤¡à¥‡à¤Ÿà¤¾, à¤–à¤°à¥à¤š à¤•à¥‡ à¤¨à¤¿à¤¯à¤®, à¤µà¤¿à¤¤à¥à¤¤à¥€à¤¯ à¤Ÿà¤¾à¤°à¤—à¥‡à¤Ÿ, à¤°à¥‹à¤² à¤”à¤° à¤¸à¤‚à¤—à¤ à¤¨ à¤¸à¤‚à¤°à¤šà¤¨à¤¾ à¤ªà¥à¤°à¤¬à¤‚à¤§à¤¿à¤¤ à¤•à¤°à¥‡à¤‚à¥¤'
+              ? 'मास्टर डेटा, खर्च के नियम, वित्तीय टारगेट, रोल और संगठन संरचना प्रबंधित करें।'
               : 'Configure operational master data, cost rules, targets, roles, and business structures without code changes.'}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={loadData} title={locale === 'hi' ? 'à¤¸à¥‡à¤Ÿà¤¿à¤‚à¤—à¥à¤¸ à¤°à¥€à¤«à¥à¤°à¥‡à¤¶ à¤•à¤°à¥‡à¤‚' : 'Refresh configuration'}>
+          <Button variant="outline" size="sm" onClick={loadData} title={locale === 'hi' ? 'सेटिंग्स रीफ्रेश करें' : 'Refresh configuration'}>
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </Button>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-stone-200 gap-6 text-sm font-semibold overflow-x-auto">
+      <div
+        role="tablist"
+        onKeyDown={(e) =>
+          handleTabListKeyDown(
+            e,
+            ['menu_master', 'masters', 'cost_rules', 'targets', 'users', 'audit'] as const,
+            activeTab,
+            setActiveTab
+          )
+        }
+        className="flex border-b border-stone-200 gap-6 text-sm font-semibold overflow-x-auto"
+      >
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'menu_master'}
           onClick={() => setActiveTab('menu_master')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
             activeTab === 'menu_master'
@@ -218,9 +233,12 @@ export default function AdminSettingsPage() {
           }`}
         >
           <UtensilsCrossed className="h-4 w-4" />
-          <span>{locale === 'hi' ? 'à¤®à¥‡à¤¨à¥‚ à¤®à¤¾à¤¸à¥à¤Ÿà¤°' : 'Menu Master'}</span>
+          <span>{locale === 'hi' ? 'मेनू मास्टर' : 'Menu Master'}</span>
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'masters'}
           onClick={() => setActiveTab('masters')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 ${
             activeTab === 'masters'
@@ -228,9 +246,12 @@ export default function AdminSettingsPage() {
               : 'border-transparent text-stone-500 hover:text-stone-700'
           }`}
         >
-          {locale === 'hi' ? 'à¤®à¤¾à¤¸à¥à¤Ÿà¤° à¤¡à¥‡à¤Ÿà¤¾' : 'Operational Masters'}
+          {locale === 'hi' ? 'मास्टर डेटा' : 'Operational Masters'}
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'cost_rules'}
           onClick={() => setActiveTab('cost_rules')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 ${
             activeTab === 'cost_rules'
@@ -238,9 +259,12 @@ export default function AdminSettingsPage() {
               : 'border-transparent text-stone-500 hover:text-stone-700'
           }`}
         >
-          {locale === 'hi' ? 'à¤–à¤°à¥à¤š à¤•à¥‡ à¤¨à¤¿à¤¯à¤®' : 'Financial Cost Rules'}
+          {locale === 'hi' ? 'खर्च के नियम' : 'Financial Cost Rules'}
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'targets'}
           onClick={() => setActiveTab('targets')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 ${
             activeTab === 'targets'
@@ -248,9 +272,12 @@ export default function AdminSettingsPage() {
               : 'border-transparent text-stone-500 hover:text-stone-700'
           }`}
         >
-          {locale === 'hi' ? 'à¤¦à¥ˆà¤¨à¤¿à¤• à¤µ à¤¬à¥à¤°à¥‡à¤•-à¤ˆà¤µà¤¨ à¤Ÿà¤¾à¤°à¤—à¥‡à¤Ÿ' : 'Daily & Break-Even Targets'}
+          {locale === 'hi' ? 'दैनिक व ब्रेक-ईवन टारगेट' : 'Daily & Break-Even Targets'}
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'users'}
           onClick={() => setActiveTab('users')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 ${
             activeTab === 'users'
@@ -258,9 +285,12 @@ export default function AdminSettingsPage() {
               : 'border-transparent text-stone-500 hover:text-stone-700'
           }`}
         >
-          {locale === 'hi' ? `à¤¯à¥‚à¤œà¤° à¤”à¤° à¤ªà¤°à¤®à¤¿à¤¶à¤¨ (${profiles.length})` : `User Accounts & RBAC (${profiles.length})`}
+          {locale === 'hi' ? `यूजर और परमिशन (${profiles.length})` : `User Accounts & RBAC (${profiles.length})`}
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'audit'}
           onClick={() => setActiveTab('audit')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 ${
             activeTab === 'audit'
@@ -268,7 +298,7 @@ export default function AdminSettingsPage() {
               : 'border-transparent text-stone-500 hover:text-stone-700'
           }`}
         >
-          {locale === 'hi' ? 'à¤‘à¤¡à¤¿à¤Ÿ à¤²à¥‰à¤—' : 'System Audit Trail'}
+          {locale === 'hi' ? 'ऑडिट लॉग' : 'System Audit Trail'}
         </button>
       </div>
 
@@ -281,7 +311,7 @@ export default function AdminSettingsPage() {
           {/* Quick Actions Bar */}
           <div className="flex flex-wrap items-center gap-2 bg-stone-50 p-3 rounded-xl border border-stone-200">
             <span className="text-xs font-bold text-stone-700 mr-2">
-              {locale === 'hi' ? 'à¤®à¤¾à¤¸à¥à¤Ÿà¤° à¤¸à¥‡à¤Ÿà¤¿à¤‚à¤—à¥à¤¸:' : 'Configure Masters:'}
+              {locale === 'hi' ? 'मास्टर सेटिंग्स:' : 'Configure Masters:'}
             </span>
             <Button
               variant="primary"
@@ -293,7 +323,7 @@ export default function AdminSettingsPage() {
               className="gap-1.5 bg-amber-600 hover:bg-amber-700 text-white shadow-xs"
             >
               <UtensilsCrossed className="h-4 w-4" />{' '}
-              {locale === 'hi' ? `à¤•à¤¿à¤šà¤¨ à¤¸à¥‡à¤•à¥à¤¶à¤¨ à¤”à¤° à¤Ÿà¥€à¤®à¥‡à¤‚ (${teams.length})` : `Kitchen Sections & Teams (${teams.length})`}
+              {locale === 'hi' ? `किचन सेक्शन और टीमें (${teams.length})` : `Kitchen Sections & Teams (${teams.length})`}
             </Button>
             <Button
               variant="outline"
@@ -305,7 +335,7 @@ export default function AdminSettingsPage() {
               className="gap-1.5 bg-white text-stone-700 hover:bg-stone-100"
             >
               <Network className="h-4 w-4 text-stone-500" />{' '}
-              {locale === 'hi' ? 'à¤¡à¤¿à¤ªà¤¾à¤°à¥à¤Ÿà¤®à¥‡à¤‚à¤Ÿ à¤”à¤° à¤°à¥‹à¤²' : 'Depts & Roles'}
+              {locale === 'hi' ? 'डिपार्टमेंट और रोल' : 'Depts & Roles'}
             </Button>
             <Button
               variant="outline"
@@ -314,7 +344,7 @@ export default function AdminSettingsPage() {
               className="gap-1.5 bg-white text-stone-700 hover:bg-stone-100"
             >
               <Layers className="h-4 w-4 text-stone-500" />{' '}
-              {locale === 'hi' ? `à¤‡à¤¨à¥à¤µà¥‡à¤‚à¤Ÿà¤°à¥€ à¤¶à¥à¤°à¥‡à¤£à¤¿à¤¯à¤¾à¤‚ (${inventoryCategories.length})` : `Inventory Categories (${inventoryCategories.length})`}
+              {locale === 'hi' ? `इन्वेंटरी श्रेणियां (${inventoryCategories.length})` : `Inventory Categories (${inventoryCategories.length})`}
             </Button>
             <Button
               variant="outline"
@@ -323,7 +353,7 @@ export default function AdminSettingsPage() {
               className="gap-1.5 bg-white text-stone-700 hover:bg-stone-100"
             >
               <Sparkles className="h-4 w-4 text-stone-500" />{' '}
-              {locale === 'hi' ? 'à¤à¤•à¥à¤Ÿà¤¿à¤µà¤¿à¤Ÿà¥€ à¤®à¤¾à¤¸à¥à¤Ÿà¤°' : 'Activity Master'}
+              {locale === 'hi' ? 'एक्टिविटी मास्टर' : 'Activity Master'}
             </Button>
             <Button
               variant="outline"
@@ -332,7 +362,7 @@ export default function AdminSettingsPage() {
               className="gap-1.5 bg-white text-stone-700 hover:bg-stone-100"
             >
               <Scale className="h-4 w-4 text-stone-500" />{' '}
-              {locale === 'hi' ? `à¤®à¤¾à¤ª à¤‡à¤•à¤¾à¤‡à¤¯à¤¾à¤ (${units.length})` : `Units (${units.length})`}
+              {locale === 'hi' ? `माप इकाइयाँ (${units.length})` : `Units (${units.length})`}
             </Button>
             <Button
               variant="outline"
@@ -341,7 +371,7 @@ export default function AdminSettingsPage() {
               className="gap-1.5 bg-white text-stone-700 hover:bg-stone-100"
             >
               <Tag className="h-4 w-4 text-stone-500" />{' '}
-              {locale === 'hi' ? `à¤µà¥‡à¤‚à¤¡à¤° à¤¶à¥à¤°à¥‡à¤£à¤¿à¤¯à¤¾à¤‚ (${vendorCategories.length})` : `Vendor Categories (${vendorCategories.length})`}
+              {locale === 'hi' ? `वेंडर श्रेणियां (${vendorCategories.length})` : `Vendor Categories (${vendorCategories.length})`}
             </Button>
             <Button
               variant="outline"
@@ -350,7 +380,7 @@ export default function AdminSettingsPage() {
               className="gap-1.5 bg-white text-stone-700 hover:bg-stone-100"
             >
               <Layers className="h-4 w-4 text-amber-600" />{' '}
-              {locale === 'hi' ? 'à¤¡à¤¿à¤ªà¤¾à¤°à¥à¤Ÿà¤®à¥‡à¤‚à¤Ÿ â†” à¤¶à¥à¤°à¥‡à¤£à¥€ à¤®à¥ˆà¤ªà¤¿à¤‚à¤—' : 'Dept â†” Category Mapping'}
+              {locale === 'hi' ? 'डिपार्टमेंट ↔ श्रेणी मैपिंग' : 'Dept ↔ Category Mapping'}
             </Button>
             <Button
               variant="outline"
@@ -360,7 +390,7 @@ export default function AdminSettingsPage() {
             >
               <Car className="h-4 w-4 text-amber-600" />{' '}
               {locale === 'hi'
-                ? `à¤•à¤¾à¤° à¤‘à¤°à¤¿à¤œà¤¿à¤¨ à¤ªà¥à¤°à¥€à¤«à¤¿à¤•à¥à¤¸ (${vehiclePrefixes.length})`
+                ? `कार ऑरिजिन प्रीफिक्स (${vehiclePrefixes.length})`
                 : `Car Origins & Prefixes (${vehiclePrefixes.length})`}
             </Button>
                       <Button
@@ -383,10 +413,10 @@ export default function AdminSettingsPage() {
                 <div>
                   <CardTitle className="text-sm font-bold flex items-center gap-2">
                     <Building2 className="h-4 w-4 text-amber-600" />
-                    {locale === 'hi' ? 'à¤¸à¤‚à¤—à¤ à¤¨ à¤¸à¥à¤Ÿà¥à¤°à¤•à¥à¤šà¤°' : 'Organizational Structure'}
+                    {locale === 'hi' ? 'संगठन स्ट्रक्चर' : 'Organizational Structure'}
                   </CardTitle>
                   <CardDescription>
-                    {locale === 'hi' ? 'à¤¡à¤¿à¤ªà¤¾à¤°à¥à¤Ÿà¤®à¥‡à¤‚à¤Ÿ, à¤‘à¤ªà¤°à¥‡à¤¶à¤¨à¤² à¤Ÿà¥€à¤®à¥‡à¤‚ à¤”à¤° à¤°à¥‹à¤²' : 'Departments, operational teams, and roles'}
+                    {locale === 'hi' ? 'डिपार्टमेंट, ऑपरेशनल टीमें और रोल' : 'Departments, operational teams, and roles'}
                   </CardDescription>
                 </div>
                 <Button
@@ -398,22 +428,22 @@ export default function AdminSettingsPage() {
                   }}
                   className="h-7 text-xs"
                 >
-                  {locale === 'hi' ? 'à¤ªà¥à¤°à¤¬à¤‚à¤§à¤¿à¤¤ à¤•à¤°à¥‡à¤‚' : 'Manage'}
+                  {locale === 'hi' ? 'प्रबंधित करें' : 'Manage'}
                 </Button>
               </CardHeader>
               <CardContent className="pt-0 space-y-3 text-xs">
                 <div className="grid grid-cols-3 gap-2 bg-stone-50 p-2.5 rounded-lg border border-stone-100 text-center">
                   <div>
                     <div className="font-bold text-base text-stone-900">{departments.length}</div>
-                    <div className="text-[10px] text-stone-500">{locale === 'hi' ? 'à¤¡à¤¿à¤ªà¤¾à¤°à¥à¤Ÿà¤®à¥‡à¤‚à¤Ÿ' : 'Departments'}</div>
+                    <div className="text-[10px] text-stone-500">{locale === 'hi' ? 'डिपार्टमेंट' : 'Departments'}</div>
                   </div>
                   <div>
                     <div className="font-bold text-base text-stone-900">{teams.length}</div>
-                    <div className="text-[10px] text-stone-500">{locale === 'hi' ? 'à¤Ÿà¥€à¤®à¥‡à¤‚' : 'Teams'}</div>
+                    <div className="text-[10px] text-stone-500">{locale === 'hi' ? 'टीमें' : 'Teams'}</div>
                   </div>
                   <div>
                     <div className="font-bold text-base text-stone-900">{employeeRoles.length}</div>
-                    <div className="text-[10px] text-stone-500">{locale === 'hi' ? 'à¤°à¥‹à¤²' : 'Roles'}</div>
+                    <div className="text-[10px] text-stone-500">{locale === 'hi' ? 'रोल' : 'Roles'}</div>
                   </div>
                 </div>
 
@@ -425,11 +455,11 @@ export default function AdminSettingsPage() {
                         <div>
                           <span className="font-semibold text-stone-900">{getLocalizedMasterName(d, locale)}</span>
                           <span className="text-[10px] text-stone-400 ml-1.5">
-                            ({dTeams.length} {locale === 'hi' ? 'à¤Ÿà¥€à¤®à¥‡à¤‚' : dTeams.length === 1 ? 'team' : 'teams'})
+                            ({dTeams.length} {locale === 'hi' ? 'टीमें' : dTeams.length === 1 ? 'team' : 'teams'})
                           </span>
                         </div>
                         <Badge variant={d.is_active !== false ? 'success' : 'outline'}>
-                          {d.is_active !== false ? (locale === 'hi' ? 'à¤šà¤¾à¤²à¥‚' : 'Active') : (locale === 'hi' ? 'à¤¬à¤‚à¤¦' : 'Inactive')}
+                          {d.is_active !== false ? (locale === 'hi' ? 'चालू' : 'Active') : (locale === 'hi' ? 'बंद' : 'Inactive')}
                         </Badge>
                       </div>
                     );
@@ -444,10 +474,10 @@ export default function AdminSettingsPage() {
                 <div>
                   <CardTitle className="text-sm font-bold flex items-center gap-2">
                     <Scale className="h-4 w-4 text-amber-600" />
-                    {locale === 'hi' ? 'à¤®à¤¾à¤ª à¤•à¥€ à¤‡à¤•à¤¾à¤‡à¤¯à¤¾à¤' : 'Units of Measurement'}
+                    {locale === 'hi' ? 'माप की इकाइयाँ' : 'Units of Measurement'}
                   </CardTitle>
                   <CardDescription>
-                    {locale === 'hi' ? 'à¤¸à¥à¤Ÿà¥‹à¤° à¤¸à¤¾à¤®à¤—à¥à¤°à¥€ à¤•à¥‡ à¤²à¤¿à¤ à¤†à¤§à¤¿à¤•à¤¾à¤°à¤¿à¤• à¤®à¤¾à¤ª' : 'Authoritative metrics for store SKU inventory'}
+                    {locale === 'hi' ? 'स्टोर सामग्री के लिए आधिकारिक माप' : 'Authoritative metrics for store SKU inventory'}
                   </CardDescription>
                 </div>
                 <Button
@@ -456,13 +486,13 @@ export default function AdminSettingsPage() {
                   onClick={() => setUnitModalOpen(true)}
                   className="h-7 text-xs"
                 >
-                  {locale === 'hi' ? 'à¤ªà¥à¤°à¤¬à¤‚à¤§à¤¿à¤¤ à¤•à¤°à¥‡à¤‚' : 'Manage'}
+                  {locale === 'hi' ? 'प्रबंधित करें' : 'Manage'}
                 </Button>
               </CardHeader>
               <CardContent className="pt-0 text-xs">
                 {units.length === 0 ? (
                   <div className="py-6 text-center text-stone-400">
-                    {locale === 'hi' ? 'à¤•à¥‹à¤ˆ à¤‡à¤•à¤¾à¤ˆ à¤¦à¤°à¥à¤œ à¤¨à¤¹à¥€à¤‚ à¤¹à¥ˆà¥¤' : 'No units defined.'}
+                    {locale === 'hi' ? 'कोई इकाई दर्ज नहीं है।' : 'No units defined.'}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto py-1">
@@ -490,10 +520,10 @@ export default function AdminSettingsPage() {
                 <div>
                   <CardTitle className="text-sm font-bold flex items-center gap-2">
                     <Tag className="h-4 w-4 text-amber-600" />
-                    {locale === 'hi' ? 'à¤µà¥‡à¤‚à¤¡à¤° à¤¸à¤ªà¥à¤²à¤¾à¤¯à¤° à¤¶à¥à¤°à¥‡à¤£à¤¿à¤¯à¤¾à¤‚' : 'Vendor Supplier Categories'}
+                    {locale === 'hi' ? 'वेंडर सप्लायर श्रेणियां' : 'Vendor Supplier Categories'}
                   </CardTitle>
                   <CardDescription>
-                    {locale === 'hi' ? 'à¤–à¤°à¥€à¤¦ à¤•à¥‡ à¤²à¤¿à¤ à¤µà¥‡à¤‚à¤¡à¤° à¤µà¤°à¥à¤—à¥€à¤•à¤°à¤£' : 'Procurement classifications for vendor onboarding'}
+                    {locale === 'hi' ? 'खरीद के लिए वेंडर वर्गीकरण' : 'Procurement classifications for vendor onboarding'}
                   </CardDescription>
                 </div>
                 <Button
@@ -502,13 +532,13 @@ export default function AdminSettingsPage() {
                   onClick={() => setVendorCategoryModalOpen(true)}
                   className="h-7 text-xs"
                 >
-                  {locale === 'hi' ? 'à¤ªà¥à¤°à¤¬à¤‚à¤§à¤¿à¤¤ à¤•à¤°à¥‡à¤‚' : 'Manage'}
+                  {locale === 'hi' ? 'प्रबंधित करें' : 'Manage'}
                 </Button>
               </CardHeader>
               <CardContent className="pt-0 text-xs">
                 {vendorCategories.length === 0 ? (
                   <div className="py-6 text-center text-stone-400">
-                    {locale === 'hi' ? 'à¤•à¥‹à¤ˆ à¤¶à¥à¤°à¥‡à¤£à¥€ à¤¦à¤°à¥à¤œ à¤¨à¤¹à¥€à¤‚ à¤¹à¥ˆà¥¤' : 'No categories defined.'}
+                    {locale === 'hi' ? 'कोई श्रेणी दर्ज नहीं है।' : 'No categories defined.'}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto py-1">
@@ -536,11 +566,11 @@ export default function AdminSettingsPage() {
                 <div>
                   <CardTitle className="text-sm font-bold flex items-center gap-2">
                     <CreditCard className="h-4 w-4 text-amber-600" />
-                    {locale === 'hi' ? 'à¤ªà¥‡à¤®à¥‡à¤‚à¤Ÿ à¤•à¥‡ à¤¤à¤°à¥€à¤•à¥‡ à¤”à¤° à¤•à¤®à¥€à¤¶à¤¨' : 'Payment Methods & Commissions'}
+                    {locale === 'hi' ? 'पेमेंट के तरीके और कमीशन' : 'Payment Methods & Commissions'}
                   </CardTitle>
                   <CardDescription>
                     {locale === 'hi'
-                      ? 'à¤•à¤¾à¤°à¥à¤¡ à¤¶à¥à¤²à¥à¤• à¤”à¤° à¤¡à¤¿à¤²à¥€à¤µà¤°à¥€ à¤•à¤®à¥€à¤¶à¤¨ (à¤²à¤¾à¤‚à¤šà¥‹)'
+                      ? 'कार्ड शुल्क और डिलीवरी कमीशन (लांचो)'
                       : 'Gateway MDR and delivery channel commissions (Lancho 15â€“20%)'}
                   </CardDescription>
                 </div>
@@ -550,13 +580,13 @@ export default function AdminSettingsPage() {
                   onClick={() => setPaymentMethodModalOpen(true)}
                   className="h-7 text-xs font-semibold"
                 >
-                  {locale === 'hi' ? 'à¤ªà¥à¤°à¤¬à¤‚à¤§à¤¿à¤¤ à¤•à¤°à¥‡à¤‚' : 'Manage'}
+                  {locale === 'hi' ? 'प्रबंधित करें' : 'Manage'}
                 </Button>
               </CardHeader>
               <CardContent className="pt-0">
                 {loading ? (
                   <div className="py-8 text-center text-stone-400 text-xs">
-                    {locale === 'hi' ? 'à¤ªà¥‡à¤®à¥‡à¤‚à¤Ÿ à¤•à¥‡ à¤¤à¤°à¥€à¤•à¥‡ à¤²à¥‹à¤¡ à¤¹à¥‹ à¤°à¤¹à¥‡ à¤¹à¥ˆà¤‚...' : 'Loading payment methods...'}
+                    {locale === 'hi' ? 'पेमेंट के तरीके लोड हो रहे हैं...' : 'Loading payment methods...'}
                   </div>
                 ) : (
                   <div className="divide-y divide-stone-100 text-xs max-h-56 overflow-y-auto">
@@ -569,8 +599,8 @@ export default function AdminSettingsPage() {
                           {pm.commission_percent}%{' '}
                           {locale === 'hi'
                             ? pm.name.toLowerCase() === 'lancho'
-                              ? 'à¤•à¤®à¥€à¤¶à¤¨'
-                              : 'à¤•à¤¾à¤°à¥à¤¡ à¤¶à¥à¤²à¥à¤•'
+                              ? 'कमीशन'
+                              : 'कार्ड शुल्क'
                             : pm.name.toLowerCase() === 'lancho'
                             ? 'Commission'
                             : 'MDR'}
@@ -588,11 +618,11 @@ export default function AdminSettingsPage() {
                 <div>
                   <CardTitle className="text-sm font-bold flex items-center gap-2">
                     <Car className="h-4 w-4 text-amber-600" />
-                    {locale === 'hi' ? 'à¤•à¤¾à¤° à¤‘à¤°à¤¿à¤œà¤¿à¤¨ à¤µ à¤°à¤œà¤¿à¤¸à¥à¤Ÿà¥à¤°à¥‡à¤¶à¤¨ à¤ªà¥à¤°à¥€à¤«à¤¿à¤•à¥à¤¸' : 'Car Origins & Vehicle Prefixes'}
+                    {locale === 'hi' ? 'कार ऑरिजिन व रजिस्ट्रेशन प्रीफिक्स' : 'Car Origins & Vehicle Prefixes'}
                   </CardTitle>
                   <CardDescription>
                     {locale === 'hi'
-                      ? '4-à¤…à¤•à¥à¤·à¤° à¤¨à¤‚à¤¬à¤°-à¤ªà¥à¤²à¥‡à¤Ÿ à¤•à¥‹à¤¡ à¤”à¤° à¤­à¥Œà¤—à¥‹à¤²à¤¿à¤• à¤¸à¥à¤¥à¤¾à¤¨ à¤®à¥ˆà¤ªà¤¿à¤‚à¤—'
+                      ? '4-अक्षर नंबर-प्लेट कोड और भौगोलिक स्थान मैपिंग'
                       : '4-char vehicle prefix to geographic origin mapping and gate entry correction'}
                   </CardDescription>
                 </div>
@@ -602,13 +632,13 @@ export default function AdminSettingsPage() {
                   onClick={() => setPrefixModalOpen(true)}
                   className="h-7 text-xs font-semibold"
                 >
-                  {locale === 'hi' ? 'à¤ªà¥à¤°à¤¬à¤‚à¤§à¤¿à¤¤ à¤•à¤°à¥‡à¤‚' : 'Manage'}
+                  {locale === 'hi' ? 'प्रबंधित करें' : 'Manage'}
                 </Button>
               </CardHeader>
               <CardContent className="pt-0 text-xs">
                 {vehiclePrefixes.length === 0 ? (
                   <div className="py-6 text-center text-stone-400">
-                    {locale === 'hi' ? 'à¤•à¥‹à¤ˆ à¤ªà¥à¤°à¥€à¤«à¤¿à¤•à¥à¤¸ à¤¦à¤°à¥à¤œ à¤¨à¤¹à¥€à¤‚ à¤¹à¥ˆà¥¤' : 'No prefixes registered.'}
+                    {locale === 'hi' ? 'कोई प्रीफिक्स दर्ज नहीं है।' : 'No prefixes registered.'}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto py-1">
@@ -629,7 +659,7 @@ export default function AdminSettingsPage() {
                     ))}
                     {vehiclePrefixes.length > 24 && (
                       <span className="text-[11px] text-stone-400 self-center px-1 font-medium">
-                        +{vehiclePrefixes.length - 24} {locale === 'hi' ? 'à¤…à¤¨à¥à¤¯...' : 'more...'}
+                        +{vehiclePrefixes.length - 24} {locale === 'hi' ? 'अन्य...' : 'more...'}
                       </span>
                     )}
                   </div>
@@ -800,10 +830,10 @@ export default function AdminSettingsPage() {
                         </td>
                         <td className="py-3 px-3 text-stone-700 font-mono text-[11px]">
                           {cr.calculation_method === 'percentage_of_revenue'
-                            ? (locale === 'hi' ? 'à¤¸à¥‡à¤² à¤•à¤¾ %' : '% of Revenue')
+                            ? (locale === 'hi' ? 'सेल का %' : '% of Revenue')
                             : cr.calculation_method === 'fixed_monthly'
-                            ? (locale === 'hi' ? 'à¤®à¤¾à¤¸à¤¿à¤• à¤«à¤¿à¤•à¥à¤¸' : 'Fixed Monthly')
-                            : (locale === 'hi' ? 'à¤®à¥€à¤Ÿà¤° à¤†à¤§à¤¾à¤°à¤¿à¤¤' : cr.calculation_method)}
+                            ? (locale === 'hi' ? 'मासिक फिक्स' : 'Fixed Monthly')
+                            : (locale === 'hi' ? 'मीटर आधारित' : cr.calculation_method)}
                         </td>
                         <td className="py-3 px-3 text-right font-bold text-stone-900">
                           {cr.calculation_method === 'percentage_of_revenue'
@@ -812,17 +842,17 @@ export default function AdminSettingsPage() {
                         </td>
                         <td className="py-3 px-3 text-center">
                           <Badge variant={cr.cost_classification === 'Fixed' ? 'info' : 'warning'}>
-                            {locale === 'hi' ? (cr.cost_classification === 'Fixed' ? 'à¤«à¤¿à¤•à¥à¤¸à¥à¤¡' : 'à¤µà¥‡à¤°à¤¿à¤à¤¬à¤²') : cr.cost_classification}
+                            {locale === 'hi' ? (cr.cost_classification === 'Fixed' ? 'फिक्स्ड' : 'वेरिएबल') : cr.cost_classification}
                           </Badge>
                         </td>
                         <td className="py-3 px-3 text-center">
                           <Badge variant={cr.is_active !== false ? 'success' : 'outline'}>
-                            {cr.is_active !== false ? (locale === 'hi' ? 'à¤šà¤¾à¤²à¥‚' : 'Active') : (locale === 'hi' ? 'à¤¬à¤‚à¤¦' : 'Inactive')}
+                            {cr.is_active !== false ? (locale === 'hi' ? 'चालू' : 'Active') : (locale === 'hi' ? 'बंद' : 'Inactive')}
                           </Badge>
                         </td>
                         <td className="py-3 px-3 text-center text-[11px] text-stone-500 font-mono">
                           {cr.start_date ? cr.start_date : '2026-01-01'}
-                          {cr.end_date ? ` â†’ ${cr.end_date}` : (locale === 'hi' ? ' â†’ à¤¨à¤¿à¤°à¤‚à¤¤à¤°' : ' â†’ Ongoing')}
+                          {cr.end_date ? ` → ${cr.end_date}` : (locale === 'hi' ? ' → निरंतर' : ' → Ongoing')}
                         </td>
                         <td className="py-3 px-3 text-right">
                           <Button
@@ -1036,7 +1066,7 @@ export default function AdminSettingsPage() {
                             </td>
                             <td className="py-3 px-3">
                               <Badge variant="outline" className="font-semibold text-stone-800">
-                                {getLocalizedMasterName(p.role, locale) || (locale === 'hi' ? 'à¤…à¤¸à¤¾à¤‡à¤¨ à¤¨à¤¹à¥€à¤‚' : 'Unassigned')}
+                                {getLocalizedMasterName(p.role, locale) || (locale === 'hi' ? 'असाइन नहीं' : 'Unassigned')}
                               </Badge>
                             </td>
                             <td className="py-3 px-3 text-center">

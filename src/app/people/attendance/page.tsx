@@ -36,6 +36,8 @@ import {
   AttendanceRowForOverride,
 } from '@/components/people/AttendanceOverrideModal';
 import { ShiftConfigDrawer } from '@/components/people/ShiftConfigDrawer';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 
 interface AttendanceReviewRow extends AttendanceRowForOverride {
   department?: any;
@@ -148,6 +150,13 @@ export default function BiometricAttendancePage() {
     unmapped: any[];
     message: string;
   }>({ isOpen: false, unmapped: [], message: '' });
+
+  useModalKeyboard(duplicateModal.isOpen, () => {
+    if (!uploading) setDuplicateModal({ isOpen: false, message: '' });
+  });
+  useModalKeyboard(unmappedModal.isOpen, () =>
+    setUnmappedModal({ isOpen: false, unmapped: [], message: '' })
+  );
 
   // 1. Fetch attendance review data for selected date
   const loadDailyAttendance = useCallback(async () => {
@@ -581,6 +590,9 @@ export default function BiometricAttendancePage() {
       <div
         role="tablist"
         aria-label={t('attendance.title')}
+        onKeyDown={(e) =>
+          handleTabListKeyDown(e, ['daily', 'monitoring'] as const, activeView, setActiveView)
+        }
         className="flex items-center gap-1 border-b border-stone-200 overflow-x-auto scrollbar-none"
       >
         <button
@@ -1014,7 +1026,23 @@ export default function BiometricAttendancePage() {
 
                         return (
                           <React.Fragment key={r.employee_id}>
-                            <tr className="hover:bg-stone-50/80 transition-colors">
+                            <tr
+                              data-kbd-row="true"
+                              tabIndex={0}
+                              aria-expanded={isOverridden ? isExpandedOriginal : undefined}
+                              onKeyDown={(e) =>
+                                handleInteractiveRowKeyDown(
+                                  e,
+                                  isOverridden
+                                    ? () =>
+                                        setExpandedOriginalId(
+                                          isExpandedOriginal ? null : r.employee_id
+                                        )
+                                    : undefined
+                                )
+                              }
+                              className="hover:bg-stone-50/80 transition-colors"
+                            >
                               <td className="py-2.5 px-3 font-mono font-bold text-stone-700 whitespace-nowrap">
                                 {r.petpooja_emp_id ? `#${r.petpooja_emp_id}` : '—'}
                               </td>
@@ -1374,7 +1402,17 @@ export default function BiometricAttendancePage() {
 
                         return (
                           <React.Fragment key={m.employee_id}>
-                            <tr className="hover:bg-stone-50/80 transition-colors">
+                            <tr
+                              data-kbd-row="true"
+                              tabIndex={0}
+                              aria-expanded={isOpen}
+                              onKeyDown={(e) =>
+                                handleInteractiveRowKeyDown(e, () =>
+                                  setExpandedMonEmpId(isOpen ? null : m.employee_id)
+                                )
+                              }
+                              className="hover:bg-stone-50/80 transition-colors"
+                            >
                               <td className="py-2.5 px-3 font-semibold text-stone-900">
                                 <div className="flex items-center gap-1.5">
                                   <span>{empLabel}</span>

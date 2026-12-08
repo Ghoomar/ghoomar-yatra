@@ -461,6 +461,44 @@ const EXACT_PHRASE_DICTIONARY: Record<string, string> = {
   'aloo onion paratha': 'आलू प्याज़ पराठा',
   'aloo pyaaz paratha': 'आलू प्याज़ पराठा',
   'yatra special thali': 'यात्रा स्पेशल थाली',
+  'green chilli sauce': 'ग्रीन चिली सॉस',
+  'red chilli sauce': 'रेड चिली सॉस',
+  'chilli garlic sauce': 'चिली गार्लिक सॉस',
+  'sweet chilli sauce': 'स्वीट चिली सॉस',
+  'green pesto pasta sauce': 'ग्रीन पेस्टो पास्ता सॉस',
+  'maggi seasoning sauce': 'मैगी सीज़निंग सॉस',
+  'herb chilli burger patty': 'हर्ब चिली बर्गर पैटी',
+  'red chilli powder': 'लाल मिर्च पाउडर',
+  'kashmiri chilli powder': 'कश्मीरी लाल मिर्च पाउडर',
+  'white pepper powder': 'सफेद मिर्च पाउडर',
+  'black pepper powder': 'काली मिर्च पाउडर',
+  'bhindi do pyaaza': 'भिंडी दो प्याज़ा',
+  'baingain / brinjal': 'बैंगन',
+  'mota lehsun / whole garlic': 'मोटा लहसुन / साबुत लहसुन',
+  'black beans': 'ब्लैक बीन्स',
+  'green olives whole': 'साबुत हरे जैतून',
+  'sliced green olives': 'स्लाइस्ड हरे जैतून',
+  'cream bell': 'क्रीम बेल',
+  'cream bell (butterscotch caramel)': 'क्रीम बेल (बटरस्कॉच कैरामेल)',
+  'cream bell (butter crunch)': 'क्रीम बेल (बटर क्रंच)',
+  'cream bell (centre treat)': 'क्रीम बेल (सेंटर ट्रीट)',
+  'cream bell (choco brownie)': 'क्रीम बेल (चोको ब्राउनी)',
+  'cream bell (choco hazelnut)': 'क्रीम बेल (चोको हेज़लनट)',
+  'cream bell (american nuts)': 'क्रीम बेल (अमेरिकन नट्स)',
+  'cream bell (mango dolly)': 'क्रीम बेल (मैंगो डॉली)',
+  'cream bell (matka kulfi)': 'क्रीम बेल (मटका कुल्फी)',
+  'cream bell (rabdi malai kulfi)': 'क्रीम बेल (रबड़ी मलाई कुल्फी)',
+  'cream bell (rasmalai kulfi)': 'क्रीम बेल (रसमलाई कुल्फी)',
+  'cream bell (royal dry fruit)': 'क्रीम बेल (रॉयल ड्राई फ्रूट)',
+  'cream bell (sacch mucch aam)': 'क्रीम बेल (सच मुच आम)',
+  'cream bell (silky chocolate)': 'क्रीम बेल (सिल्की चॉकलेट)',
+  'cream bell (party slice cassata)': 'क्रीम बेल (पार्टी स्लाइस कसाटा)',
+  'cookies & cream': 'कुकीज़ एंड क्रीम',
+  'dahi bhala': 'दही भल्ला',
+  'dahi bhalla': 'दही भल्ला',
+  'dahi papdi chaat': 'दही पापड़ी चाट',
+  'unlimited rajasthani breakfast': 'अनलिमिटेड राजस्थानी ब्रेकफास्ट',
+  'wedding lunch buffet': 'वेडिंग लंच बुफे',
 };
 
 // 2. Comprehensive Vocabulary Word Dictionary (English Word -> Devanagari)
@@ -612,7 +650,8 @@ const WORD_DICTIONARY: Record<string, string> = {
   'sugar': 'चीनी',
   'salt': 'नमक',
   'milk': 'दूध',
-  'cream': 'मलाई',
+  'cream': 'क्रीम',
+  'vanilla': 'वनीला',
   'cheese': 'चीज़',
   'curd': 'दही',
   'potato': 'आलू',
@@ -803,22 +842,227 @@ const WORD_DICTIONARY: Record<string, string> = {
   'pkt': 'पैकेट',
   'packet': 'पैकेट',
   'bottle': 'बोतल',
+  // Extended Culinary, Spice, Brand & Packaging Vocabulary (prevents phonetic misspellings)
+  'sauce': 'सॉस',
+  'sauces': 'सॉस',
+  'powder': 'पाउडर',
+  'kashmiri': 'कश्मीरी',
+  'seasoning': 'सीज़निंग',
+  'patty': 'पैटी',
+  'pesto': 'पेस्टो',
+  'goldiee': 'गोल्डी',
+  'everest': 'एवरेस्ट',
+  'amul': 'अमूल',
+  'bisleri': 'बिसलेरी',
+  'kinley': 'किनले',
+  'loose': 'खुला',
+  'generic': 'सामान्य',
+  'red': 'लाल',
+  'black': 'काला',
+  'white': 'सफेद',
+  'yellow': 'पीला',
+  'pepper': 'मिर्च',
+  'chili': 'मिर्च',
+  'chilly': 'मिर्च',
+  'beans': 'बीन्स',
+  'brinjal': 'बैंगन',
+  'baingain': 'बैंगन',
+  'bhindi': 'भिंडी',
+  'arhar': 'अरहर',
+  'bhusa': 'भूसा',
+  'frooti': 'फ्रूटी',
+  'herb': 'हर्ब',
+  'strawberry': 'स्ट्रॉबेरी',
+  'crush': 'क्रश',
+  'syrup': 'सिरप',
+  'disposable': 'डिस्पोज़ेबल',
+  'bamboo': 'बांस',
+  'fiber': 'फाइबर',
+  'spray': 'स्प्रे',
+  'phenyl': 'फिनाइल',
+  'hand': 'हैंड',
+  'wash': 'वॉश',
+  'sleeve': 'स्लीव',
+  'olives': 'जैतून',
+  'olive': 'जैतून',
+  'whole': 'साबुत',
+  'sliced': 'स्लाइस्ड',
+  'peanut': 'मूंगफली',
+  'peanuts': 'मूंगफली',
+  'sarson': 'सरसों',
+  'saag': 'साग',
+  'ka': 'का',
+  'ki': 'की',
+  'ke': 'के',
+  'seekh': 'सीख',
+  'soft': 'सॉफ्ट',
+  'toned': 'टोंड',
+  'turpentine': 'तारपीन',
+  'dhuli': 'धुली',
+  'malka': 'मलका',
+  'supari': 'सुपारी',
+  'kulhad': 'कुल्हड़',
+  'flower': 'फूल',
+  'flowers': 'फूल',
+  'chocolate': 'चॉकलेट',
+  'choco': 'चोको',
+  'slice': 'स्लाइस',
+  'cone': 'कोन',
+  'fudge': 'फज',
+  'cookie': 'कुकी',
+  'cookies': 'कुकीज़',
+  'caramel': 'कैरामेल',
+  'butterscotch': 'बटरस्कॉच',
+  'brownie': 'ब्राउनी',
+  'hazelnut': 'हेज़लनट',
+  'cassata': 'कसाटा',
+  'student': 'स्टूडेंट',
+  'students': 'स्टूडेंट्स',
+  'teacher': 'टीचर',
+  'teachers': 'टीचर्स',
+  'complimentary': 'कॉम्प्लिमेंटरी',
+  'school': 'स्कूल',
+  'picnic': 'पिकनिक',
+  'driver': 'ड्राइवर',
+  'drivers': 'ड्राइवर',
+  'pass': 'पास',
+  'ticket': 'टिकट',
+  'buffet': 'बुफे',
+  'wedding': 'वेडिंग',
+  'lunch': 'लंच',
+  'breakfast': 'ब्रेकफास्ट',
+  'farewell': 'फेयरवेल',
+  'party': 'पार्टी',
+  'popcorn': 'पॉपकॉर्न',
+  'full': 'फुल',
+  'half': 'हाफ',
+  'mini': 'मिनी',
+  'female': 'महिला',
+  'male': 'पुरुष',
+  'couple': 'कपल',
+  'drink': 'ड्रिंक',
+  'drinks': 'ड्रिंक्स',
+  'pepsi': 'पेप्सी',
+  'mirinda': 'मिरिंडा',
+  'fanta': 'फैंटा',
+  'sprite': 'स्प्राइट',
+  'coke': 'कोक',
+  'bell': 'बेल',
+  'treat': 'ट्रीट',
+  'centre': 'सेंटर',
+  'center': 'सेंटर',
+  'mango': 'मैंगो',
+  'dolly': 'डॉली',
+  'matka': 'मटका',
+  'silky': 'सिल्की',
+  'crunchy': 'क्रंची',
+  'crunch': 'क्रंच',
+  'double': 'डबल',
+  'spring': 'स्प्रिंग',
+  'unlimited': 'अनलिमिटेड',
+  'veg': 'वेज',
+  'mixed': 'मिक्स्ड',
+  'mix': 'मिक्स',
+  'plain': 'प्लेन',
+  'pakoda': 'पकोड़ा',
+  'pakode': 'पकोड़े',
+  'papdi': 'पापड़ी',
+  'golgpe': 'गोलगप्पे',
+  'sabudana': 'साबूदाना',
+  'sabdana': 'साबूदाना',
+  'meetha': 'मीठा',
+  'khatta': 'खट्टा',
+  'kala': 'काला',
+  'safed': 'सफेद',
+  'peeli': 'पीली',
+  'mota': 'मोटा',
+  'chota': 'छोटा',
+  'bada': 'बड़ा',
+  'navratri': 'नवरात्रि',
+  'pandit': 'पंडित',
+  'jyotish': 'ज्योतिष',
+  'dandiya': 'डांडिया',
+  'sticks': 'स्टिक्स',
+  'rajwadi': 'राजवाड़ी',
+  'mewari': 'मेवाड़ी',
+  'marwari': 'मारवाड़ी',
+  'jalapeno': 'जलापेनो',
+  'jalapeño': 'जलापेनो',
+  'peri': 'पेरी',
+  'kernels': 'कर्नेल',
+  'blue': 'ब्लू',
+  'curacao': 'कुराकाओ',
+  'gehu': 'गेहूँ',
+  'singhada': 'सिंघाड़ा',
+  'makka': 'मक्का',
+  'kuttu': 'कुट्टू',
+  'bajra': 'बाजरा',
+  'aata': 'आटा',
+  'gond': 'गोंद',
+  'pak': 'पाक',
+  'laccha': 'लच्छा',
+  'lachha': 'लच्छा',
+  'mooli': 'मूली',
+  'lehsun': 'लहसुन',
+  'diced': 'डाइस्ड',
+  'blend': 'ब्लेंड',
+  'do': 'दो',
+  'pyaaza': 'प्याज़ा',
+  'singaporean': 'सिंगापुरी',
+  'manchow': 'मनचाओ',
+  'tan': 'तंदूरी',
+  'tandoori': 'तंदूरी',
+  'tikka': 'टिक्का',
+  'test': 'टेस्ट',
+  'item': 'आइटम',
+  'tip': 'टिप',
+  'camel': 'ऊंट',
+  'adult': 'वयस्क',
+  'child': 'बच्चा',
+  'early': 'अर्ली',
+  'bird': 'बर्ड',
+  'bus': 'बस',
+  'packing': 'पैकिंग',
+  'kesar': 'केसर',
+  'malai': 'मलाई',
+  'rabri': 'रबड़ी',
+  'rasmalai': 'रसमलाई',
 };
 
-// 3. Fallback Phonetic Transliteration (English Alphabet to Devanagari)
-// Used gracefully when an unfamiliar culinary or operational term is encountered
+// 3. Fallback Phonetic Transliteration (English Alphabet to Natural Devanagari)
+// Handles silent trailing 'e', soft 'c' (ce/ci/cy -> स), consonant gemination dedup, and initial s-clusters.
 const PHONETIC_CONSONANTS: [RegExp, string][] = [
+  [/^chh/i, 'छ'],
+  [/^sch/i, 'स्क'],
   [/^kh/i, 'ख'],
   [/^gh/i, 'घ'],
   [/^ch/i, 'च'],
-  [/^chh/i, 'छ'],
   [/^jh/i, 'झ'],
   [/^th/i, 'थ'],
   [/^dh/i, 'ध'],
   [/^ph/i, 'फ'],
   [/^bh/i, 'भ'],
-  [/^sh/i, 'श'],
   [/^shh/i, 'ष'],
+  [/^sh/i, 'श'],
+  [/^ck/i, 'क'],
+  [/^qu/i, 'क्व'],
+  [/^ce(?=[a-z]|$)/i, 'स'],
+  [/^ci/i, 'सि'],
+  [/^cy/i, 'स'],
+  [/^st/i, 'स्ट'],
+  [/^sp/i, 'स्प'],
+  [/^sk/i, 'स्क'],
+  [/^sl/i, 'स्ल'],
+  [/^sm/i, 'स्म'],
+  [/^sn/i, 'स्न'],
+  [/^sw/i, 'स्व'],
+  [/^br/i, 'ब्र'],
+  [/^cr/i, 'क्र'],
+  [/^dr/i, 'ड्र'],
+  [/^fr/i, 'फ्र'],
+  [/^gr/i, 'ग्र'],
+  [/^pr/i, 'प्र'],
+  [/^tr/i, 'ट्र'],
   [/^k/i, 'क'],
   [/^g/i, 'ग'],
   [/^c/i, 'क'],
@@ -846,9 +1090,10 @@ const PHONETIC_VOWELS: [RegExp, string][] = [
   [/^aa/i, 'ा'],
   [/^ee/i, 'ी'],
   [/^oo/i, 'ू'],
-  [/^ai/i, 'ै'],
-  [/^au/i, 'ौ'],
-  [/^ou/i, 'ौ'],
+  [/^ou|^au|^aw/i, 'ॉ'],
+  [/^ai|^ay/i, 'े'],
+  [/^ea/i, 'ी'],
+  [/^ow/i, 'ो'],
   [/^a/i, 'ा'],
   [/^e/i, 'े'],
   [/^i/i, 'ि'],
@@ -860,9 +1105,9 @@ const INITIAL_VOWELS: [RegExp, string][] = [
   [/^aa/i, 'आ'],
   [/^ee/i, 'ई'],
   [/^oo/i, 'ऊ'],
+  [/^au|^aw/i, 'ऑ'],
   [/^ai/i, 'ऐ'],
-  [/^au/i, 'औ'],
-  [/^ou/i, 'औ'],
+  [/^ou/i, 'आउ'],
   [/^a/i, 'अ'],
   [/^e/i, 'ए'],
   [/^i/i, 'इ'],
@@ -871,17 +1116,29 @@ const INITIAL_VOWELS: [RegExp, string][] = [
 ];
 
 /**
- * Phonetically transliterates a single English word into natural Devanagari.
+ * Phonetically transliterates a single unfamiliar English word into clean Devanagari,
+ * collapsing doubled English consonants and suppressing trailing silent 'e'.
  */
-function transliterateWord(word: string): string {
+export function transliterateWord(word: string): string {
   if (!word) return '';
-  let str = word.toLowerCase();
+  let str = word
+    .toLowerCase()
+    .replace(/([bcdfgjklmnpqrstvwxz])\1+/g, '$1')
+    .replace(/tion$/i, 'शन')
+    .replace(/([bcdfghjklmnpqrstvwxz])e$/i, '$1');
+
   let result = '';
   let isStart = true;
 
   while (str.length > 0) {
+    if (/^[\u0900-\u097F]/.test(str)) {
+      result += str[0];
+      str = str.slice(1);
+      isStart = false;
+      continue;
+    }
+
     if (isStart) {
-      // Check initial vowel
       let matchedVowel = false;
       for (const [re, dev] of INITIAL_VOWELS) {
         const m = str.match(re);
@@ -896,7 +1153,6 @@ function transliterateWord(word: string): string {
       if (matchedVowel) continue;
     }
 
-    // Check consonant
     let matchedConsonant = false;
     for (const [re, dev] of PHONETIC_CONSONANTS) {
       const m = str.match(re);
@@ -906,7 +1162,6 @@ function transliterateWord(word: string): string {
         isStart = false;
         matchedConsonant = true;
 
-        // Check following vowel matra
         for (const [vre, vdev] of PHONETIC_VOWELS) {
           const vm = str.match(vre);
           if (vm) {
@@ -920,7 +1175,6 @@ function transliterateWord(word: string): string {
     }
     if (matchedConsonant) continue;
 
-    // Fallback single character advance
     str = str.slice(1);
   }
 
@@ -1016,22 +1270,33 @@ export function suggestHindiName(
       continue;
     }
 
-    // Strip punctuation for lookup
-    const cleanWord = trimmedLower.replace(/[^a-z0-9]/g, '');
+    // Strip outer punctuation for dictionary lookup while preserving wrapper parens
+    const parenMatch = token.match(/^([("'\[{]*)(.+?)([)"'\]}.,:;!?]*)$/);
+    const leadPunct = parenMatch?.[1] || '';
+    const coreRaw = parenMatch?.[2] || token;
+    const tailPunct = parenMatch?.[3] || '';
+    const cleanWord = coreRaw.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/g, '');
+
+    // Pure numbers stay numeric
+    if (/^[0-9]+(\.[0-9]+)?$/.test(cleanWord)) {
+      translatedTokens.push(`${leadPunct}${coreRaw}${tailPunct}`);
+      continue;
+    }
+
     if (WORD_DICTIONARY[cleanWord]) {
-      translatedTokens.push(WORD_DICTIONARY[cleanWord]);
+      translatedTokens.push(`${leadPunct}${WORD_DICTIONARY[cleanWord]}${tailPunct}`);
       continue;
     }
 
-    // If pure number or code, preserve as-is
-    if (/^[0-9]+(\.[0-9]+)?$/.test(cleanWord) || /^[A-Z0-9]+$/.test(token)) {
-      translatedTokens.push(token);
+    // Preserve unknown uppercase acronyms/codes (e.g., MDH, KFC, SKU, KOT)
+    if (/^[A-Z0-9]{2,6}$/.test(coreRaw)) {
+      translatedTokens.push(`${leadPunct}${coreRaw}${tailPunct}`);
       continue;
     }
 
-    // Transliterate unfamiliar word
+    // Transliterate unfamiliar word (preserving parentheses/punctuation cleanly)
     const transliterated = transliterateWord(cleanWord);
-    translatedTokens.push(transliterated);
+    translatedTokens.push(`${leadPunct}${transliterated}${tailPunct}`);
     usedTransliteration = true;
   }
 

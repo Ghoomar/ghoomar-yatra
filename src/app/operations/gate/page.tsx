@@ -37,6 +37,7 @@ import {
 import { TaxiArrival } from '@/components/marketing/TaxiArrival';
 import { fetchGateVehicleEvents } from '@/lib/gate/vehicle-events';
 import { useI18n } from '@/lib/i18n/context';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface VehicleLocation {
   id: string;
@@ -85,6 +86,8 @@ export default function GateCounterPage() {
   const [prefixLetters, setPrefixLetters] = useState('');
   const [prefixDigits, setPrefixDigits] = useState('');
   const [prefixError, setPrefixError] = useState<string | null>(null);
+
+  useModalKeyboard(isOthersOpen, () => setIsOthersOpen(false));
 
   const lettersRef = useRef<HTMLInputElement>(null);
   const digitsRef = useRef<HTMLInputElement>(null);

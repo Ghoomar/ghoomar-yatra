@@ -19,6 +19,7 @@ import { SalesImportSection } from '@/components/sales/SalesImportSection';
 import { SalesForecastView } from '@/components/sales/SalesForecastView';
 import { ForecastHistoryView } from '@/components/sales/ForecastHistoryView';
 import { CrossReportInsightsPanel } from '@/components/sales/CrossReportInsightsPanel';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 
 type SalesTab = 'forecast' | 'history' | 'insights' | 'import';
 
@@ -81,9 +82,22 @@ function SalesPageContent() {
       </div>
 
       {/* Tabs Switcher */}
-      <div className="flex items-center gap-1 border-b border-stone-200 overflow-x-auto">
+      <div
+        role="tablist"
+        onKeyDown={(e) =>
+          handleTabListKeyDown(
+            e,
+            ['forecast', 'history', 'insights', 'import'] as const,
+            activeTab,
+            setTab
+          )
+        }
+        className="flex items-center gap-1 border-b border-stone-200 overflow-x-auto"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'forecast'}
           onClick={() => setTab('forecast')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'forecast'
@@ -97,6 +111,8 @@ function SalesPageContent() {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'history'}
           onClick={() => setTab('history')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'history'
@@ -110,6 +126,8 @@ function SalesPageContent() {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'insights'}
           onClick={() => setTab('insights')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'insights'
@@ -123,6 +141,8 @@ function SalesPageContent() {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'import'}
           onClick={() => setTab('import')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'import'

@@ -14,6 +14,8 @@ import { filterLogicalIngredientGroups } from '@/lib/inventory/search';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
 import { createClient } from '@/lib/supabase/client';
 import { getCompatibleUnitOptions, CentralUnit } from '@/lib/sops/costing/units';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import {
   UtensilsCrossed,
   Plus,
@@ -94,6 +96,13 @@ function RecipesContent() {
   // New Recipe Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+
+  useModalKeyboard(isQuickPrepOpen, () => {
+    if (!quickPrepCreating) setIsQuickPrepOpen(false);
+  });
+  useModalKeyboard(isModalOpen, () => {
+    if (!creating) setIsModalOpen(false);
+  });
   const [createError, setCreateError] = useState<string | null>(null);
   const [groupSearchQuery, setGroupSearchQuery] = useState('');
   const [selectedInitialGroup, setSelectedInitialGroup] = useState<any | null>(null);
@@ -467,13 +476,27 @@ function RecipesContent() {
       </div>
 
       {/* Category Tabs */}
-      <div className="flex overflow-x-auto gap-1 border-b border-[#E7E2D8] pb-px">
+      <div
+        role="tablist"
+        onKeyDown={(e) =>
+          handleTabListKeyDown(
+            e,
+            ['FINAL_DISH', 'PREPARATION'] as const,
+            categoryTab as 'FINAL_DISH' | 'PREPARATION',
+            setCategoryTab
+          )
+        }
+        className="flex overflow-x-auto gap-1 border-b border-[#E7E2D8] pb-px"
+      >
         {[
           { key: 'FINAL_DISH', label: t('sops.recipes.finalDishes') },
           { key: 'PREPARATION', label: locale === 'hi' ? 'पूर्व-तैयारियां (YM)' : 'Preparations (YM)' },
         ].map((tab) => (
           <button
             key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={categoryTab === tab.key}
             onClick={() => setCategoryTab(tab.key)}
             className={`px-4 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
               categoryTab === tab.key
@@ -633,7 +656,12 @@ function RecipesContent() {
                     return (
                       <tr
                         key={r.id}
+                        data-kbd-row="true"
+                        tabIndex={0}
                         onClick={() => router.push(`/sops/recipes/${r.id}`)}
+                        onKeyDown={(e) =>
+                          handleInteractiveRowKeyDown(e, () => router.push(`/sops/recipes/${r.id}`))
+                        }
                         className="hover:bg-amber-50/30 cursor-pointer transition-colors group"
                       >
                         <td className="py-3.5 px-4">
@@ -713,7 +741,7 @@ function RecipesContent() {
 
       {/* Quick Add Preparation Modal */}
       {isQuickPrepOpen && (
-        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden border border-[#E7E2D8] animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E7E2D8] bg-[#FAF8F5]">
               <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
@@ -787,7 +815,7 @@ function RecipesContent() {
 
       {/* Create Recipe Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-lg w-full overflow-hidden border border-[#E7E2D8] animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E7E2D8] bg-[#FAF8F5]">
               <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">

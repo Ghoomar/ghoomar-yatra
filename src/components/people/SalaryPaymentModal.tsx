@@ -8,6 +8,7 @@ import { EmployeeSalarySummaryRow, SalaryPaymentMethod, SalaryPaymentType } from
 import { Banknote, X, AlertCircle, CheckCircle, Info } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { localizeErrorMessage } from '@/lib/i18n/error-message';
 
 interface SalaryPaymentModalProps {
   isOpen: boolean;
@@ -87,14 +88,14 @@ export function SalaryPaymentModal({
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to disburse salary payment.');
+        throw new Error(data.error || t('errors.saveFailed'));
       }
 
       if (onSuccess) onSuccess();
       onClose();
     } catch (err: any) {
       console.error('Payment error:', err);
-      setError(err.message || 'Failed to record payment.');
+      setError(localizeErrorMessage(err, t, 'errors.saveFailed'));
     } finally {
       setSaving(false);
     }

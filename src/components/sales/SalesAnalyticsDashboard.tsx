@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge';
 import { formatINR, getTodayBusinessDate, formatDisplayDate } from '@/lib/utils';
 import { SalesAnalyticsResponse } from '@/lib/types/sales';
 import { useI18n } from '@/lib/i18n/context';
+import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import { getCategoryColor, getCategoryBadgeClasses } from '@/lib/constants/category-colors';
 import { getOrderBusinessUnit } from '@/lib/sales/business-units';
 import { HourlyCategoryStackedBarChart } from './HourlyCategoryStackedBarChart';
@@ -770,8 +771,22 @@ export function SalesAnalyticsDashboard({
       {/* Tabs Navigation */}
       <Card className="border-stone-200 shadow-xs">
         <CardHeader className="p-0 border-b border-stone-200">
-          <div className="flex items-center overflow-x-auto">
+          <div
+            role="tablist"
+            onKeyDown={(e) =>
+              handleTabListKeyDown(
+                e,
+                ['categories', 'items', 'payments', 'captains', 'orders', 'bills'] as const,
+                activeTab,
+                setActiveTab
+              )
+            }
+            className="flex items-center overflow-x-auto"
+          >
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'categories'}
               onClick={() => setActiveTab('categories')}
               className={`px-4 py-3 text-xs font-bold border-b-2 whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'categories'
@@ -786,6 +801,9 @@ export function SalesAnalyticsDashboard({
             </button>
 
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'items'}
               onClick={() => setActiveTab('items')}
               className={`px-4 py-3 text-xs font-bold border-b-2 whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'items'
@@ -798,6 +816,9 @@ export function SalesAnalyticsDashboard({
             </button>
 
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'payments'}
               onClick={() => setActiveTab('payments')}
               className={`px-4 py-3 text-xs font-bold border-b-2 whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'payments'
@@ -810,6 +831,9 @@ export function SalesAnalyticsDashboard({
             </button>
 
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'captains'}
               onClick={() => setActiveTab('captains')}
               className={`px-4 py-3 text-xs font-bold border-b-2 whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'captains'
@@ -822,6 +846,9 @@ export function SalesAnalyticsDashboard({
             </button>
 
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'orders'}
               onClick={() => setActiveTab('orders')}
               className={`px-4 py-3 text-xs font-bold border-b-2 whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'orders'
@@ -834,6 +861,9 @@ export function SalesAnalyticsDashboard({
             </button>
 
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'bills'}
               onClick={() => setActiveTab('bills')}
               className={`px-4 py-3 text-xs font-bold border-b-2 whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'bills'
@@ -1195,18 +1225,11 @@ export function SalesAnalyticsDashboard({
                             <tr
                               data-testid="expandable-bill-row"
                               data-bill-id={bill.id}
+                              data-kbd-row="true"
                               tabIndex={0}
                               aria-expanded={isExpanded}
                               onClick={() => toggleBillExpand(bill.id)}
-                              onKeyDown={(e) => {
-                                if (
-                                  e.target === e.currentTarget &&
-                                  (e.key === 'Enter' || e.key === ' ')
-                                ) {
-                                  e.preventDefault();
-                                  toggleBillExpand(bill.id);
-                                }
-                              }}
+                              onKeyDown={(e) => handleInteractiveRowKeyDown(e, () => toggleBillExpand(bill.id))}
                               className={`hover:bg-stone-50/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-600 focus-visible:outline-offset-[-2px] ${
                                 isExpanded ? 'bg-amber-50/30' : ''
                               }`}

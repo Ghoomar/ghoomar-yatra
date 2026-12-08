@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { GitMerge, AlertCircle, CheckCircle2, Search, ArrowRight, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface ManualMenuMergeModalProps {
   isOpen: boolean;
@@ -38,6 +39,8 @@ export function ManualMenuMergeModal({
   const [sourceSearch, setSourceSearch] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   React.useEffect(() => {
     if (!isOpen) return;

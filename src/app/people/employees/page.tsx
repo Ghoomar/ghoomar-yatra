@@ -24,6 +24,7 @@ import {
 import { EmploymentStatus } from '@/lib/types/database';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 
 interface EmployeeRow {
   id: string;
@@ -443,6 +444,9 @@ export default function EmployeesPage() {
                     return (
                       <tr
                         key={e.id}
+                        data-kbd-row="true"
+                        tabIndex={0}
+                        onKeyDown={(ev) => handleInteractiveRowKeyDown(ev, () => setDrawerEmpId(e.id))}
                         className={`hover:bg-stone-50/80 transition-colors ${
                           !isActive ? 'bg-stone-50/40' : ''
                         }`}

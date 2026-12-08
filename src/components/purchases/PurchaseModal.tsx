@@ -1208,7 +1208,16 @@ export function PurchaseModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs"
+      onKeyDown={(e) => {
+        if (e.altKey && e.key.toLowerCase() === 'n') {
+          e.preventDefault();
+          setActiveLineIndex(lines.length);
+          setShowItemSearch(true);
+        }
+      }}
+    >
       <div className="bg-white rounded-xl max-w-3xl w-full shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between gap-2 bg-stone-50 shrink-0">

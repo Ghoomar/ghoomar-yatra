@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { FinancialCostRule } from '@/lib/types/database';
 import { logAuditAction } from '@/lib/audit-logger';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   X,
   Check,
@@ -50,6 +51,8 @@ export function EditCostRuleModal({
 
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   useEffect(() => {
     if (rule && isOpen) {

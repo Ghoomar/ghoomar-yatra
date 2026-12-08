@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface CategoryModalProps {
   isOpen: boolean;
@@ -35,6 +36,8 @@ export function CategoryModal({
   const [isActive, setIsActive] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   useEffect(() => {
     if (category) {

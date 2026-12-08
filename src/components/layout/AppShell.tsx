@@ -13,6 +13,7 @@ import { ShieldAlert, RefreshCw, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { I18nProvider, useI18n } from '@/lib/i18n/context';
 import { useUserTelemetry } from '@/lib/telemetry/useUserTelemetry';
+import { CommandPalette } from '@/components/navigation/CommandPalette';
 
 interface RoleContextType {
   role: RoleName;
@@ -381,6 +382,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }}
       >
         <ServiceWorkerRegister />
+        <CommandPalette />
         <div className="min-h-screen bg-[#FAF7F2] text-[#1C1917]">
           <Sidebar
             currentRole={activeRole}

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { useI18n } from '@/lib/i18n/context';
 import { sanitizePhoneInput, isValidIndianPhone } from '@/lib/validation/phone';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { localizeErrorMessage } from '@/lib/i18n/error-message';
 
 export interface EditableBillData {
   id: string;
@@ -124,13 +125,13 @@ export function EditBillModal({ isOpen, onClose, bill, onSaved }: EditBillModalP
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setError(json.error || t('finance.sales.editBill.saveFailed'));
+        setError(json.error ? localizeErrorMessage(json.error, t, 'finance.sales.editBill.saveFailed') : t('finance.sales.editBill.saveFailed'));
         return;
       }
       onSaved();
       onClose();
     } catch (err: any) {
-      setError(err.message || t('finance.sales.editBill.saveFailed'));
+      setError(localizeErrorMessage(err, t, 'finance.sales.editBill.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -146,13 +147,13 @@ export function EditBillModal({ isOpen, onClose, bill, onSaved }: EditBillModalP
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setError(json.error || t('finance.sales.editBill.revertFailed'));
+        setError(json.error ? localizeErrorMessage(json.error, t, 'finance.sales.editBill.revertFailed') : t('finance.sales.editBill.revertFailed'));
         return;
       }
       onSaved();
       onClose();
     } catch (err: any) {
-      setError(err.message || t('finance.sales.editBill.revertFailed'));
+      setError(localizeErrorMessage(err, t, 'finance.sales.editBill.revertFailed'));
     } finally {
       setReverting(false);
     }

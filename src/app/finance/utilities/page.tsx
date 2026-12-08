@@ -20,6 +20,7 @@ import {
 import { ElectricityTab } from '@/components/utilities/ElectricityTab';
 import { LpgTab } from '@/components/utilities/LpgTab';
 import { DieselTab } from '@/components/utilities/DieselTab';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 
 function shiftDate(dateStr: string, days: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -238,9 +239,22 @@ export default function UtilitiesPage() {
       )}
 
       {/* Row 2: Compact Segmented Tabs — Zero Truncation */}
-      <div className="bg-stone-100/90 p-1 rounded-xl border border-stone-200/80 grid grid-cols-3 gap-1 shadow-2xs">
+      <div
+        role="tablist"
+        onKeyDown={(e) =>
+          handleTabListKeyDown(
+            e,
+            ['electricity', 'diesel', 'lpg'] as const,
+            activeTab,
+            setActiveTab
+          )
+        }
+        className="bg-stone-100/90 p-1 rounded-xl border border-stone-200/80 grid grid-cols-3 gap-1 shadow-2xs"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'electricity'}
           onClick={() => setActiveTab('electricity')}
           className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer select-none ${
             activeTab === 'electricity'
@@ -254,6 +268,8 @@ export default function UtilitiesPage() {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'diesel'}
           onClick={() => setActiveTab('diesel')}
           className={`py-2 px-1.5 sm:px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer select-none ${
             activeTab === 'diesel'
@@ -267,6 +283,8 @@ export default function UtilitiesPage() {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'lpg'}
           onClick={() => setActiveTab('lpg')}
           className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer select-none ${
             activeTab === 'lpg'

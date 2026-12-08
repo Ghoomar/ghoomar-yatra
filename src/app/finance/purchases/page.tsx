@@ -34,6 +34,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canApprovePurchases } from '@/lib/rbac';
 import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { loadPurchaseDraft, formatDraftRelativeTime, type PurchaseInvoiceDraft } from '@/lib/purchases/draft';
 
@@ -54,6 +55,7 @@ function PurchasesContent() {
 
   // Active view tab state (synchronized with URL query param `?view=invoices` / `?view=vendors` / `?view=requests`)
   const urlView = searchParams.get('view');
+  const urlAction = searchParams.get('action');
   const [activeView, setActiveView] = useState<'invoices' | 'vendors' | 'requests'>(
     urlView === 'vendors' ? 'vendors' : urlView === 'requests' ? 'requests' : 'invoices'
   );
@@ -135,6 +137,36 @@ function PurchasesContent() {
   const [deleteInvoiceModalOpen, setDeleteInvoiceModalOpen] = useState(false);
   const [deletingInvoice, setDeletingInvoice] = useState<PurchaseInvoiceRecord | null>(null);
   const [deleteInvoiceLoading, setDeleteInvoiceLoading] = useState(false);
+
+  useModalKeyboard(Boolean(deleteModalVendor), () => {
+    if (!deleteChecking) setDeleteModalVendor(null);
+  });
+  useModalKeyboard(cancelInvoiceModalOpen && Boolean(cancellingInvoice), () => {
+    if (!cancellingLoading) {
+      setCancelInvoiceModalOpen(false);
+      setCancellingInvoice(null);
+    }
+  });
+  useModalKeyboard(showPaymentModal, () => {
+    if (!paymentSaving) setShowPaymentModal(false);
+  });
+  useModalKeyboard(deleteInvoiceModalOpen && Boolean(deletingInvoice), () => {
+    if (!deleteInvoiceLoading) {
+      setDeleteInvoiceModalOpen(false);
+      setDeletingInvoice(null);
+    }
+  });
+
+  useEffect(() => {
+    if (urlAction === 'new' && !loading && canEditInvoices) {
+      setEditingInvoice(null);
+      setShowPurchaseModal(true);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      router.replace(qs ? `/finance/purchases?${qs}` : '/finance/purchases', { scroll: false });
+    }
+  }, [urlAction, loading, canEditInvoices, router]);
 
   // Purchase Requests & Approval State
   const [purchaseRequests, setPurchaseRequests] = useState<any[]>([]);
@@ -929,7 +961,7 @@ function PurchasesContent() {
 
       {/* Delete Vendor Confirmation Safeguard Modal */}
       {deleteModalVendor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl text-xs">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
@@ -1011,7 +1043,7 @@ function PurchasesContent() {
 
       {/* Cancel Invoice Confirmation Modal */}
       {cancelInvoiceModalOpen && cancellingInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-base font-bold text-rose-700 flex items-center gap-2">
@@ -1156,7 +1188,7 @@ function PurchasesContent() {
 
       {/* Record Payment Modal */}
       {showPaymentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl text-xs">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-base font-bold text-stone-900">{t('purchases.bills.recordPayment')}</h2>
@@ -1298,7 +1330,7 @@ function PurchasesContent() {
 
       {/* Delete Purchase Invoice Safeguard Modal */}
       {deleteInvoiceModalOpen && deletingInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-stone-200">
             <div className="flex items-center gap-3 text-rose-600 mb-4">
               <div className="rounded-full bg-rose-100 p-2">

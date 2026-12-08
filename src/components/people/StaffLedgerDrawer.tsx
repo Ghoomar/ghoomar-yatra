@@ -15,6 +15,7 @@ import {
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import {
   X,
   Wallet,
@@ -540,6 +541,14 @@ export function StaffLedgerDrawer({
         <div
           role="tablist"
           aria-label={t('people.drawer.title')}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['financial', 'history', 'uniform'] as const,
+              activeTab,
+              setActiveTab
+            )
+          }
           className="flex border-b border-stone-200 bg-white px-4 overflow-x-auto scrollbar-none"
         >
           <button

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { localizeErrorMessage } from '@/lib/i18n/error-message';
 import { X, ShieldAlert, AlertCircle, History, Clock } from 'lucide-react';
 
 export interface AttendanceRowForOverride {
@@ -135,7 +136,7 @@ function AttendanceOverrideModalInner({
       onSaved();
       onClose();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : '';
+      const msg = localizeErrorMessage(err, t, 'errors.overrideFailed');
       setError(t('people.attendance.overrideModal.saveFailed', { error: msg }));
     } finally {
       setSaving(false);

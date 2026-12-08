@@ -8,6 +8,8 @@ import { Department, Team, EmployeeRole } from '@/lib/types/database';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import { X, Edit2, Power, AlertCircle, Network, Trash2 } from 'lucide-react';
 
 interface OrgHierarchyModalProps {
@@ -33,6 +35,8 @@ export function OrgHierarchyModal({
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useModalKeyboard(isOpen, onClose);
 
   // Department Form
   const [deptId, setDeptId] = useState<string | null>(null);
@@ -327,8 +331,25 @@ export function OrgHierarchyModal({
         </div>
 
         {/* Tab Selector */}
-        <div className="flex border-b border-stone-200 px-6 bg-stone-50/50 text-xs font-semibold gap-6">
+        <div
+          role="tablist"
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['departments', 'teams', 'roles'] as const,
+              activeTab,
+              (next) => {
+                setActiveTab(next);
+                resetForms();
+              }
+            )
+          }
+          className="flex border-b border-stone-200 px-6 bg-stone-50/50 text-xs font-semibold gap-6"
+        >
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'departments'}
             onClick={() => {
               setActiveTab('departments');
               resetForms();
@@ -342,6 +363,9 @@ export function OrgHierarchyModal({
             {locale === 'hi' ? `1. विभाग (${departments.length})` : `1. Departments (${departments.length})`}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'teams'}
             onClick={() => {
               setActiveTab('teams');
               resetForms();
@@ -355,6 +379,9 @@ export function OrgHierarchyModal({
             {locale === 'hi' ? `2. टीमें व कार्य (${teams.length})` : `2. Teams & Functions (${teams.length})`}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'roles'}
             onClick={() => {
               setActiveTab('roles');
               resetForms();

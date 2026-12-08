@@ -10,6 +10,7 @@ import {
 } from "./shared";
 import { TaxiArrivalModal } from "./TaxiArrivalModal";
 import { VisitEditor } from "./VisitEditor";
+import { useModalKeyboard } from "@/lib/keyboard/modal-stack";
 import { Car, Clock, ChevronRight, X } from "lucide-react";
 
 export function TaxiArrival({
@@ -23,6 +24,8 @@ export function TaxiArrival({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [queue, setQueue] = useState<Visit[]>([]);
   const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null);
+
+  useModalKeyboard(selectedVisitId !== null, () => setSelectedVisitId(null));
 
   const refreshQueue = useCallback(() => {
     marketingRead<Visit[]>("queue")

@@ -43,6 +43,8 @@ import {
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 
 const formatDisplayDate = (dateStr: string, locale: string) => {
   if (!dateStr) return '';
@@ -181,6 +183,25 @@ export default function VendorDetailPage({
   const [selectedItemId, setSelectedItemId] = useState('');
   const [customRate, setCustomRate] = useState<number>(0);
   const [linkingItem, setLinkingItem] = useState(false);
+
+  useModalKeyboard(showLinkItemModal, () => {
+    if (!linkingItem) setShowLinkItemModal(false);
+  });
+  useModalKeyboard(deletePaymentModalOpen && Boolean(deletingPayment), () => {
+    if (!deletePaymentLoading) {
+      setDeletePaymentModalOpen(false);
+      setDeletingPayment(null);
+    }
+  });
+  useModalKeyboard(deleteInvoiceModalOpen && Boolean(deletingInvoice), () => {
+    if (!deleteInvoiceLoading) {
+      setDeleteInvoiceModalOpen(false);
+      setDeletingInvoice(null);
+    }
+  });
+  useModalKeyboard(deleteVendorModalOpen && Boolean(vendor), () => {
+    if (!deleteVendorLoading) setDeleteVendorModalOpen(false);
+  });
 
   const loadVendorData = async () => {
     setLoading(true);
@@ -912,8 +933,22 @@ export default function VendorDetailPage({
 
       {/* Tabs Navigation */}
       <div className="border-b border-stone-200 overflow-x-auto scrollbar-none -mx-2 px-2 sm:mx-0 sm:px-0">
-        <nav className="flex space-x-3 sm:space-x-6 text-xs font-medium min-w-max pb-0.5">
+        <nav
+          role="tablist"
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['overview', 'purchases', 'payments', 'ledger', 'items'] as const,
+              activeTab,
+              setActiveTab
+            )
+          }
+          className="flex space-x-3 sm:space-x-6 text-xs font-medium min-w-max pb-0.5"
+        >
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'overview'}
             onClick={() => setActiveTab('overview')}
             className={`py-3 border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'overview'
@@ -926,6 +961,9 @@ export default function VendorDetailPage({
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'purchases'}
             onClick={() => setActiveTab('purchases')}
             className={`py-3 border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'purchases'
@@ -938,6 +976,9 @@ export default function VendorDetailPage({
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'payments'}
             onClick={() => setActiveTab('payments')}
             className={`py-3 border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'payments'
@@ -950,6 +991,9 @@ export default function VendorDetailPage({
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'ledger'}
             onClick={() => setActiveTab('ledger')}
             className={`py-3 border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'ledger'
@@ -962,6 +1006,9 @@ export default function VendorDetailPage({
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'items'}
             onClick={() => setActiveTab('items')}
             className={`py-3 border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'items'
@@ -1139,8 +1186,16 @@ export default function VendorDetailPage({
                       return (
                         <React.Fragment key={p.id}>
                           <tr
+                            data-kbd-row="true"
+                            tabIndex={0}
+                            aria-expanded={isExpanded}
                             className="hover:bg-stone-50/80 transition-colors cursor-pointer"
                             onClick={() => setExpandedPurchaseId(isExpanded ? null : p.id)}
+                            onKeyDown={(e) =>
+                              handleInteractiveRowKeyDown(e, () =>
+                                setExpandedPurchaseId(isExpanded ? null : p.id)
+                              )
+                            }
                           >
                             <td className="py-3 px-2 text-stone-400 w-6">
                               {isExpanded ? (
@@ -1525,7 +1580,7 @@ export default function VendorDetailPage({
 
       {/* Link Item Modal */}
       {showLinkItemModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl border border-stone-200 text-xs">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="text-base font-bold text-stone-900">{t('purchases.vendors.detail.linkItemTitle')}</h3>
@@ -1618,7 +1673,7 @@ export default function VendorDetailPage({
 
       {/* Delete Payment Modal */}
       {deletePaymentModalOpen && deletingPayment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-2xs p-4 animate-fadeIn">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-2xs p-4 animate-fadeIn">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="text-base font-bold text-rose-700 flex items-center gap-2">
@@ -1714,7 +1769,7 @@ export default function VendorDetailPage({
 
       {/* Delete Invoice Modal */}
       {deleteInvoiceModalOpen && deletingInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-2xs p-4 animate-fadeIn">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-2xs p-4 animate-fadeIn">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="text-base font-bold text-rose-700 flex items-center gap-2">
@@ -1804,7 +1859,7 @@ export default function VendorDetailPage({
 
       {/* Delete Vendor Modal */}
       {deleteVendorModalOpen && vendor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-2xs p-4 animate-fadeIn">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-2xs p-4 animate-fadeIn">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="text-base font-bold text-rose-700 flex items-center gap-2">

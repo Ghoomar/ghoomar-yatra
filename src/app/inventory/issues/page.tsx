@@ -1044,7 +1044,14 @@ export default function StoreIssuesPage() {
                         <Package className="h-4 w-4 text-stone-500" />
                         {t('inventory.issues.itemLines')}
                       </span>
-                      <Button type="button" variant="outline" size="sm" onClick={handleAddIssueLine} className="gap-1 text-xs shadow-xs">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleAddIssueLine}
+                        title="Alt+N"
+                        className="gap-1 text-xs shadow-xs"
+                      >
                         <Plus className="h-3.5 w-3.5" /> {t('inventory.issues.addLine')}
                       </Button>
                     </div>
@@ -1234,6 +1241,15 @@ export default function StoreIssuesPage() {
                                     : storeStock
                                 }
                                 value={line.display_quantity ?? line.quantity ?? ''}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleAddIssueLine();
+                                  } else if (e.altKey && e.key.toLowerCase() === 'n') {
+                                    e.preventDefault();
+                                    handleAddIssueLine();
+                                  }
+                                }}
                                 onChange={(e) => {
                                   const updated = [...issueLines];
                                   const val = parseFloat(e.target.value) || 0;

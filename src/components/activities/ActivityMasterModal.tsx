@@ -9,6 +9,7 @@ import { logAuditAction } from '@/lib/audit-logger';
 import { X, Plus, Edit2, Sparkles, AlertCircle, RefreshCw } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface Activity {
   id: string;
@@ -33,6 +34,8 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   // Form state
   const [editingId, setEditingId] = useState<string | null>(null);

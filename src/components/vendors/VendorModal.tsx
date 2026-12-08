@@ -8,6 +8,7 @@ import { X, Building2, AlertCircle, Plus } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { sanitizePhoneInput, isValidIndianPhone, getPhoneValidationMessage } from '@/lib/validation/phone';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { localizeErrorMessage } from '@/lib/i18n/error-message';
 
 interface VendorModalProps {
   isOpen: boolean;
@@ -240,7 +241,7 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
       onClose();
     } catch (err: any) {
       console.error('Error saving vendor:', err);
-      setErrorMessage(err.message || 'Failed to save vendor record.');
+      setErrorMessage(localizeErrorMessage(err, t, 'errors.saveFailed'));
     } finally {
       setSaving(false);
     }

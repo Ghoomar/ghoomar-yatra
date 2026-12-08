@@ -10,6 +10,7 @@ import { logAuditAction } from '@/lib/audit-logger';
 import { Shirt, Plus, RefreshCw, CheckCircle, AlertCircle, ShieldCheck, RotateCcw } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 function getEmployeeRoleName(emp: any, locale: 'en' | 'hi'): string {
   if (!emp) return locale === 'hi' ? 'स्टाफ' : 'Staff';
@@ -29,6 +30,10 @@ export default function UniformsPage() {
   const [saving, setSaving] = useState(false);
   const [showIssueModal, setShowIssueModal] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useModalKeyboard(showIssueModal, () => {
+    if (!saving) setShowIssueModal(false);
+  });
 
   // Issue Form State
   const [selectedEmpId, setSelectedEmpId] = useState('');
@@ -480,7 +485,7 @@ export default function UniformsPage() {
 
       {/* Modal */}
       {showIssueModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl text-xs">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-base font-bold text-stone-900">{t('operations.uniforms.modalTitle')}</h2>

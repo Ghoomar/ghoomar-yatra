@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface ParentCategoryModalProps {
   isOpen: boolean;
@@ -43,6 +44,8 @@ export function ParentCategoryModal({
   const [color, setColor] = useState('#d97706');
   const [displayOrder, setDisplayOrder] = useState<number>(0);
   const [isActive, setIsActive] = useState(true);
+
+  useModalKeyboard(isOpen, onClose);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

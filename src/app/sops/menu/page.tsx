@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
+import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canViewCosting } from '@/lib/rbac';
 import { formatINR, formatNumber, formatNullablePrice } from '@/lib/utils';
@@ -592,8 +593,17 @@ function MenuMasterContent() {
       </div>
 
       {/* Main Navigation Tabs */}
-      <div className="flex overflow-x-auto gap-2 border-b border-[#E7E2D8] pb-px">
+      <div
+        role="tablist"
+        onKeyDown={(e) =>
+          handleTabListKeyDown(e, ['catalog', 'matrix'] as const, activeTab as 'catalog' | 'matrix', setActiveTab)
+        }
+        className="flex overflow-x-auto gap-2 border-b border-[#E7E2D8] pb-px"
+      >
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'catalog'}
           onClick={() => setActiveTab('catalog')}
           className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
             activeTab === 'catalog'
@@ -604,6 +614,9 @@ function MenuMasterContent() {
           {t('sops.menu.tabCatalog')}
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'matrix'}
           onClick={() => setActiveTab('matrix')}
           className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
             activeTab === 'matrix'
@@ -814,13 +827,9 @@ function MenuMasterContent() {
                         return (
                           <tr
                             key={item.id}
+                            data-kbd-row="true"
                             onClick={() => openMenuItem(item.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                openMenuItem(item.id);
-                              }
-                            }}
+                            onKeyDown={(e) => handleInteractiveRowKeyDown(e, () => openMenuItem(item.id))}
                             tabIndex={0}
                             role="link"
                             aria-label={`${item.name} - ${item.parent_category || ''}`}

@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, Calendar, ShieldCheck, Car, LogOut, Globe } from 'lucide-react';
+import { Menu, Calendar, ShieldCheck, Car, LogOut, Globe, Command, Keyboard } from 'lucide-react';
 import { RoleName } from '@/lib/types/database';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
@@ -140,6 +140,30 @@ export function Header({
           <Car className="h-4 w-4 text-amber-700 shrink-0" />
           <span className="hidden md:inline">{t('navigation.header.gateCounterButton')}</span>
         </Link>
+
+        {/* Desktop Quick Jump (Ctrl+K) & Keyboard Shortcuts (?) */}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('yatra:open-command-palette'))}
+          title={t('common.keyboard.openPalette')}
+          aria-label={t('common.keyboard.openPalette')}
+          className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900 transition-colors cursor-pointer min-h-[40px]"
+        >
+          <Command className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+          <span>{t('common.keyboard.quickJump')}</span>
+          <kbd className="rounded border border-stone-300 bg-white px-1 py-0.5 font-mono text-[10px] text-stone-500">
+            Ctrl+K
+          </kbd>
+        </button>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('yatra:open-shortcuts-help'))}
+          title={t('common.keyboard.shortcutsHelp')}
+          aria-label={t('common.keyboard.shortcutsHelp')}
+          className="hidden lg:inline-flex items-center justify-center rounded-lg border border-stone-200 bg-stone-50 p-2 text-stone-500 hover:bg-stone-100 hover:text-stone-900 transition-colors cursor-pointer min-h-[40px] min-w-[40px]"
+        >
+          <Keyboard className="h-4 w-4" />
+        </button>
 
         {/* Role Display / Admin Preview Switcher */}
         <div className="flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 sm:px-2.5 py-1 text-xs min-h-[40px] max-w-[120px] sm:max-w-none">

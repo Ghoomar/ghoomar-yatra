@@ -8,6 +8,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
 import { isMandatoryInventoryLocation } from '@/lib/inventory/location-rules';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   X,
   Edit2,
@@ -128,6 +129,9 @@ export function LocationModal({ isOpen, onClose, departments = [], onUpdated }: 
   const [checkingDependencies, setCheckingDependencies] = useState(false);
   const [dependencyData, setDependencyData] = useState<DependencyCheckResponse | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useModalKeyboard(isOpen, onClose);
+  useModalKeyboard(deleteDialogOpen, () => setDeleteDialogOpen(false));
   const [deactivating, setDeactivating] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 

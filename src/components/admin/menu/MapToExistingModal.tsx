@@ -5,6 +5,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { normalizeItemName } from '@/lib/petpooja/matcher';
 import { Link2, AlertCircle, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface MapToExistingModalProps {
   isOpen: boolean;
@@ -39,6 +40,8 @@ export function MapToExistingModal({
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
   const [conflictData, setConflictData] = useState<{
     message: string;
     existingTarget?: any;

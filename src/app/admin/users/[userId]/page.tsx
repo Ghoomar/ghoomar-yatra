@@ -7,6 +7,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import {
   ArrowLeft,
   ShieldCheck,
@@ -455,8 +456,22 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex overflow-x-auto border-b border-stone-200 gap-2 sm:gap-6 text-xs font-bold text-stone-600">
+      <div
+        role="tablist"
+        onKeyDown={(e) =>
+          handleTabListKeyDown(
+            e,
+            ['overview', 'auth', 'devices', 'network', 'reliability', 'security'] as const,
+            activeTab,
+            setActiveTab
+          )
+        }
+        className="flex overflow-x-auto border-b border-stone-200 gap-2 sm:gap-6 text-xs font-bold text-stone-600"
+      >
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'overview'}
           onClick={() => setActiveTab('overview')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 ${
             activeTab === 'overview'
@@ -467,6 +482,9 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
           {t('people.intelligence.tabs.overview')}
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'auth'}
           onClick={() => setActiveTab('auth')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
             activeTab === 'auth'
@@ -480,6 +498,9 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
           </span>
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'devices'}
           onClick={() => setActiveTab('devices')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
             activeTab === 'devices'
@@ -493,6 +514,9 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
           </span>
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'network'}
           onClick={() => setActiveTab('network')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 ${
             activeTab === 'network'
@@ -503,6 +527,9 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
           {t('people.intelligence.tabs.network')}
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'reliability'}
           onClick={() => setActiveTab('reliability')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
             activeTab === 'reliability'
@@ -518,6 +545,9 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
           )}
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'security'}
           onClick={() => setActiveTab('security')}
           className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
             activeTab === 'security'

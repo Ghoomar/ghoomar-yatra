@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { formatINR } from '@/lib/utils';
 import { CheckCircle2, AlertTriangle, RefreshCw, Calendar } from 'lucide-react';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface ReclassifySalesModalProps {
   isOpen: boolean;
@@ -20,6 +21,8 @@ export function ReclassifySalesModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, any> | null>(null);
+
+  useModalKeyboard(isOpen, onClose);
 
   if (!isOpen) return null;
 

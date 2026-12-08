@@ -16,6 +16,8 @@ import { lookupRtoPrefix } from '@/lib/gate/rto-directory';
 import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 import { logAuditAction } from '@/lib/audit-logger';
 import { useI18n } from '@/lib/i18n/context';
+import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import {
   X,
   Plus,
@@ -67,6 +69,8 @@ export function VehiclePrefixMasterModal({
   const supabase = createClient();
 
   const [activeTab, setActiveTab] = useState<'prefixes' | 'corrections'>('prefixes');
+
+  useModalKeyboard(isOpen, onClose);
 
   // Master Prefixes state
   const [prefixes, setPrefixes] = useState<VehicleRegistrationPrefix[]>([]);
@@ -656,8 +660,25 @@ export function VehiclePrefixMasterModal({
         </div>
 
         {/* Tab Selector */}
-        <div className="flex border-b border-stone-200 px-6 bg-stone-50/50">
+        <div
+          role="tablist"
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['prefixes', 'corrections'] as const,
+              activeTab,
+              (next) => {
+                setActiveTab(next);
+                setCorrectionSuccessMsg(null);
+              }
+            )
+          }
+          className="flex border-b border-stone-200 px-6 bg-stone-50/50"
+        >
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'prefixes'}
             onClick={() => {
               setActiveTab('prefixes');
               setCorrectionSuccessMsg(null);
@@ -673,6 +694,9 @@ export function VehiclePrefixMasterModal({
               : `Prefix Mappings (${prefixes.length})`}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'corrections'}
             onClick={() => {
               setActiveTab('corrections');
               setCorrectionSuccessMsg(null);

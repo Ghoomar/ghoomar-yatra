@@ -10,6 +10,7 @@ import { filterInventoryItems } from '@/lib/inventory/search';
 import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { useListKeyboardNav } from '@/hooks/useListKeyboardNav';
+import { localizeErrorMessage } from '@/lib/i18n/error-message';
 import {
   X,
   Plus,
@@ -339,7 +340,7 @@ export function CreatePurchaseRequestModal({
       onSubmitted();
       onClose();
     } catch (err: any) {
-      setErrorMessage(err.message || 'Error submitting purchase request');
+      setErrorMessage(localizeErrorMessage(err, t, 'errors.saveFailed'));
     } finally {
       setSubmitting(false);
     }
