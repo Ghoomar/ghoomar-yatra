@@ -8,6 +8,18 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.json({}, {status:401});
   if (!user.isAdmin && !user.permissionCodes.includes('inventory.stock')) return NextResponse.json({}, {status:403});
   const input = await request.json();
+  const admin = createAdminClient();
+  const { data: existingItem } = await admin
+    .from('inventory_items')
+    .select('inventory_class')
+    .eq('id', input.item_id)
+    .maybeSingle();
+  if (
+    (existingItem?.inventory_class === 'Physical Asset' || input.fields?.inventory_class === 'Physical Asset') &&
+    !user.isAdmin
+  ) {
+    return NextResponse.json({ error: 'Forbidden: Only Admin users can edit Physical Assets.' }, { status: 403 });
+  }
   const normalizedFields = input.fields
     ? {
         ...input.fields,

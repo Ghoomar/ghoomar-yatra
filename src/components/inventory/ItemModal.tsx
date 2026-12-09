@@ -1031,6 +1031,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
 
       let savedResult;
       if (isEdit && itemId) {
+        const isPhysicalAsset = item?.inventory_class === 'Physical Asset' || inventoryClass === 'Physical Asset';
         const { data, error } = changingUnit
           ? await (async () => {
               const res = await fetch('/api/inventory/rebase', {
@@ -1048,21 +1049,42 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
               const result = await res.json();
               return { data: result.item, error: res.ok ? null : new Error(result.error || t('inventory.modal.failedToSave')) };
             })()
+          : isPhysicalAsset
+          ? await (async () => {
+              const res = await fetch(`/api/inventory/${itemId}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fields: payload }),
+              });
+              const result = await res.json();
+              return { data: result.item, error: res.ok ? null : new Error(result.error || t('inventory.modal.failedToSave')) };
+            })()
           : await supabase.from('inventory_items').update(payload).eq('id', itemId).select().single();
         if (error) throw error;
         savedResult = data;
 
-        if (assignedGroupId) {
-          await supabase.from('logical_ingredient_groups').update({ abc_risk: riskLabel }).eq('id', assignedGroupId);
+        if (assignedGroupId && !isPhysicalAsset) {
+          const { count: grpMemberCount } = await supabase
+            .from('inventory_items')
+            .select('id', { count: 'exact', head: true })
+            .eq('group_id', assignedGroupId);
+          const groupPatch: Record<string, any> = { abc_risk: riskLabel, updated_at: new Date().toISOString() };
+          if ((grpMemberCount || 0) <= 1) {
+            groupPatch.name = cleanItemName;
+            groupPatch.name_hi = payload.name_hi;
+          }
+          await supabase.from('logical_ingredient_groups').update(groupPatch).eq('id', assignedGroupId);
         }
 
-        await logAuditAction({
-          action: 'UPDATE',
-          entityType: 'inventory_items',
-          entityId: itemId,
-          oldValues: item,
-          newValues: payload,
-        });
+        if (!isPhysicalAsset) {
+          await logAuditAction({
+            action: 'UPDATE',
+            entityType: 'inventory_items',
+            entityId: itemId,
+            oldValues: item,
+            newValues: payload,
+          });
+        }
       } else {
         const { data, error } = await supabase
           .from('inventory_items')

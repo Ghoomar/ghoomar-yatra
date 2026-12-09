@@ -7,6 +7,9 @@ import { Badge } from '@/components/ui/Badge';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { AssetDetailModal } from '@/components/inventory/AssetDetailModal';
+import { ItemModal } from '@/components/inventory/ItemModal';
+import { DeleteAssetModal } from '@/components/inventory/DeleteAssetModal';
+import { useAppRole } from '@/components/layout/AppShell';
 import {
   Layers,
   RefreshCw,
@@ -15,12 +18,18 @@ import {
   MapPin,
   Search,
   ArrowRight,
+  Pencil,
+  Trash2,
+  RotateCcw,
+  Archive,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 
 export function PhysicalAssetsView() {
   const { t, locale } = useI18n();
+  const { role } = useAppRole();
+  const isAdmin = role?.toLowerCase() === 'admin';
   const supabase = createClient();
   const [businessDate] = useState(getTodayBusinessDate());
   const [assets, setAssets] = useState<any[]>([]);
@@ -28,8 +37,12 @@ export function PhysicalAssetsView() {
   const [loading, setLoading] = useState(true);
   const [selectedLocationId, setSelectedLocationId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
   const [selectedAssetForModal, setSelectedAssetForModal] = useState<any | null>(null);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [editingAsset, setEditingAsset] = useState<any | null>(null);
+  const [deletingAsset, setDeletingAsset] = useState<any | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadData = async () => {
@@ -94,11 +107,11 @@ export function PhysicalAssetsView() {
 
       setAssets(processedAssets);
 
-      // If modal is open, refresh selected asset
-      if (selectedAssetForModal) {
-        const updated = processedAssets.find((a: any) => a.id === selectedAssetForModal.id);
-        if (updated) setSelectedAssetForModal(updated);
-      }
+      // If modal is open, refresh selected asset using functional updater to avoid stale closures
+      setSelectedAssetForModal((prev: any) => {
+        if (!prev) return null;
+        return processedAssets.find((a: any) => a.id === prev.id) || prev;
+      });
     } catch (err: any) {
       console.error('Error loading physical assets:', err);
       setMessage({ type: 'error', text: err.message || 'Failed to load physical asset register.' });
@@ -111,8 +124,15 @@ export function PhysicalAssetsView() {
     loadData();
   }, []);
 
+  const activeAssets = useMemo(() => assets.filter((a) => a.is_active !== false), [assets]);
+  const archivedCount = useMemo(() => assets.filter((a) => a.is_active === false).length, [assets]);
+
   const filteredAssets = useMemo(() => {
     return assets.filter((asset) => {
+      if (asset.is_active === false && !(isAdmin && showArchived)) {
+        return false;
+      }
+
       // Location filter
       if (selectedLocationId !== 'ALL') {
         const locStock = asset.location_stocks?.find((ls: any) => ls.location_id === selectedLocationId);
@@ -125,24 +145,47 @@ export function PhysicalAssetsView() {
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const name = asset.name?.toLowerCase() || '';
+        const nameHi = asset.name_hi?.toLowerCase() || '';
         const code = asset.item_code?.toLowerCase() || '';
         const cat = asset.category?.name?.toLowerCase() || '';
-        if (!name.includes(q) && !code.includes(q) && !cat.includes(q)) {
+        if (!name.includes(q) && !nameHi.includes(q) && !code.includes(q) && !cat.includes(q)) {
           return false;
         }
       }
 
       return true;
     });
-  }, [assets, selectedLocationId, searchQuery]);
+  }, [assets, selectedLocationId, searchQuery, isAdmin, showArchived]);
 
-  const totalInServiceAll = assets.reduce((sum, a) => sum + a.in_service_qty, 0);
-  const totalBrokenAll = assets.reduce((sum, a) => sum + a.broken_qty, 0);
-  const totalLostAll = assets.reduce((sum, a) => sum + a.lost_qty, 0);
+  const totalInServiceAll = activeAssets.reduce((sum, a) => sum + a.in_service_qty, 0);
+  const totalBrokenAll = activeAssets.reduce((sum, a) => sum + a.broken_qty, 0);
+  const totalLostAll = activeAssets.reduce((sum, a) => sum + a.lost_qty, 0);
 
   const handleRowClick = (asset: any) => {
     setSelectedAssetForModal(asset);
     setDetailModalOpen(true);
+  };
+
+  const handleRestoreAsset = async (e: React.MouseEvent, asset: any) => {
+    e.stopPropagation();
+    if (!isAdmin) return;
+    setRestoringId(asset.id);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/inventory/${encodeURIComponent(asset.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || t('inventory.assets.restoreFailed'));
+      setMessage({ type: 'success', text: t('inventory.assets.restoredSuccess', { name: getLocalizedMasterName(asset, locale) }) });
+      await loadData();
+    } catch (err: any) {
+      setMessage({ type: 'error', text: err.message || t('inventory.assets.restoreFailed') });
+    } finally {
+      setRestoringId(null);
+    }
   };
 
   return (
@@ -234,15 +277,37 @@ export function PhysicalAssetsView() {
           </select>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-stone-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t('inventory.assets.searchPlaceholder')}
-            className="w-full pl-8 pr-3 py-1.5 rounded-md border border-stone-300 text-stone-900 focus:outline-none"
-          />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+          {isAdmin && (archivedCount > 0 || showArchived) && (
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              aria-pressed={showArchived}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                showArchived
+                  ? 'border-amber-500 bg-amber-100 text-amber-950'
+                  : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <Archive className="h-3.5 w-3.5" />
+              <span>{t('inventory.assets.showArchived')}</span>
+              {archivedCount > 0 && (
+                <span className="rounded-full bg-stone-200 text-stone-800 px-1.5 py-0.2 text-[10px] font-bold">
+                  {archivedCount}
+                </span>
+              )}
+            </button>
+          )}
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-stone-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t('inventory.assets.searchPlaceholder')}
+              className="w-full pl-8 pr-3 py-1.5 rounded-md border border-stone-300 text-stone-900 focus:outline-none"
+            />
+          </div>
         </div>
       </div>
 
@@ -254,7 +319,10 @@ export function PhysicalAssetsView() {
               <CardTitle>{t('inventory.assets.table.asset')}</CardTitle>
             </div>
             <div className="text-xs text-stone-500">
-              {t('inventory.assets.showingCount', { filtered: filteredAssets.length, total: assets.length })}
+              {t('inventory.assets.showingCount', {
+                filtered: filteredAssets.length,
+                total: isAdmin && showArchived ? assets.length : activeAssets.length,
+              })}
             </div>
           </div>
         </CardHeader>
@@ -297,8 +365,13 @@ export function PhysicalAssetsView() {
                           {asset.item_code || 'AST'}
                         </td>
                         <td className="py-3 px-3">
-                          <div className="font-semibold text-stone-900 group-hover:text-amber-800">
-                            {getLocalizedMasterName(asset, locale)}
+                          <div className="font-semibold text-stone-900 group-hover:text-amber-800 flex items-center gap-1.5 flex-wrap">
+                            <span>{getLocalizedMasterName(asset, locale)}</span>
+                            {asset.is_active === false && (
+                              <Badge variant="warning" className="text-[10px] py-0">
+                                {t('inventory.assets.archivedBadge')}
+                              </Badge>
+                            )}
                           </div>
                           <div className="text-[11px] text-stone-400">
                             {formatINR(Number(asset.current_weighted_average_cost || 0))} / {unitSym}
@@ -346,10 +419,56 @@ export function PhysicalAssetsView() {
                             <span className="text-stone-300">0</span>
                           )}
                         </td>
-                        <td className="py-3 px-3 text-center">
-                          <span className="text-stone-400 group-hover:text-amber-600 transition-colors inline-flex items-center gap-0.5 text-[11px] font-semibold">
-                            {t('inventory.assets.manage')} <ArrowRight className="h-3 w-3" />
-                          </span>
+                        <td className="py-3 px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleRowClick(asset)}
+                              className="text-stone-500 hover:text-amber-700 transition-colors inline-flex items-center gap-0.5 text-[11px] font-semibold px-1.5 py-1 rounded hover:bg-amber-50 cursor-pointer"
+                            >
+                              {t('inventory.assets.manage')} <ArrowRight className="h-3 w-3" />
+                            </button>
+                            {isAdmin && (
+                              <>
+                                {asset.is_active === false && (
+                                  <button
+                                    type="button"
+                                    disabled={restoringId === asset.id}
+                                    onClick={(e) => handleRestoreAsset(e, asset)}
+                                    title={t('inventory.assets.restoreAction')}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                    <span className="hidden lg:inline">{t('inventory.assets.restoreAction')}</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingAsset(asset);
+                                  }}
+                                  title={t('inventory.assets.editAction')}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-stone-200 bg-white text-stone-700 hover:border-amber-300 hover:text-amber-900 hover:bg-amber-50 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  <span className="hidden lg:inline">{t('inventory.assets.editAction')}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeletingAsset(asset);
+                                  }}
+                                  title={t('inventory.assets.deleteAction')}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-white text-rose-700 hover:bg-rose-50 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  <span className="hidden lg:inline">{t('inventory.assets.deleteAction')}</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -376,7 +495,50 @@ export function PhysicalAssetsView() {
         onClose={() => setDetailModalOpen(false)}
         onRefresh={loadData}
         businessDate={businessDate}
+        isAdmin={isAdmin}
+        onEdit={(asset) => setEditingAsset(asset)}
+        onDelete={(asset) => setDeletingAsset(asset)}
       />
+
+      {/* Admin-Only Full Edit Modal */}
+      {isAdmin && (
+        <ItemModal
+          isOpen={Boolean(editingAsset)}
+          onClose={() => setEditingAsset(null)}
+          item={editingAsset}
+          onSaved={async () => {
+            setEditingAsset(null);
+            setMessage({ type: 'success', text: t('inventory.assets.updatedSuccess') });
+            await loadData();
+          }}
+        />
+      )}
+
+      {/* Admin-Only Safe Delete / Archive Modal */}
+      {isAdmin && (
+        <DeleteAssetModal
+          isOpen={Boolean(deletingAsset)}
+          onClose={() => setDeletingAsset(null)}
+          asset={deletingAsset}
+          onCompleted={async (action) => {
+            const targetId = deletingAsset?.id;
+            const targetName = deletingAsset ? getLocalizedMasterName(deletingAsset, locale) : '';
+            setDeletingAsset(null);
+            if (targetId && selectedAssetForModal?.id === targetId && (action === 'deleted' || !showArchived)) {
+              setDetailModalOpen(false);
+              setSelectedAssetForModal(null);
+            }
+            setMessage({
+              type: 'success',
+              text:
+                action === 'deleted'
+                  ? t('inventory.assets.deleteModal.deletedSuccess', { name: targetName })
+                  : t('inventory.assets.deleteModal.archivedSuccess', { name: targetName }),
+            });
+            await loadData();
+          }}
+        />
+      )}
     </div>
   );
 }

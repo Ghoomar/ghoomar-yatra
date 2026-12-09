@@ -4,6 +4,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { canViewCosting } from '@/lib/rbac';
 import { calculateAllRecipes, resolveAllGroupWacs } from '@/lib/sops/costing';
 import { classifyHistoricalPurchaseAnomalies } from '@/lib/purchases/price-anomaly';
+import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
+import { formatProperNoun } from '@/lib/text/title-case';
 
 export async function GET(
   request: NextRequest,
@@ -67,6 +69,33 @@ export async function GET(
     }
 
     const hasCostAccess = canViewCosting(roleName, permissionCodes);
+
+    // Optional Admin-only dependency pre-check mode (?check=1)
+    const { searchParams } = new URL(request.url);
+    if (searchParams.get('check') === '1') {
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
+      if (!roleName || roleName.toLowerCase() !== 'admin') {
+        return NextResponse.json(
+          { error: 'Forbidden: Only Admin users can inspect item deletion dependencies.' },
+          { status: 403 }
+        );
+      }
+      const adminClient = createAdminClient();
+      const { data: depData, error: depErr } = await adminClient.rpc(
+        'admin_check_inventory_item_dependencies',
+        { p_item_id: itemId }
+      );
+      if (depErr) {
+        const notFound = (depErr.message || '').includes('item_not_found');
+        return NextResponse.json(
+          { error: depErr.message || 'Failed to check dependencies' },
+          { status: notFound ? 404 : 400 }
+        );
+      }
+      return NextResponse.json({ success: true, ...(depData as object) });
+    }
 
     // Fetch primary item details using admin client to ensure reliable data aggregation
     const admin = createAdminClient();
@@ -569,6 +598,229 @@ export async function GET(
     });
   } catch (err: any) {
     console.error('API /api/inventory/[id] error:', err);
+    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+  }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: itemId } = await params;
+    if (!itemId || !UUID_RE.test(itemId)) {
+      return NextResponse.json({ error: 'Valid item ID is required' }, { status: 400 });
+    }
+
+    const auth = await resolveFinanceCallerAuth(request);
+    if (!auth || !auth.user) {
+      return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
+    }
+    if (!auth.roleName || auth.roleName.toLowerCase() !== 'admin') {
+      return NextResponse.json(
+        { error: 'Forbidden: Only Admin users can edit or archive inventory items via this endpoint.' },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+
+    const admin = createAdminClient();
+    const { data: existing, error: existErr } = await admin
+      .from('inventory_items')
+      .select('*')
+      .eq('id', itemId)
+      .maybeSingle();
+
+    if (existErr) throw existErr;
+    if (!existing) {
+      return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 });
+    }
+
+    const raw = (body as any).fields && typeof (body as any).fields === 'object'
+      ? (body as any).fields
+      : body;
+
+    const allowedKeys = [
+      'item_code',
+      'name',
+      'name_hi',
+      'name_hi_is_custom',
+      'brand_name',
+      'category_id',
+      'inventory_class',
+      'accounting_classification',
+      'unit_id',
+      'secondary_unit_id',
+      'conversion_factor',
+      'default_purchase_unit_key',
+      'storage_type',
+      'minimum_stock',
+      'preferred_stock',
+      'max_stock_level',
+      'shelf_life_days',
+      'abc_class',
+      'abc_risk',
+      'replenishment_frequency',
+      'notes',
+      'is_active',
+      'group_id',
+    ];
+
+    const updatePayload: Record<string, any> = {
+      updated_at: new Date().toISOString(),
+    };
+
+    for (const k of allowedKeys) {
+      if (k in raw) {
+        updatePayload[k] = raw[k];
+      }
+    }
+
+    if (typeof updatePayload.name === 'string') {
+      const cleaned = formatProperNoun(updatePayload.name);
+      if (!cleaned) {
+        return NextResponse.json({ error: 'Item name cannot be empty.' }, { status: 400 });
+      }
+      updatePayload.name = cleaned;
+    }
+
+    if (typeof updatePayload.brand_name === 'string') {
+      updatePayload.brand_name = formatProperNoun(updatePayload.brand_name) || 'Generic';
+    }
+
+    if (updatePayload.unit_id && updatePayload.unit_id !== existing.unit_id) {
+      return NextResponse.json(
+        { error: 'Base unit change must go through /api/inventory/rebase.' },
+        { status: 409 }
+      );
+    }
+
+    const { data: updated, error: updErr } = await admin
+      .from('inventory_items')
+      .update(updatePayload)
+      .eq('id', itemId)
+      .select(`
+        *,
+        unit:units!inventory_items_unit_id_fkey(id, name, symbol, name_hi, symbol_hi),
+        category:inventory_categories(id, name, code, inventory_class, name_hi)
+      `)
+      .single();
+
+    if (updErr) throw updErr;
+
+    // Sync linked single-item logical_ingredient_groups record cleanly (e.g. name, name_hi, abc_risk)
+    const targetGroupId = updated.group_id || existing.group_id;
+    if (targetGroupId) {
+      const { count: memberCount } = await admin
+        .from('inventory_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('group_id', targetGroupId);
+
+      const groupPatch: Record<string, any> = { updated_at: new Date().toISOString() };
+      if (updated.abc_risk) groupPatch.abc_risk = updated.abc_risk;
+      if ((memberCount || 0) <= 1) {
+        if (updated.name) groupPatch.name = updated.name;
+        if ('name_hi' in updatePayload) groupPatch.name_hi = updated.name_hi;
+        if (updated.category_id) groupPatch.category_id = updated.category_id;
+        if (updated.inventory_class) groupPatch.inventory_class = updated.inventory_class;
+      }
+      if (Object.keys(groupPatch).length > 1) {
+        await admin.from('logical_ingredient_groups').update(groupPatch).eq('id', targetGroupId);
+      }
+    }
+
+    await admin.from('audit_logs').insert({
+      user_id: auth.user.id,
+      action: 'UPDATE',
+      entity_type: 'inventory_items',
+      entity_id: itemId,
+      old_values: existing,
+      new_values: updatePayload,
+    }).then(() => {});
+
+    return NextResponse.json({ success: true, item: updated });
+  } catch (err: any) {
+    console.error('PATCH /api/inventory/[id] error:', err);
+    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: itemId } = await params;
+    if (!itemId || !UUID_RE.test(itemId)) {
+      return NextResponse.json({ error: 'Valid item ID is required' }, { status: 400 });
+    }
+
+    const auth = await resolveFinanceCallerAuth(request);
+    if (!auth || !auth.user) {
+      return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
+    }
+    if (!auth.roleName || auth.roleName.toLowerCase() !== 'admin') {
+      return NextResponse.json(
+        { error: 'Forbidden: Only Admin users can delete inventory items or physical assets.' },
+        { status: 403 }
+      );
+    }
+
+    const admin = createAdminClient();
+    const { data: existing } = await admin
+      .from('inventory_items')
+      .select('id, item_code, name, inventory_class, group_id')
+      .eq('id', itemId)
+      .maybeSingle();
+
+    if (!existing) {
+      return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 });
+    }
+
+    const { data, error } = await admin.rpc('admin_hard_delete_inventory_item', {
+      p_item_id: itemId,
+      p_admin_user_id: auth.user.id,
+    });
+
+    if (error) {
+      const msg = error.message || '';
+      if (msg.includes('admin_delete_forbidden')) {
+        return NextResponse.json({ error: 'Forbidden: Admin role required.' }, { status: 403 });
+      }
+      if (msg.includes('item_not_found')) {
+        return NextResponse.json({ error: 'Inventory item not found.' }, { status: 404 });
+      }
+      return NextResponse.json({ error: msg || 'Delete failed' }, { status: 400 });
+    }
+
+    const result = data as any;
+    if (!result?.deleted) {
+      return NextResponse.json(
+        {
+          error: 'Asset has linked purchase history, stock movements, or active stock and cannot be permanently deleted.',
+          ...result,
+        },
+        { status: 409 }
+      );
+    }
+
+    await admin.from('audit_logs').insert({
+      user_id: auth.user.id,
+      action: 'DELETE',
+      entity_type: 'inventory_items',
+      entity_id: itemId,
+      old_values: existing,
+    }).then(() => {});
+
+    return NextResponse.json({ success: true, ...result });
+  } catch (err: any) {
+    console.error('DELETE /api/inventory/[id] error:', err);
     return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
   }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { createClient } from '@/lib/supabase/client';
@@ -17,10 +17,15 @@ import {
   MapPin,
   History,
   X,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
+
+const ASSET_DETAIL_TABS = ['overview', 'transfer', 'breakage', 'history'] as const;
 
 interface AssetDetailModalProps {
   asset: any | null;
@@ -29,6 +34,9 @@ interface AssetDetailModalProps {
   onClose: () => void;
   onRefresh: () => void;
   businessDate: string;
+  isAdmin?: boolean;
+  onEdit?: (asset: any) => void;
+  onDelete?: (asset: any) => void;
 }
 
 export function AssetDetailModal({
@@ -38,14 +46,18 @@ export function AssetDetailModal({
   onClose,
   onRefresh,
   businessDate,
+  isAdmin = false,
+  onEdit,
+  onDelete,
 }: AssetDetailModalProps) {
   const { t, locale } = useI18n();
   const supabase = createClient();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'transfer' | 'breakage' | 'history'>('overview');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  useModalKeyboard(isOpen, onClose);
+  useModalKeyboard(isOpen && Boolean(asset), onClose, { containerRef: dialogRef });
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Transfer State
@@ -252,25 +264,60 @@ export function AssetDetailModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white rounded-xl max-w-2xl w-full p-6 space-y-4 shadow-2xl text-xs max-h-[90vh] overflow-y-auto">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
+        className="bg-white rounded-xl max-w-2xl w-full p-6 space-y-4 shadow-2xl text-xs max-h-[90vh] overflow-y-auto focus:outline-none"
+      >
         {/* Header */}
-        <div className="flex items-start justify-between border-b pb-3">
-          <div>
-            <div className="flex items-center gap-2">
+        <div className="flex items-start justify-between gap-3 border-b pb-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="font-mono text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                 {asset.item_code || 'AST'}
               </span>
               <h2 className="text-lg font-bold text-stone-900">{getLocalizedMasterName(asset, locale)}</h2>
               <Badge variant="outline">{getLocalizedMasterName(asset.category, locale) || 'Equipment'}</Badge>
+              {asset.is_active === false && (
+                <Badge variant="warning">{t('inventory.assets.archivedBadge')}</Badge>
+              )}
             </div>
             <p className="text-stone-500 mt-1">
               {t('inventory.assets.rate')} {formatINR(Number(asset.current_weighted_average_cost || 0))} / {getLocalizedMasterSymbol(asset.unit, locale) || asset.unit?.symbol || 'pcs'} •{' '}
               {t('inventory.assets.unit')} {getLocalizedMasterSymbol(asset.unit, locale) || asset.unit?.symbol || 'pcs'}
             </p>
           </div>
-          <button onClick={onClose} className="text-stone-400 hover:text-stone-700 p-1">
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isAdmin && onEdit && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onEdit(asset)}
+                className="h-7 px-2.5 text-xs gap-1 border-amber-300 text-amber-900 hover:bg-amber-50"
+              >
+                <Pencil className="h-3 w-3" />
+                <span>{t('inventory.assets.editAction')}</span>
+              </Button>
+            )}
+            {isAdmin && onDelete && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onDelete(asset)}
+                className="h-7 px-2.5 text-xs gap-1 border-rose-300 text-rose-700 hover:bg-rose-50"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>{t('inventory.assets.deleteAction')}</span>
+              </Button>
+            )}
+            <button onClick={onClose} className="text-stone-400 hover:text-stone-700 p-1 rounded">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Message Banner */}
@@ -325,10 +372,18 @@ export function AssetDetailModal({
         })()}
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-stone-200 gap-4 text-xs font-semibold">
+        <div
+          role="tablist"
+          onKeyDown={(e) => handleTabListKeyDown(e, ASSET_DETAIL_TABS, activeTab, setActiveTab)}
+          className="flex border-b border-stone-200 gap-4 text-xs font-semibold overflow-x-auto"
+        >
           <button
+            type="button"
+            role="tab"
+            data-tab-key="overview"
+            aria-selected={activeTab === 'overview'}
             onClick={() => setActiveTab('overview')}
-            className={`pb-2 transition-colors flex items-center gap-1.5 ${
+            className={`pb-2 transition-colors flex items-center gap-1.5 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
               activeTab === 'overview'
                 ? 'border-b-2 border-amber-600 text-amber-700'
                 : 'text-stone-500 hover:text-stone-800'
@@ -337,8 +392,12 @@ export function AssetDetailModal({
             <MapPin className="h-3.5 w-3.5" /> {t('inventory.assets.tabs.locations')}
           </button>
           <button
+            type="button"
+            role="tab"
+            data-tab-key="transfer"
+            aria-selected={activeTab === 'transfer'}
             onClick={() => setActiveTab('transfer')}
-            className={`pb-2 transition-colors flex items-center gap-1.5 ${
+            className={`pb-2 transition-colors flex items-center gap-1.5 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
               activeTab === 'transfer'
                 ? 'border-b-2 border-amber-600 text-amber-700'
                 : 'text-stone-500 hover:text-stone-800'
@@ -347,8 +406,12 @@ export function AssetDetailModal({
             <ArrowRightLeft className="h-3.5 w-3.5" /> {t('inventory.assets.tabs.transfer')}
           </button>
           <button
+            type="button"
+            role="tab"
+            data-tab-key="breakage"
+            aria-selected={activeTab === 'breakage'}
             onClick={() => setActiveTab('breakage')}
-            className={`pb-2 transition-colors flex items-center gap-1.5 ${
+            className={`pb-2 transition-colors flex items-center gap-1.5 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
               activeTab === 'breakage'
                 ? 'border-b-2 border-amber-600 text-amber-700'
                 : 'text-stone-500 hover:text-stone-800'
@@ -357,8 +420,12 @@ export function AssetDetailModal({
             <AlertTriangle className="h-3.5 w-3.5" /> {t('inventory.assets.tabs.breakage')}
           </button>
           <button
+            type="button"
+            role="tab"
+            data-tab-key="history"
+            aria-selected={activeTab === 'history'}
             onClick={() => setActiveTab('history')}
-            className={`pb-2 transition-colors flex items-center gap-1.5 ${
+            className={`pb-2 transition-colors flex items-center gap-1.5 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
               activeTab === 'history'
                 ? 'border-b-2 border-amber-600 text-amber-700'
                 : 'text-stone-500 hover:text-stone-800'
