@@ -1,0 +1,397 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+import { loadTsModule } from './helpers/ts-loader.mjs';
+import {
+  buildOrdersMasterXlsx,
+  buildKotItemwiseXlsx,
+  buildAttendoMasterXlsx,
+  buildOrderAuditXlsx,
+  buildOrderPrintCountXlsx,
+  buildDuePaymentXlsx,
+  buildComplimentaryOrdersXlsx,
+  buildDiscountedOrdersXlsx,
+} from './helpers/xlsx-builders.mjs';
+
+const require = createRequire(import.meta.url);
+const XLSX = require('xlsx');
+
+function toBufferFromAoa(aoa, sheetName = 'Sheet1') {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+}
+
+function buildItemOrderDetailsXlsx({ dateHeader, rows }) {
+  const aoa = [
+    ['Item Report With Customer/Order Details'],
+    ['Period:', dateHeader],
+    ['Restaurant Name:', 'Ghoomar Yatra'],
+    [],
+    [
+      'Date',
+      'Timestamp',
+      'Invoice No.',
+      'Payment Type',
+      'Order Type',
+      'Area',
+      'Item Name',
+      'Price',
+      'Qty',
+      'Sub Total',
+      'Discount',
+      'Tax',
+      'Final Total',
+      'Status',
+    ],
+  ];
+  for (const r of rows) {
+    aoa.push([
+      r.date ?? '',
+      r.timestamp ?? '',
+      r.invoiceNo,
+      r.paymentType ?? 'Cash',
+      r.orderType ?? 'Dine In',
+      r.area ?? 'Hall',
+      r.itemName ?? 'Dal Baati Churma',
+      r.price ?? 250,
+      r.qty ?? 1,
+      r.subTotal ?? 250,
+      r.discount ?? 0,
+      r.tax ?? 12.5,
+      r.finalTotal ?? 262.5,
+      r.status ?? 'Success',
+    ]);
+  }
+  return toBufferFromAoa(aoa, 'Sheet1');
+}
+
+function buildExecutiveSummaryXlsx({ periodText, netSales = 5000 }) {
+  const aoa = [
+    ['Executive Sales Report Summary'],
+    ['Period:', periodText],
+    [],
+    ['Billing (Success)'],
+    ['Count', 10],
+    ['Invoice Nos', '101-110'],
+    ['Sub Total', netSales],
+    ['Discount', 0],
+    ['CGST', Math.round(netSales * 0.025)],
+    ['SGST', Math.round(netSales * 0.025)],
+    ['Grand Total', Math.round(netSales * 1.05)],
+    ['Net Sales', netSales],
+  ];
+  return toBufferFromAoa(aoa, 'Sheet1');
+}
+
+test('(a) Multi-day row splitting by 02:30 AM IST rollover for ORDERS_MASTER, ITEM_ORDER_DETAILS, and KOT_ITEMWISE without stray boundary batches', () => {
+  const { parsePetpoojaBufferMultiDay, groupParseResultByBusinessDate } = loadTsModule(
+    'src/lib/petpooja/parser.ts'
+  );
+
+  // 1. ORDERS_MASTER spanning 3 days with boundary end at 2099-01-13 02:30:00
+  const omBuf = buildOrdersMasterXlsx({
+    dateHeader: '2099-01-10 02:30:00 to 2099-01-13 02:30:00',
+    rows: [
+      { invoiceNo: 'MD-OM-1', date: '2099-01-10 21:00:00', netSales: 500, grandTotal: 525 },
+      { invoiceNo: 'MD-OM-2', date: '2099-01-11 01:45:00', netSales: 300, grandTotal: 315 }, // -> 2099-01-10
+      { invoiceNo: 'MD-OM-3', date: '2099-01-11 02:30:00', netSales: 700, grandTotal: 735 }, // -> 2099-01-11
+      { invoiceNo: 'MD-OM-4', date: '2099-01-12 22:00:00', netSales: 400, grandTotal: 420 }, // -> 2099-01-12
+      { invoiceNo: 'MD-OM-5', date: '2099-01-13 02:29:59', netSales: 200, grandTotal: 210 }, // -> 2099-01-12
+    ],
+  });
+
+  const omParsed = parsePetpoojaBufferMultiDay(omBuf, 'multiday-orders.xlsx');
+  assert.equal(omParsed.reportType, 'ORDERS_MASTER');
+  assert.equal(omParsed.isMultiDay, true);
+  assert.deepEqual(omParsed.businessDates, ['2099-01-10', '2099-01-11', '2099-01-12']);
+
+  const omGroups = groupParseResultByBusinessDate(omParsed);
+  assert.deepEqual(
+    omGroups.map((g) => ({ d: g.businessDate, n: g.recordCount, net: g.totalNetSales })),
+    [
+      { d: '2099-01-10', n: 2, net: 800 },
+      { d: '2099-01-11', n: 1, net: 700 },
+      { d: '2099-01-12', n: 2, net: 600 },
+    ]
+  );
+
+  // 2. ITEM_ORDER_DETAILS spanning 3 days with Date + time-only Timestamp and full Timestamp
+  const itemBuf = buildItemOrderDetailsXlsx({
+    dateHeader: '2099-01-10 02:30:00 to 2099-01-13 02:30:00',
+    rows: [
+      { timestamp: '2099-01-10 20:15:00', invoiceNo: 'IT-1', subTotal: 200, finalTotal: 210 },
+      { date: '2099-01-11', timestamp: '01:30:00', invoiceNo: 'IT-2', subTotal: 150, finalTotal: 157.5 }, // -> 2099-01-10
+      { timestamp: '2099-01-11 13:00:00', invoiceNo: 'IT-3', subTotal: 400, finalTotal: 420 }, // -> 2099-01-11
+      { timestamp: '2099-01-12 21:00:00', invoiceNo: 'IT-4', subTotal: 300, finalTotal: 315, status: 'Cancelled' }, // -> 2099-01-12 (0 net)
+      { timestamp: '2099-01-13 02:15:00', invoiceNo: 'IT-5', subTotal: 250, finalTotal: 262.5 }, // -> 2099-01-12
+    ],
+  });
+
+  const itemParsed = parsePetpoojaBufferMultiDay(itemBuf, 'multiday-items.xlsx');
+  assert.equal(itemParsed.reportType, 'ITEM_ORDER_DETAILS');
+  assert.deepEqual(itemParsed.businessDates, ['2099-01-10', '2099-01-11', '2099-01-12']);
+
+  const itemGroups = groupParseResultByBusinessDate(itemParsed);
+  assert.deepEqual(
+    itemGroups.map((g) => ({ d: g.businessDate, n: g.recordCount, net: g.totalNetSales })),
+    [
+      { d: '2099-01-10', n: 2, net: 350 },
+      { d: '2099-01-11', n: 1, net: 400 },
+      { d: '2099-01-12', n: 2, net: 250 },
+    ]
+  );
+
+  // 3. KOT_ITEMWISE spanning 2 days with end boundary 2099-01-12 02:30:00 and duplicate lines
+  const kotBuf = buildKotItemwiseXlsx({
+    dateHeader: '2099-01-10 02:30:00 to 2099-01-12 02:30:00',
+    rows: [
+      { kotId: 101, itemName: 'Roti', qty: 2, price: 30, punchTime: '2099-01-10 21:00:00' },
+      { kotId: 102, itemName: 'Chaas', qty: 1, price: 60, punchTime: '2099-01-11 02:29:59' }, // -> 2099-01-10
+      { kotId: 103, itemName: 'Roti', qty: 1, price: 30, punchTime: '2099-01-11 02:30:00' }, // -> 2099-01-11
+      { kotId: 103, itemName: 'Roti', qty: 2, price: 30, punchTime: '2099-01-11 02:30:00' }, // duplicate key on 2099-01-11
+    ],
+  });
+
+  const kotParsed = parsePetpoojaBufferMultiDay(kotBuf, 'multiday-kot.xlsx');
+  assert.equal(kotParsed.reportType, 'KOT_ITEMWISE');
+  assert.deepEqual(kotParsed.businessDates, ['2099-01-10', '2099-01-11']);
+
+  const kotGroups = groupParseResultByBusinessDate(kotParsed);
+  assert.equal(kotGroups.length, 2, 'Export ending at 2099-01-12 02:30:00 must NOT create stray 2099-01-12 batch');
+  assert.deepEqual(
+    kotGroups[1].data.map((r) => r.line_index),
+    [0, 1]
+  );
+});
+
+test('(b) EXECUTIVE_SUMMARY strictly enforces single-day export while allowing D 02:30:00 to D+1 02:30:00', () => {
+  const { parsePetpoojaBufferMultiDay } = loadTsModule('src/lib/petpooja/parser.ts');
+
+  const multiExec1 = buildExecutiveSummaryXlsx({ periodText: '2099-01-10 to 2099-01-12' });
+  assert.throws(
+    () => parsePetpoojaBufferMultiDay(multiExec1, 'exec-multi.xlsx'),
+    /MULTI_DAY_EXECUTIVE_SUMMARY_UNSUPPORTED/
+  );
+
+  const multiExec2 = buildExecutiveSummaryXlsx({
+    periodText: '2099-01-10 02:30:00 to 2099-01-12 02:30:00',
+  });
+  assert.throws(
+    () => parsePetpoojaBufferMultiDay(multiExec2, 'exec-multi-ts.xlsx'),
+    /MULTI_DAY_EXECUTIVE_SUMMARY_UNSUPPORTED/
+  );
+
+  const singleExec = buildExecutiveSummaryXlsx({
+    periodText: '2099-01-10 02:30:00 to 2099-01-11 02:30:00',
+    netSales: 8400,
+  });
+  const parsed = parsePetpoojaBufferMultiDay(singleExec, 'exec-single.xlsx');
+  assert.equal(parsed.reportType, 'EXECUTIVE_SUMMARY');
+  assert.equal(parsed.businessDate, '2099-01-10');
+  assert.equal(parsed.totalNetSales, 8400);
+});
+
+test('(c) Multi-day Attendance splitting & overlapping-date missing_only vs overwrite conflict partitioning', () => {
+  const {
+    parsePetpoojaAttendanceMultiDayBuffer,
+    groupAttendanceResultByBusinessDate,
+  } = loadTsModule('src/lib/petpooja/attendance-parser.ts');
+  const { partitionDatesByExisting } = loadTsModule('src/lib/sales/petpooja-completeness.ts');
+
+  const attBuf = buildAttendoMasterXlsx({
+    rows: [
+      { employeeId: 16, employeeName: 'Sumit', date: '29-11-2026', status: 'FD' },
+      { employeeId: 26, employeeName: 'Ajay', date: '29-11-2026', status: 'HD' },
+      { employeeId: 16, employeeName: 'Sumit', date: '30-11-2026', status: 'FD' },
+      { employeeId: 26, employeeName: 'Ajay', date: '30-11-2026', status: 'Absent' },
+      { employeeId: 16, employeeName: 'Sumit', date: '01-12-2026', status: 'FD' },
+    ],
+  });
+
+  const parsed = parsePetpoojaAttendanceMultiDayBuffer(attBuf, 'att-multiday.xlsx');
+  assert.equal(parsed.isMultiDay, true);
+  assert.deepEqual(parsed.businessDates, ['2026-11-29', '2026-11-30', '2026-12-01']);
+
+  const groups = groupAttendanceResultByBusinessDate(parsed);
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].fdCount, 1);
+  assert.equal(groups[0].hdCount, 1);
+  assert.equal(groups[1].absentCount, 1);
+  assert.equal(groups[2].recordCount, 1);
+
+  // Overlapping conflict check: 2026-11-29 already exists, 2026-11-30 & 2026-12-01 are missing
+  const conflict = partitionDatesByExisting(parsed.businessDates, ['2026-11-29']);
+  assert.deepEqual(conflict.existingDates, ['2026-11-29']);
+  assert.deepEqual(conflict.missingDates, ['2026-11-30', '2026-12-01']);
+
+  // Duplicate same employee on the SAME date must still fail cleanly
+  const dupSameDay = buildAttendoMasterXlsx({
+    rows: [
+      { employeeId: 16, employeeName: 'Sumit', date: '29-11-2026', status: 'FD' },
+      { employeeId: 16, employeeName: 'Sumit', date: '29-11-2026', status: 'HD' },
+    ],
+  });
+  assert.throws(
+    () => parsePetpoojaAttendanceMultiDayBuffer(dupSameDay, 'att-dup.xlsx'),
+    /Duplicate record for Employee ID 16/
+  );
+});
+
+test('(d) Cross-month Catch-Up Strip ("Start From Date") & 5/5 Unified Calendar evaluation', () => {
+  const {
+    UNIFIED_DAILY_REPORTS,
+    evaluateUnifiedDailyReportStatus,
+    computeCatchUpStatus,
+    formatShortCalendarDate,
+  } = loadTsModule('src/lib/sales/petpooja-completeness.ts');
+
+  assert.equal(UNIFIED_DAILY_REPORTS.length, 5);
+  assert.ok(UNIFIED_DAILY_REPORTS.includes('ATTENDANCE'));
+
+  const evalPartial = evaluateUnifiedDailyReportStatus(
+    '2026-12-08',
+    ['ORDERS_MASTER'],
+    '2026-12-12'
+  );
+  assert.equal(evalPartial.requiredCount, 5);
+  assert.equal(evalPartial.importedCount, 1);
+  assert.equal(evalPartial.isComplete, false);
+  assert.equal(evalPartial.reports.ATTENDANCE.status, 'pending');
+
+  const evalComplete = evaluateUnifiedDailyReportStatus(
+    '2026-11-28',
+    ['ITEM_ORDER_DETAILS', 'ORDERS_MASTER', 'EXECUTIVE_SUMMARY', 'KOT_ITEMWISE', 'ATTENDANCE'],
+    '2026-12-12'
+  );
+  assert.equal(evalComplete.importedCount, 5);
+  assert.equal(evalComplete.isComplete, true);
+
+  // Simulate cross-month operational history on 2026-12-12
+  const makeDateRange = (start, end) => {
+    const out = [];
+    let cur = start;
+    while (cur <= end) {
+      out.push(cur);
+      const [y, m, d] = cur.split('-').map(Number);
+      cur = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+    }
+    return out;
+  };
+
+  const catchUp = computeCatchUpStatus(
+    {
+      ITEM_ORDER_DETAILS: makeDateRange('2026-11-20', '2026-12-07'),
+      ORDERS_MASTER: makeDateRange('2026-11-20', '2026-12-11'),
+      EXECUTIVE_SUMMARY: makeDateRange('2026-11-20', '2026-12-07'),
+      KOT_ITEMWISE: makeDateRange('2026-11-20', '2026-12-07'),
+      ATTENDANCE: makeDateRange('2026-11-01', '2026-11-28'),
+    },
+    '2026-12-12'
+  );
+
+  const byKey = Object.fromEntries(catchUp.map((c) => [c.key, c]));
+  assert.equal(byKey.ITEM_ORDER_DETAILS.earliestMissingDate, '2026-12-08');
+  assert.equal(byKey.ITEM_ORDER_DETAILS.missingCount, 4);
+  assert.equal(byKey.ORDERS_MASTER.isUpToDate, true);
+  assert.equal(byKey.ORDERS_MASTER.upToDateThrough, '2026-12-11');
+  assert.equal(byKey.EXECUTIVE_SUMMARY.earliestMissingDate, '2026-12-08');
+  assert.equal(byKey.EXECUTIVE_SUMMARY.isSingleDayOnly, true);
+  assert.equal(byKey.KOT_ITEMWISE.earliestMissingDate, '2026-12-08');
+  assert.equal(byKey.ATTENDANCE.earliestMissingDate, '2026-11-29');
+  assert.equal(byKey.ATTENDANCE.missingCount, 13);
+
+  assert.equal(formatShortCalendarDate('2026-12-08', 'en'), '8 Dec');
+  assert.equal(formatShortCalendarDate('2026-11-29', 'en'), '29 Nov');
+  assert.equal(formatShortCalendarDate('2026-11-29', 'hi'), '29 नव');
+});
+
+test('(e) Enter-to-upload & Escape-to-clear keyboard guard respects IME, text inputs, non-CTA buttons, and open modals', () => {
+  const { shouldHandleImportQueueKey } = loadTsModule('src/lib/keyboard/import-queue-keys.ts');
+
+  const divTarget = { tagName: 'DIV', isContentEditable: false };
+  const ctaButton = {
+    tagName: 'BUTTON',
+    getAttribute: (name) => (name === 'data-import-upload-cta' ? 'true' : null),
+  };
+  const otherButton = {
+    tagName: 'BUTTON',
+    getAttribute: () => null,
+  };
+  const textInput = { tagName: 'INPUT', type: 'text', isContentEditable: false };
+  const textarea = { tagName: 'TEXTAREA', isContentEditable: false };
+
+  const baseState = {
+    hasStagedFiles: true,
+    hasReadyFiles: true,
+    isBusy: false,
+    activeOverlayCount: 0,
+    hasPendingDiffApply: false,
+  };
+
+  assert.equal(shouldHandleImportQueueKey({ key: 'Enter', target: divTarget }, baseState), 'upload');
+  assert.equal(shouldHandleImportQueueKey({ key: 'Enter', target: ctaButton }, baseState), 'upload');
+  assert.equal(shouldHandleImportQueueKey({ key: 'Escape', target: divTarget }, baseState), 'clear');
+
+  // Blocked inside IME composition
+  assert.equal(
+    shouldHandleImportQueueKey({ key: 'Enter', isComposing: true, keyCode: 229, target: divTarget }, baseState),
+    null
+  );
+
+  // Blocked when a modal overlay is open
+  assert.equal(
+    shouldHandleImportQueueKey({ key: 'Enter', target: divTarget }, { ...baseState, activeOverlayCount: 1 }),
+    null
+  );
+  assert.equal(
+    shouldHandleImportQueueKey({ key: 'Escape', target: divTarget }, { ...baseState, activeOverlayCount: 1 }),
+    null
+  );
+
+  // Blocked inside inputs/textareas and non-CTA buttons
+  assert.equal(shouldHandleImportQueueKey({ key: 'Enter', target: textInput }, baseState), null);
+  assert.equal(shouldHandleImportQueueKey({ key: 'Enter', target: textarea }, baseState), null);
+  assert.equal(shouldHandleImportQueueKey({ key: 'Enter', target: otherButton }, baseState), null);
+
+  // Blocked when modifiers pressed or busy
+  assert.equal(shouldHandleImportQueueKey({ key: 'Enter', ctrlKey: true, target: divTarget }, baseState), null);
+  assert.equal(
+    shouldHandleImportQueueKey({ key: 'Enter', target: divTarget }, { ...baseState, isBusy: true }),
+    null
+  );
+
+  // Falls back to apply_diff when no queued uploads remain but a diff preview is open
+  assert.equal(
+    shouldHandleImportQueueKey(
+      { key: 'Enter', target: divTarget },
+      { ...baseState, hasReadyFiles: false, hasPendingDiffApply: true }
+    ),
+    'apply_diff'
+  );
+});
+
+test('(f) Client-side instant file type auto-detection identifies all Petpooja & Attendance schemas', () => {
+  const { detectPetpoojaBufferType } = loadTsModule('src/lib/petpooja/client-detect.ts');
+
+  const cases = [
+    [buildOrdersMasterXlsx({ rows: [{ invoiceNo: '1' }] }), 'ORDERS_MASTER', 'sales'],
+    [buildKotItemwiseXlsx({ rows: [{ kotId: 1 }] }), 'KOT_ITEMWISE', 'sales'],
+    [buildItemOrderDetailsXlsx({ dateHeader: '2099-01-10', rows: [{ invoiceNo: '1' }] }), 'ITEM_ORDER_DETAILS', 'sales'],
+    [buildExecutiveSummaryXlsx({ periodText: '2099-01-10 to 2099-01-10' }), 'EXECUTIVE_SUMMARY', 'sales'],
+    [buildAttendoMasterXlsx({ rows: [{ employeeId: 16, employeeName: 'Sumit' }] }), 'ATTENDANCE_MASTER', 'attendance'],
+    [buildComplimentaryOrdersXlsx({ rows: [{ orderNo: 'C1' }] }), 'COMPLIMENTARY_ORDERS', 'multiday'],
+    [buildDiscountedOrdersXlsx({ rows: [{ orderNo: 'D1' }] }), 'DISCOUNTED_ORDERS', 'multiday'],
+    [buildDuePaymentXlsx({ rows: [{ invoiceNo: 'DUE1' }] }), 'DUE_PAYMENTS', 'multiday'],
+    [buildOrderPrintCountXlsx({ rows: [{ invoiceNo: 'PR1' }] }), 'ORDER_PRINT_COUNTS', 'multiday'],
+    [buildOrderAuditXlsx({ rows: [{ invoiceNo: 'AU1' }] }), 'ORDER_AUDIT_ITEMWISE', 'multiday'],
+  ];
+
+  for (const [buf, expectedType, expectedCat] of cases) {
+    const res = detectPetpoojaBufferType(new Uint8Array(buf));
+    assert.equal(res.reportType, expectedType, `Expected ${expectedType}, got ${res.reportType}`);
+    assert.equal(res.category, expectedCat);
+  }
+});

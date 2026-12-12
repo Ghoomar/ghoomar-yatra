@@ -2,8 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
 import { hasPermission } from '@/lib/rbac';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { parsePetpoojaAttendanceBuffer } from '@/lib/petpooja/attendance-parser';
+import {
+  parsePetpoojaAttendanceMultiDayBuffer,
+  groupAttendanceResultByBusinessDate,
+} from '@/lib/petpooja/attendance-parser';
+import { partitionDatesByExisting } from '@/lib/sales/petpooja-completeness';
 import { syncMonthAttendanceToPeriods } from '@/lib/salary-engine';
+
+type ImportConflictMode = 'fail' | 'missing_only' | 'overwrite';
 
 export async function GET(request: NextRequest) {
   try {
@@ -67,6 +73,12 @@ export async function POST(request: NextRequest) {
     const file = formData.get('file') as File | null;
     const overwriteStr = formData.get('overwrite');
     const overwrite = overwriteStr === 'true' || overwriteStr === '1';
+    const conflictModeRaw = String(formData.get('conflict_mode') || '').trim();
+    const conflictMode: ImportConflictMode = overwrite
+      ? 'overwrite'
+      : conflictModeRaw === 'missing_only' || conflictModeRaw === 'overwrite'
+      ? conflictModeRaw
+      : 'fail';
 
     if (!file) {
       return NextResponse.json({ error: 'No file uploaded.' }, { status: 400 });
@@ -75,15 +87,21 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    // 1. Parse buffer using Petpooja attendance parser (validates single-day & statuses)
+    // 1. Parse buffer using Petpooja attendance parser (supports both single-day and multi-day exports)
     let parseResult;
     try {
-      parseResult = parsePetpoojaAttendanceBuffer(buffer, file.name);
+      parseResult = parsePetpoojaAttendanceMultiDayBuffer(buffer, file.name);
     } catch (parseErr: any) {
       return NextResponse.json({ error: parseErr.message || 'Failed to parse attendance file.' }, { status: 400 });
     }
 
-    const { businessDate, fileChecksum, records } = parseResult;
+    const { fileChecksum, records } = parseResult;
+    const dateGroups = groupAttendanceResultByBusinessDate(parseResult);
+    const allDates = dateGroups.map((g) => g.businessDate);
+    if (allDates.length === 0) {
+      return NextResponse.json({ error: 'No valid attendance dates found in file.' }, { status: 400 });
+    }
+    const isMultiDay = allDates.length > 1;
 
     // 2. Employee mapping resolution (deterministic by petpooja_emp_id ONLY)
     const { data: employees, error: empErr } = await admin
@@ -102,65 +120,80 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    const unmappedEmployees: any[] = [];
-    const mappedRows: any[] = [];
+    // Validate all records across all dates BEFORE writing any date
+    const unmappedByEmpId = new Map<number, any>();
     let skippedExemptCount = 0;
-    let fdCount = 0;
-    let hdCount = 0;
-    let absentCount = 0;
     const nonActiveEmpIds = new Set<string>();
+    const mappedByDate = new Map<
+      string,
+      { rows: any[]; fdCount: number; hdCount: number; absentCount: number }
+    >();
 
-    for (const rec of records) {
-      const matchedEmp = empMap.get(rec.petpoojaEmpId);
-      if (!matchedEmp) {
-        unmappedEmployees.push({
-          petpoojaEmpId: rec.petpoojaEmpId,
-          employeeName: rec.employeeName,
-          department: rec.department,
-          designation: rec.designation,
+    for (const g of dateGroups) {
+      const dayRows: any[] = [];
+      let fdCount = 0;
+      let hdCount = 0;
+      let absentCount = 0;
+
+      for (const rec of g.records) {
+        const matchedEmp = empMap.get(rec.petpoojaEmpId);
+        if (!matchedEmp) {
+          if (!unmappedByEmpId.has(rec.petpoojaEmpId)) {
+            unmappedByEmpId.set(rec.petpoojaEmpId, {
+              petpoojaEmpId: rec.petpoojaEmpId,
+              employeeName: rec.employeeName,
+              department: rec.department,
+              designation: rec.designation,
+              status: rec.status,
+            });
+          }
+          continue;
+        }
+
+        // Skip permanent attendance-exempt owners/GM (IDs 1..4) and contractor aggregate lines
+        if (matchedEmp.is_attendance_exempt || matchedEmp.is_contractor_aggregate) {
+          skippedExemptCount++;
+          continue;
+        }
+
+        if (rec.status === 'FD') fdCount++;
+        else if (rec.status === 'HD') hdCount++;
+        else absentCount++;
+
+        if (matchedEmp.employment_status !== 'Active' && (rec.status === 'FD' || rec.status === 'HD')) {
+          nonActiveEmpIds.add(matchedEmp.id);
+        }
+
+        dayRows.push({
+          employee_id: matchedEmp.id,
+          business_date: g.businessDate,
           status: rec.status,
+          shift_multiplier: rec.shiftMultiplier,
+          source: 'petpooja_biometric',
+          petpooja_emp_id: rec.petpoojaEmpId,
+          punch_in: rec.punchIn,
+          punch_out: rec.punchOut,
+          working_hours: rec.workingHours,
+          break_hours: rec.breakHours,
+          notes: `Petpooja biometric import (${file.name})`,
+          marked_by: caller.user.id,
         });
-        continue;
       }
 
-      // Skip permanent attendance-exempt owners/GM (IDs 1..4) and contractor aggregate lines
-      if (matchedEmp.is_attendance_exempt || matchedEmp.is_contractor_aggregate) {
-        skippedExemptCount++;
-        continue;
-      }
-
-      if (rec.status === 'FD') fdCount++;
-      else if (rec.status === 'HD') hdCount++;
-      else absentCount++;
-
-      if (matchedEmp.employment_status !== 'Active' && (rec.status === 'FD' || rec.status === 'HD')) {
-        nonActiveEmpIds.add(matchedEmp.id);
-      }
-
-      mappedRows.push({
-        employee_id: matchedEmp.id,
-        business_date: businessDate,
-        status: rec.status,
-        shift_multiplier: rec.shiftMultiplier,
-        source: 'petpooja_biometric',
-        petpooja_emp_id: rec.petpoojaEmpId,
-        punch_in: rec.punchIn,
-        punch_out: rec.punchOut,
-        working_hours: rec.workingHours,
-        break_hours: rec.breakHours,
-        notes: `Petpooja biometric import (${file.name})`,
-        marked_by: caller.user.id,
-      });
+      mappedByDate.set(g.businessDate, { rows: dayRows, fdCount, hdCount, absentCount });
     }
+
+    const unmappedEmployees = Array.from(unmappedByEmpId.values());
 
     // Fail atomically if any non-exempt/unknown employee is unmapped
     if (unmappedEmployees.length > 0) {
+      const totalMapped = Array.from(mappedByDate.values()).reduce((s, d) => s + d.rows.length, 0);
       return NextResponse.json(
         {
           error: 'UNMAPPED_EMPLOYEES',
           message: `${unmappedEmployees.length} employees in the file are not mapped in Yatra. All Petpooja employee IDs must be assigned to Yatra employees in People -> Employees before importing biometric attendance.`,
           unmappedCount: unmappedEmployees.length,
-          mappedCount: mappedRows.length,
+          mappedCount: totalMapped,
           totalCount: records.length,
           unmapped: unmappedEmployees,
         },
@@ -168,44 +201,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Atomic import RPC (protects is_admin_override=true rows, skips exempt, sets shift deltas, omits raw_metadata)
-    const batchPayload = {
-      business_date: businessDate,
-      file_name: file.name,
-      file_checksum: fileChecksum,
-      record_count: mappedRows.length,
-      mapped_count: mappedRows.length,
-      unmapped_count: 0,
-      fd_count: fdCount,
-      hd_count: hdCount,
-      absent_count: absentCount,
-      report_structure: 'ATTENDANCE_MASTER',
-      source: 'petpooja_biometric',
-      imported_by: caller.user.id,
-    };
+    // 3. Single batched duplicate check across all dates in the file
+    const { data: existingBatches } = await admin
+      .from('attendance_import_batches')
+      .select('*')
+      .in('business_date', allDates)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
 
-    const { data: rpcData, error: rpcErr } = await admin.rpc('fn_import_biometric_attendance_atomic', {
-      p_batch: batchPayload,
-      p_records: mappedRows,
-      p_overwrite: overwrite,
-    });
+    const existingByDate = new Map<string, any>();
+    for (const b of existingBatches || []) {
+      const d = String(b.business_date || '').slice(0, 10);
+      if (d && !existingByDate.has(d)) {
+        existingByDate.set(d, b);
+      }
+    }
 
-    if (rpcErr) {
-      if (rpcErr.message?.includes('DUPLICATE_IMPORT')) {
-        const { data: existingBatches } = await admin
-          .from('attendance_import_batches')
-          .select('*')
-          .eq('business_date', businessDate)
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: false })
-          .limit(1);
+    const { existingDates, missingDates } = partitionDatesByExisting(allDates, existingByDate.keys());
 
-        const existingBatch = existingBatches && existingBatches.length > 0 ? existingBatches[0] : null;
-
+    if (existingDates.length > 0 && conflictMode === 'fail') {
+      if (!isMultiDay) {
+        const existingBatch = existingByDate.get(existingDates[0]) || null;
         return NextResponse.json(
           {
             isDuplicate: true,
-            message: `Attendance for ${businessDate} was already imported (${existingBatch?.file_name || 'previous batch'} on ${new Date(
+            isMultiDayConflict: false,
+            totalDates: 1,
+            existingDates,
+            missingDates,
+            message: `Attendance for ${existingDates[0]} was already imported (${existingBatch?.file_name || 'previous batch'} on ${new Date(
               existingBatch?.created_at || Date.now()
             ).toLocaleDateString()}). Set overwrite=true to safely update this date's biometric attendance.`,
             existingBatch,
@@ -215,40 +239,128 @@ export async function POST(request: NextRequest) {
       }
 
       return NextResponse.json(
-        { error: `Biometric attendance import failed: ${rpcErr.message}` },
-        { status: 500 }
+        {
+          isDuplicate: true,
+          isMultiDayConflict: true,
+          totalDates: allDates.length,
+          existingDates,
+          missingDates,
+          existingBatches: Array.from(existingByDate.values()),
+          existingBatch: existingByDate.get(existingDates[0]) || null,
+          message: `Biometric attendance overlaps ${existingDates.length} already-imported date(s) (${existingDates.join(', ')}).`,
+        },
+        { status: 409 }
       );
     }
 
-    if (!rpcData?.success) {
-      return NextResponse.json(
-        { error: 'Biometric attendance import failed: unexpected database function response.' },
-        { status: 500 }
-      );
+    const targetDates =
+      conflictMode === 'missing_only'
+        ? missingDates
+        : allDates;
+
+    if (targetDates.length === 0) {
+      return NextResponse.json({
+        success: true,
+        skippedAll: true,
+        isMultiDay,
+        businessDate: allDates[0],
+        importedDates: [],
+        skippedDates: existingDates,
+        fileChecksum,
+        recordCount: 0,
+        mappedCount: 0,
+        skippedExemptCount,
+        fdCount: 0,
+        hdCount: 0,
+        absentCount: 0,
+        batches: [],
+        message: `All ${existingDates.length} attendance date(s) in ${file.name} were already imported and skipped.`,
+      });
     }
 
-    // 4. Guardrail 2: ensure leaving_date is synced for any non-Active staff who worked
+    // 4. Atomic per-date import RPC (protects is_admin_override=true rows, skips exempt, sets shift deltas)
+    const createdBatches: any[] = [];
+    let totalMapped = 0;
+    let totalFd = 0;
+    let totalHd = 0;
+    let totalAbsent = 0;
+    const monthsToSync = new Set<string>();
+
+    for (const d of targetDates) {
+      const dayBucket = mappedByDate.get(d)!;
+      const batchPayload = {
+        business_date: d,
+        file_name: file.name,
+        file_checksum: fileChecksum,
+        record_count: dayBucket.rows.length,
+        mapped_count: dayBucket.rows.length,
+        unmapped_count: 0,
+        fd_count: dayBucket.fdCount,
+        hd_count: dayBucket.hdCount,
+        absent_count: dayBucket.absentCount,
+        report_structure: 'ATTENDANCE_MASTER',
+        source: 'petpooja_biometric',
+        imported_by: caller.user.id,
+      };
+
+      const { data: rpcData, error: rpcErr } = await admin.rpc('fn_import_biometric_attendance_atomic', {
+        p_batch: batchPayload,
+        p_records: dayBucket.rows,
+        p_overwrite: conflictMode === 'overwrite',
+      });
+
+      if (rpcErr) {
+        return NextResponse.json(
+          { error: `Biometric attendance import failed for ${d}: ${rpcErr.message}` },
+          { status: 500 }
+        );
+      }
+      if (!rpcData?.success) {
+        return NextResponse.json(
+          { error: `Biometric attendance import failed for ${d}: unexpected database function response.` },
+          { status: 500 }
+        );
+      }
+
+      if (rpcData.batch) createdBatches.push(rpcData.batch);
+      totalMapped += dayBucket.rows.length;
+      totalFd += dayBucket.fdCount;
+      totalHd += dayBucket.hdCount;
+      totalAbsent += dayBucket.absentCount;
+      monthsToSync.add(d.slice(0, 7));
+    }
+
+    // 5. Guardrail 2: ensure leaving_date is synced for any non-Active staff who worked
     for (const empId of nonActiveEmpIds) {
       await admin.rpc('fn_sync_employee_leaving_date', { p_employee_id: empId });
     }
 
-    // 5. Recalculate affected payroll periods + FIFO for the month
-    const salaryMonth = businessDate.slice(0, 7);
-    const salarySync = await syncMonthAttendanceToPeriods(admin, salaryMonth);
+    // 6. Recalculate affected payroll periods + FIFO once per affected month
+    const salarySyncResults: any[] = [];
+    for (const salaryMonth of Array.from(monthsToSync).sort()) {
+      const syncRes = await syncMonthAttendanceToPeriods(admin, salaryMonth);
+      salarySyncResults.push({ month: salaryMonth, ...syncRes });
+    }
+
+    const skippedDates = conflictMode === 'missing_only' ? existingDates : [];
 
     return NextResponse.json({
       success: true,
-      businessDate,
+      isMultiDay,
+      businessDate: targetDates[0],
+      importedDates: targetDates,
+      skippedDates,
       fileChecksum,
-      recordCount: mappedRows.length,
-      mappedCount: mappedRows.length,
+      recordCount: totalMapped,
+      mappedCount: totalMapped,
       skippedExemptCount,
-      fdCount,
-      hdCount,
-      absentCount,
-      batch: rpcData.batch,
-      salarySync,
-      message: `Successfully imported biometric attendance for ${businessDate} (${mappedRows.length} staff records).`,
+      fdCount: totalFd,
+      hdCount: totalHd,
+      absentCount: totalAbsent,
+      batch: createdBatches[0] || null,
+      batches: createdBatches,
+      salarySync: salarySyncResults.length === 1 ? salarySyncResults[0] : salarySyncResults,
+      message: `Successfully imported biometric attendance across ${targetDates.length} day(s) (${totalMapped} staff records).`,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Internal server error importing attendance.' }, { status: 500 });

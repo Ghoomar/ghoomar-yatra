@@ -85,6 +85,8 @@ export interface AttendanceRecord {
 export interface AttendanceParseResult {
   reportType: 'ATTENDANCE_MASTER';
   businessDate: string;
+  businessDates?: string[];
+  isMultiDay?: boolean;
   fileChecksum: string;
   fileName: string;
   recordCount: number;
@@ -93,6 +95,15 @@ export interface AttendanceParseResult {
   absentCount: number;
   records: AttendanceRecord[];
   unrecognizedStatuses: { row: number; empId: number; status: string }[];
+}
+
+export interface GroupedAttendanceDay {
+  businessDate: string;
+  recordCount: number;
+  fdCount: number;
+  hdCount: number;
+  absentCount: number;
+  records: AttendanceRecord[];
 }
 
 /**
@@ -177,7 +188,12 @@ export function computeArrivalDeltaMinutes(
 /**
  * Parse Petpooja Attendance Excel/CSV buffer
  */
-export function parsePetpoojaAttendanceBuffer(buffer: Buffer, fileName: string): AttendanceParseResult {
+export function parsePetpoojaAttendanceBuffer(
+  buffer: Buffer,
+  fileName: string,
+  options: { allowMultiDay?: boolean } = {}
+): AttendanceParseResult {
+  const allowMultiDay = Boolean(options.allowMultiDay);
   const fileChecksum = calculateFileChecksum(buffer);
 
   let workbook: XLSX.WorkBook;
@@ -324,7 +340,7 @@ export function parsePetpoojaAttendanceBuffer(buffer: Buffer, fileName: string):
     throw new Error('Unable to identify any valid attendance dates in the file.');
   }
 
-  if (distinctDates.size > 1) {
+  if (!allowMultiDay && distinctDates.size > 1) {
     const dateList = Array.from(distinctDates).sort();
     throw new Error(
       `Multi-day attendance file rejected. Each import file must represent exactly ONE attendance date, but found ${
@@ -333,8 +349,9 @@ export function parsePetpoojaAttendanceBuffer(buffer: Buffer, fileName: string):
     );
   }
 
-  const businessDate = Array.from(distinctDates)[0];
-  const seenEmpIds = new Set<number>();
+  const businessDates = Array.from(distinctDates).sort();
+  const businessDate = businessDates[0];
+  const seenEmpDateKeys = new Set<string>();
   const records: AttendanceRecord[] = [];
   const unrecognizedStatuses: { row: number; empId: number; status: string }[] = [];
 
@@ -354,17 +371,18 @@ export function parsePetpoojaAttendanceBuffer(buffer: Buffer, fileName: string):
       throw new Error(`Row ${r + 1}: Invalid non-numeric Petpooja Employee ID "${rawEmpId}".`);
     }
 
-    if (seenEmpIds.has(empId)) {
-      throw new Error(`Duplicate record for Employee ID ${empId} detected in the same attendance file at row ${r + 1}.`);
-    }
-    seenEmpIds.add(empId);
-
     const rawDate = row[colMap.date];
     const isoDate = normalizeDateStringToIso(rawDate);
     if (!isoDate) {
       throw new Error(`Row ${r + 1}: Unable to parse attendance date "${rawDate}".`);
     }
     distinctDates.add(isoDate);
+
+    const empDateKey = `${isoDate}|${empId}`;
+    if (seenEmpDateKeys.has(empDateKey)) {
+      throw new Error(`Duplicate record for Employee ID ${empId} on ${isoDate} detected in the same attendance file at row ${r + 1}.`);
+    }
+    seenEmpDateKeys.add(empDateKey);
 
     const rawName = colMap.name !== undefined ? cleanText(row[colMap.name]) : '';
     const name = stripEmployeeStatusSuffix(rawName);
@@ -445,9 +463,13 @@ export function parsePetpoojaAttendanceBuffer(buffer: Buffer, fileName: string):
     );
   }
 
+  const sortedDates = Array.from(distinctDates).filter(Boolean).sort();
+
   return {
     reportType: 'ATTENDANCE_MASTER',
-    businessDate,
+    businessDate: sortedDates[0] || businessDate,
+    businessDates: sortedDates,
+    isMultiDay: sortedDates.length > 1,
     fileChecksum,
     fileName,
     recordCount: records.length,
@@ -457,4 +479,45 @@ export function parsePetpoojaAttendanceBuffer(buffer: Buffer, fileName: string):
     records,
     unrecognizedStatuses,
   };
+}
+
+export function parsePetpoojaAttendanceMultiDayBuffer(
+  buffer: Buffer,
+  fileName: string
+): AttendanceParseResult {
+  return parsePetpoojaAttendanceBuffer(buffer, fileName, { allowMultiDay: true });
+}
+
+export function groupAttendanceResultByBusinessDate(
+  parsed: AttendanceParseResult
+): GroupedAttendanceDay[] {
+  const byDate = new Map<string, AttendanceRecord[]>();
+  for (const rec of parsed.records || []) {
+    if (!rec.businessDate) continue;
+    const list = byDate.get(rec.businessDate);
+    if (list) list.push(rec);
+    else byDate.set(rec.businessDate, [rec]);
+  }
+
+  return Array.from(byDate.entries())
+    .filter(([, recs]) => recs.length > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([businessDate, recs]) => {
+      let fdCount = 0;
+      let hdCount = 0;
+      let absentCount = 0;
+      for (const r of recs) {
+        if (r.status === 'FD') fdCount++;
+        else if (r.status === 'HD') hdCount++;
+        else absentCount++;
+      }
+      return {
+        businessDate,
+        recordCount: recs.length,
+        fdCount,
+        hdCount,
+        absentCount,
+        records: recs,
+      };
+    });
 }

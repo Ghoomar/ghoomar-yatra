@@ -203,3 +203,237 @@ export function evaluatePetpoojaReportStatus(
     reports: reportsRecord,
   };
 }
+
+// ============================================================================
+// UNIFIED 5/5 DAILY REPORT COMPLETENESS (4 SALES REPORTS + BIOMETRIC ATTENDANCE)
+// ============================================================================
+
+export const UNIFIED_DAILY_REPORTS = [
+  'ITEM_ORDER_DETAILS',
+  'ORDERS_MASTER',
+  'EXECUTIVE_SUMMARY',
+  'KOT_ITEMWISE',
+  'ATTENDANCE',
+] as const;
+
+export type UnifiedDailyReportType = (typeof UNIFIED_DAILY_REPORTS)[number];
+
+export interface UnifiedReportConfigItem {
+  key: UnifiedDailyReportType;
+  pillLabelKey: string;
+  fullTitleKey: string;
+  isSingleDayOnly?: boolean;
+}
+
+export const UNIFIED_DAILY_REPORT_CONFIG: readonly UnifiedReportConfigItem[] = [
+  {
+    key: 'ITEM_ORDER_DETAILS',
+    pillLabelKey: 'shortPills.items',
+    fullTitleKey: 'modalReportTitles.itemOrderDetails',
+  },
+  {
+    key: 'ORDERS_MASTER',
+    pillLabelKey: 'shortPills.orders',
+    fullTitleKey: 'modalReportTitles.ordersMaster',
+  },
+  {
+    key: 'EXECUTIVE_SUMMARY',
+    pillLabelKey: 'shortPills.exec',
+    fullTitleKey: 'modalReportTitles.executiveSummary',
+    isSingleDayOnly: true,
+  },
+  {
+    key: 'KOT_ITEMWISE',
+    pillLabelKey: 'shortPills.kot',
+    fullTitleKey: 'modalReportTitles.kotItemwise',
+  },
+  {
+    key: 'ATTENDANCE',
+    pillLabelKey: 'shortPills.att',
+    fullTitleKey: 'modalReportTitles.attendance',
+  },
+] as const;
+
+export interface UnifiedReportItemEvaluation {
+  key: UnifiedDailyReportType;
+  isImported: boolean;
+  status: PetpoojaReportItemStatus;
+}
+
+export interface UnifiedDayEvaluation {
+  reportDate: string;
+  dueDate: string;
+  referenceDate: string;
+  requiredCount: 5;
+  importedCount: number;
+  isComplete: boolean;
+  isFuture: boolean;
+  missingReportTypes: UnifiedDailyReportType[];
+  presentReportTypes: UnifiedDailyReportType[];
+  reports: Record<UnifiedDailyReportType, UnifiedReportItemEvaluation>;
+}
+
+export function evaluateUnifiedDailyReportStatus(
+  reportDate: string,
+  importedReportTypes: Iterable<string>,
+  referenceDate: string = getTodayBusinessDate()
+): UnifiedDayEvaluation {
+  const dueDate = getPetpoojaDueDate(reportDate);
+  const isFuture = reportDate > referenceDate;
+  const importedSet = new Set(importedReportTypes);
+
+  const presentReportTypes: UnifiedDailyReportType[] = [];
+  const missingReportTypes: UnifiedDailyReportType[] = [];
+  const reports = {} as Record<UnifiedDailyReportType, UnifiedReportItemEvaluation>;
+
+  for (const typeKey of UNIFIED_DAILY_REPORTS) {
+    const isImported = importedSet.has(typeKey);
+    if (isImported) presentReportTypes.push(typeKey);
+    else missingReportTypes.push(typeKey);
+
+    reports[typeKey] = {
+      key: typeKey,
+      isImported,
+      status: isFuture ? 'future' : isImported ? 'imported' : 'pending',
+    };
+  }
+
+  const importedCount = presentReportTypes.length;
+  return {
+    reportDate,
+    dueDate,
+    referenceDate,
+    requiredCount: 5,
+    importedCount,
+    isComplete: importedCount === UNIFIED_DAILY_REPORTS.length,
+    isFuture,
+    missingReportTypes,
+    presentReportTypes,
+    reports,
+  };
+}
+
+function shiftIsoDateUtc(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+export interface CatchUpReportStatus {
+  key: UnifiedDailyReportType;
+  pillLabelKey: string;
+  fullTitleKey: string;
+  isSingleDayOnly: boolean;
+  earliestMissingDate: string | null;
+  missingCount: number;
+  latestImportedDate: string | null;
+  minImportedDate: string | null;
+  upToDateThrough: string | null;
+  isUpToDate: boolean;
+}
+
+/**
+ * Computes the earliest missing date ("Start From Date") and pending day count
+ * for each of the 5 daily reports from its active operational start date through yesterday (today - 1).
+ * Handles cross-month gaps cleanly (e.g., Attendance missing from 29 Nov while Sales is missing from 8 Dec).
+ */
+export function computeCatchUpStatus(
+  importedDatesByReport: Partial<Record<UnifiedDailyReportType, Iterable<string>>>,
+  todayStr: string = getTodayBusinessDate(),
+  maxLookbackDays: number = 180
+): CatchUpReportStatus[] {
+  const yesterday = shiftIsoDateUtc(todayStr, -1);
+  const lookbackFloor = shiftIsoDateUtc(yesterday, -Math.max(1, maxLookbackDays));
+
+  const normalizedByType = new Map<UnifiedDailyReportType, { set: Set<string>; sorted: string[]; past: string[] }>();
+  let globalMinPastDate: string | null = null;
+
+  for (const cfg of UNIFIED_DAILY_REPORT_CONFIG) {
+    const raw = importedDatesByReport[cfg.key] || [];
+    const set = new Set<string>();
+    for (const d of raw) {
+      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+        set.add(d);
+      }
+    }
+    const sorted = Array.from(set).sort();
+    const past = sorted.filter((d) => d <= yesterday);
+    if (past.length > 0) {
+      if (!globalMinPastDate || past[0] < globalMinPastDate) {
+        globalMinPastDate = past[0];
+      }
+    }
+    normalizedByType.set(cfg.key, { set, sorted, past });
+  }
+
+  return UNIFIED_DAILY_REPORT_CONFIG.map((cfg) => {
+    const entry = normalizedByType.get(cfg.key)!;
+    const minImportedDate = entry.past[0] || null;
+    const latestImportedDate = entry.sorted[entry.sorted.length - 1] || null;
+
+    const rawStart = minImportedDate || globalMinPastDate || `${yesterday.slice(0, 7)}-01`;
+    const scanStart = rawStart < lookbackFloor ? lookbackFloor : rawStart;
+
+    let earliestMissingDate: string | null = null;
+    let missingCount = 0;
+
+    if (scanStart <= yesterday) {
+      let cur = scanStart;
+      while (cur <= yesterday) {
+        if (!entry.set.has(cur)) {
+          if (!earliestMissingDate) earliestMissingDate = cur;
+          missingCount += 1;
+        }
+        cur = shiftIsoDateUtc(cur, 1);
+      }
+    }
+
+    const isUpToDate = missingCount === 0;
+    return {
+      key: cfg.key,
+      pillLabelKey: cfg.pillLabelKey,
+      fullTitleKey: cfg.fullTitleKey,
+      isSingleDayOnly: Boolean(cfg.isSingleDayOnly),
+      earliestMissingDate,
+      missingCount,
+      latestImportedDate,
+      minImportedDate,
+      upToDateThrough: isUpToDate ? (latestImportedDate || yesterday) : null,
+      isUpToDate,
+    };
+  });
+}
+
+/**
+ * Formats YYYY-MM-DD into a clean human-readable short date like "8 Dec" or "29 Nov"
+ * using Arabic numerals in both EN and HI.
+ */
+export function formatShortCalendarDate(isoDate: string | null | undefined, locale: 'en' | 'hi' = 'en'): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (locale === 'hi') {
+    const monthsHi = ['जन', 'फर', 'मार्च', 'अप्रै', 'मई', 'जून', 'जुल', 'अग', 'सित', 'अक्टू', 'नव', 'दिस'];
+    return `${d} ${monthsHi[m - 1] || ''}`.trim();
+  }
+  return dt.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+}
+
+export function partitionDatesByExisting(
+  targetDates: readonly string[],
+  existingDates: Iterable<string>
+): { existingDates: string[]; missingDates: string[] } {
+  const existingSet = new Set(existingDates);
+  const existing: string[] = [];
+  const missing: string[] = [];
+  for (const d of targetDates) {
+    if (existingSet.has(d)) existing.push(d);
+    else missing.push(d);
+  }
+  return { existingDates: existing, missingDates: missing };
+}
+

@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { formatINR } from '@/lib/utils';
 import { SalesImportBatch } from '@/lib/types/sales';
 import { useI18n } from '@/lib/i18n/context';
+import { useAppRole } from '@/components/layout/AppShell';
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -19,32 +20,106 @@ import {
   Trash2,
   ChevronDown,
   ChevronUp,
+  Plus,
+  FileDiff,
+  Fingerprint,
 } from 'lucide-react';
 import { MonthlyReportCalendar } from '@/components/sales/MonthlyReportCalendar';
-import { MultidayImportPanel } from '@/components/sales/MultidayImportPanel';
-import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { MultidayDiffReviewCard } from '@/components/sales/MultidayImportPanel';
+import { useModalKeyboard, getActiveOverlayCount } from '@/lib/keyboard/modal-stack';
+import { shouldHandleImportQueueKey } from '@/lib/keyboard/import-queue-keys';
 import { localizeErrorMessage } from '@/lib/i18n/error-message';
+import {
+  detectPetpoojaFileType,
+  DetectedPetpoojaReportType,
+  DetectedUploadRouteCategory,
+} from '@/lib/petpooja/client-detect';
+import { formatShortCalendarDate } from '@/lib/sales/petpooja-completeness';
+import type { MultidayDiffPreview } from '@/lib/sales/multiday-diff';
 
 interface SalesImportSectionProps {
   onImportSuccess?: () => void;
 }
 
+type QueueItemStatus =
+  | 'queued'
+  | 'importing'
+  | 'imported'
+  | 'skipped'
+  | 'diff_ready'
+  | 'applied'
+  | 'conflict'
+  | 'unmapped'
+  | 'permission_denied'
+  | 'error';
+
+interface QueueConflictInfo {
+  isMultiDayConflict: boolean;
+  existingDates: string[];
+  missingDates: string[];
+  totalDates: number;
+  existingBatch?: any;
+  expectedRevision?: number;
+  message?: string;
+}
+
+interface QueuedImportItem {
+  id: string;
+  file: File;
+  detecting: boolean;
+  detectedType: DetectedPetpoojaReportType;
+  category: DetectedUploadRouteCategory;
+  status: QueueItemStatus;
+  statusBadgeText?: string;
+  detailText?: string;
+  importedDates?: string[];
+  conflict?: QueueConflictInfo;
+  diffPreview?: MultidayDiffPreview;
+  unmappedEmployees?: any[];
+}
+
+function formatDateRangeShort(dates: string[], locale: 'en' | 'hi'): string {
+  if (!dates || dates.length === 0) return '';
+  const sorted = [...dates].sort();
+  if (sorted.length === 1) return formatShortCalendarDate(sorted[0], locale);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const [, m1, d1] = first.split('-');
+  const [, m2] = last.split('-');
+  if (m1 === m2 && locale === 'en') {
+    return `${Number(d1)}–${formatShortCalendarDate(last, locale)}`;
+  }
+  return `${formatShortCalendarDate(first, locale)} – ${formatShortCalendarDate(last, locale)}`;
+}
+
 export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps) {
   const { t, locale } = useI18n();
-  const [file, setFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
-  const [duplicateModal, setDuplicateModal] = useState<{
+  const { hasPermission } = useAppRole();
+  const canImportAttendance = hasPermission('people.attendance');
+  const shortLocale = locale === 'hi' ? 'hi' : 'en';
+
+  const [queue, setQueue] = useState<QueuedImportItem[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isProcessingQueue, setIsProcessingQueue] = useState(false);
+  const [activeDiffItemId, setActiveDiffItemId] = useState<string | null>(null);
+  const [applyingDiff, setApplyingDiff] = useState(false);
+  const [bannerMessage, setBannerMessage] = useState<{
+    type: 'success' | 'error' | 'warning';
+    text: string;
+  } | null>(null);
+
+  const [unmappedModal, setUnmappedModal] = useState<{
     isOpen: boolean;
-    message: string;
-    existingBatch?: any;
-    expectedRevision?: number;
-  }>({ isOpen: false, message: '' });
+    fileName: string;
+    unmapped: any[];
+  }>({ isOpen: false, fileName: '', unmapped: [] });
 
   const [batchToDelete, setBatchToDelete] = useState<SalesImportBatch | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  useModalKeyboard(duplicateModal.isOpen, () => setDuplicateModal({ isOpen: false, message: '' }));
+  useModalKeyboard(unmappedModal.isOpen, () =>
+    setUnmappedModal({ isOpen: false, fileName: '', unmapped: [] })
+  );
   useModalKeyboard(Boolean(batchToDelete), () => {
     if (!deleting) setBatchToDelete(null);
   });
@@ -53,11 +128,13 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
   const [loadingBatches, setLoadingBatches] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
-  const importRetry = useRef<{file: File; overwrite: boolean; revision: number; id: string} | null>(null);
-  const deleteRetry = useRef<{id: string; request: string} | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const loadBatches = async () => {
+  const deleteRetry = useRef<{ id: string; request: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const queueContainerRef = useRef<HTMLDivElement>(null);
+  const diffApplyTriggerRef = useRef<(() => void) | null>(null);
+
+  const loadBatches = useCallback(async () => {
     setLoadingBatches(true);
     try {
       const res = await fetch('/api/finance/sales/import?limit=100');
@@ -70,143 +147,559 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
     } finally {
       setLoadingBatches(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (showHistory) {
       loadBatches();
     }
-  }, [showHistory]);
+  }, [showHistory, loadBatches]);
+
+  const formatReportTypeLabel = useCallback(
+    (type: string) => {
+      switch (type) {
+        case 'HOURLY_ITEM_SALES':
+          return t('finance.sales.import.reportTypes.hourlyItemSales');
+        case 'ORDERS_MASTER':
+          return t('finance.sales.import.reportTypes.ordersMaster');
+        case 'EXECUTIVE_SUMMARY':
+          return t('finance.sales.import.reportTypes.executiveSummary');
+        case 'MENU_MASTER':
+          return t('finance.sales.import.reportTypes.menuMaster');
+        case 'ITEM_ORDER_DETAILS':
+          return t('finance.sales.import.reportTypes.itemOrderDetails');
+        case 'KOT_ITEMWISE':
+          return t('finance.sales.import.reportTypes.kotItemwise');
+        case 'ATTENDANCE_MASTER':
+          return t('finance.sales.import.queue.detectedTypes.ATTENDANCE_MASTER');
+        case 'COMPLIMENTARY_ORDERS':
+          return t('finance.sales.import.queue.detectedTypes.COMPLIMENTARY_ORDERS');
+        case 'DISCOUNTED_ORDERS':
+          return t('finance.sales.import.queue.detectedTypes.DISCOUNTED_ORDERS');
+        case 'DUE_PAYMENTS':
+          return t('finance.sales.import.queue.detectedTypes.DUE_PAYMENTS');
+        case 'ORDER_PRINT_COUNTS':
+          return t('finance.sales.import.queue.detectedTypes.ORDER_PRINT_COUNTS');
+        case 'ORDER_AUDIT_ITEMWISE':
+          return t('finance.sales.import.queue.detectedTypes.ORDER_AUDIT_ITEMWISE');
+        default:
+          return t('finance.sales.import.queue.detectedTypes.UNKNOWN');
+      }
+    },
+    [t]
+  );
+
+  const enqueueFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const incoming = Array.from(fileList).filter((f) =>
+        /\.(xlsx|xls|csv)$/i.test(f.name)
+      );
+      if (incoming.length === 0) return;
+
+      setBannerMessage(null);
+      const newItems: QueuedImportItem[] = incoming.map((file) => ({
+        id: crypto.randomUUID(),
+        file,
+        detecting: true,
+        detectedType: 'UNKNOWN',
+        category: 'unknown',
+        status: 'queued',
+      }));
+
+      setQueue((prev) => [...prev, ...newItems]);
+
+      // Focus queue container cleanly so pressing Enter starts upload immediately
+      window.requestAnimationFrame(() => {
+        queueContainerRef.current?.focus({ preventScroll: true });
+      });
+
+      // Instant client-side report type detection in parallel
+      await Promise.all(
+        newItems.map(async (item) => {
+          const detected = await detectPetpoojaFileType(item.file);
+          setQueue((prev) =>
+            prev.map((q) => {
+              if (q.id !== item.id) return q;
+              const noAttPerm =
+                detected.reportType === 'ATTENDANCE_MASTER' && !canImportAttendance;
+              return {
+                ...q,
+                detecting: false,
+                detectedType: detected.reportType,
+                category: detected.category,
+                status: noAttPerm ? 'permission_denied' : q.status,
+                detailText: noAttPerm
+                  ? t('finance.sales.import.queue.attendanceNoPerm')
+                  : undefined,
+              };
+            })
+          );
+        })
+      );
+    },
+    [canImportAttendance, t]
+  );
 
   const handleFileDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      setFile(e.dataTransfer.files[0]);
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      enqueueFiles(e.dataTransfer.files);
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setFile(e.target.files[0]);
+    if (e.target.files && e.target.files.length > 0) {
+      enqueueFiles(e.target.files);
+    }
+    e.target.value = '';
+  };
+
+  const removeQueueItem = (id: string) => {
+    setQueue((prev) => prev.filter((q) => q.id !== id));
+    if (activeDiffItemId === id) {
+      setActiveDiffItemId(null);
     }
   };
 
-  const formatReportTypeLabel = (type: string) => {
-    switch (type) {
-      case 'HOURLY_ITEM_SALES':
-        return t('finance.sales.import.reportTypes.hourlyItemSales');
-      case 'ORDERS_MASTER':
-        return t('finance.sales.import.reportTypes.ordersMaster');
-      case 'EXECUTIVE_SUMMARY':
-        return t('finance.sales.import.reportTypes.executiveSummary');
-      case 'MENU_MASTER':
-        return t('finance.sales.import.reportTypes.menuMaster');
-      case 'ITEM_ORDER_DETAILS':
-        return t('finance.sales.import.reportTypes.itemOrderDetails');
-      case 'KOT_ITEMWISE':
-        return t('finance.sales.import.reportTypes.kotItemwise');
-      default:
-        return type;
+  const clearQueue = useCallback(() => {
+    if (isProcessingQueue || applyingDiff) return;
+    setQueue([]);
+    setActiveDiffItemId(null);
+    setBannerMessage(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  }, [isProcessingQueue, applyingDiff]);
+
+  const updateItem = useCallback((id: string, patch: Partial<QueuedImportItem>) => {
+    setQueue((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)));
+  }, []);
+
+  const refreshAfterSuccess = useCallback(() => {
+    setCalendarRefreshKey((k) => k + 1);
+    if (showHistory) {
+      loadBatches();
     }
-  };
+    onImportSuccess?.();
+  }, [showHistory, loadBatches, onImportSuccess]);
 
-  const uploadFile = async (overwrite: boolean = false) => {
-    if (!file) return;
+  const processSingleItem = useCallback(
+    async (
+      item: QueuedImportItem,
+      conflictMode: 'fail' | 'missing_only' | 'overwrite' = 'fail'
+    ): Promise<boolean> => {
+      // Ensure detection completed if user hit Enter ultra-fast
+      let resolvedCategory = item.category;
+      let resolvedType = item.detectedType;
+      if (item.detecting || resolvedType === 'UNKNOWN') {
+        const det = await detectPetpoojaFileType(item.file);
+        resolvedCategory = det.category;
+        resolvedType = det.reportType;
+        updateItem(item.id, {
+          detecting: false,
+          category: resolvedCategory,
+          detectedType: resolvedType,
+        });
+      }
 
-    setUploading(true);
-    setMessage(null);
-    setDuplicateModal({ isOpen: false, message: '' });
+      if (resolvedType === 'ATTENDANCE_MASTER' && !canImportAttendance) {
+        updateItem(item.id, {
+          status: 'permission_denied',
+          detailText: t('finance.sales.import.queue.attendanceNoPerm'),
+        });
+        return false;
+      }
+
+      updateItem(item.id, { status: 'importing', detailText: undefined, conflict: undefined });
+
+      try {
+        // 1. Multi-Day Audit Reports -> Preview Diff
+        if (resolvedCategory === 'multiday') {
+          const formData = new FormData();
+          formData.append('file', item.file);
+          const res = await fetch('/api/finance/sales/multiday-import/preview', {
+            method: 'POST',
+            body: formData,
+            credentials: 'include',
+          });
+          const data = await res.json();
+          if (!res.ok || data.error) {
+            throw new Error(data.error || t('finance.sales.multidayImport.previewFailed'));
+          }
+          const preview = (data.preview || data) as MultidayDiffPreview;
+          updateItem(item.id, {
+            status: 'diff_ready',
+            diffPreview: preview,
+            statusBadgeText: t('finance.sales.import.queue.statuses.diffReady'),
+            detailText: `${preview.dateFrom} – ${preview.dateTo} · +${preview.summary.newCount} / ~${preview.summary.changedCount}`,
+          });
+          setActiveDiffItemId((cur) => cur || item.id);
+          return false;
+        }
+
+        // 2. Biometric Attendance -> /api/people/attendance/import
+        if (resolvedCategory === 'attendance') {
+          const formData = new FormData();
+          formData.append('file', item.file);
+          if (conflictMode !== 'fail') {
+            formData.append('conflict_mode', conflictMode);
+            if (conflictMode === 'overwrite') formData.append('overwrite', 'true');
+          }
+          const res = await fetch('/api/people/attendance/import', {
+            method: 'POST',
+            body: formData,
+          });
+          const data = await res.json();
+
+          if (res.status === 409 && data.isDuplicate) {
+            const existingDates = data.existingDates || (data.existingBatch?.business_date ? [String(data.existingBatch.business_date).slice(0, 10)] : []);
+            const missingDates = data.missingDates || [];
+            updateItem(item.id, {
+              status: 'conflict',
+              statusBadgeText: t('finance.sales.import.queue.statuses.conflict'),
+              conflict: {
+                isMultiDayConflict: Boolean(data.isMultiDayConflict),
+                existingDates,
+                missingDates,
+                totalDates: data.totalDates || existingDates.length + missingDates.length || 1,
+                existingBatch: data.existingBatch,
+                message: data.message,
+              },
+            });
+            return false;
+          }
+
+          if (res.status === 422 && data.error === 'UNMAPPED_EMPLOYEES') {
+            updateItem(item.id, {
+              status: 'unmapped',
+              statusBadgeText: t('finance.sales.import.queue.statuses.unmapped'),
+              unmappedEmployees: data.unmapped || [],
+              detailText: data.message,
+            });
+            return false;
+          }
+
+          if (!res.ok) {
+            throw new Error(data.error || data.message || t('finance.sales.import.failedImport'));
+          }
+
+          if (data.skippedAll) {
+            updateItem(item.id, {
+              status: 'skipped',
+              statusBadgeText: t('finance.sales.import.queue.statuses.skippedAll'),
+            });
+            return false;
+          }
+
+          const dates: string[] = data.importedDates || (data.businessDate ? [data.businessDate] : []);
+          const rangeText = formatDateRangeShort(dates, shortLocale);
+          updateItem(item.id, {
+            status: 'imported',
+            importedDates: dates,
+            statusBadgeText:
+              dates.length > 1
+                ? t('finance.sales.import.queue.statuses.importedMulti', {
+                    days: dates.length,
+                    range: rangeText,
+                  })
+                : t('finance.sales.import.queue.statuses.importedSingle', {
+                    date: rangeText || data.businessDate,
+                  }),
+            detailText: t('finance.sales.import.recordsCount', {
+              count: data.mappedCount ?? data.recordCount ?? 0,
+            }),
+          });
+          return true;
+        }
+
+        // 3. Daily / Row-Level Sales & Menu Master -> /api/finance/sales/import
+        const formData = new FormData();
+        formData.append('file', item.file);
+        formData.append('request_id', crypto.randomUUID());
+        const expectedRev =
+          conflictMode === 'overwrite'
+            ? (item.conflict?.expectedRevision ?? item.conflict?.existingBatch?.revision ?? 0)
+            : (item.conflict?.expectedRevision ?? 0);
+        formData.append('expected_revision', String(expectedRev));
+        if (conflictMode !== 'fail') {
+          formData.append('conflict_mode', conflictMode);
+          if (conflictMode === 'overwrite') formData.append('overwrite', 'true');
+        }
+
+        const res = await fetch('/api/finance/sales/import', {
+          method: 'POST',
+          body: formData,
+        });
+        const data = await res.json();
+
+        if (res.status === 409 && (data.isDuplicate || data.code === 'REVISION_CONFLICT')) {
+          const existingDates =
+            data.existingDates ||
+            (data.existingBatch?.business_date ? [String(data.existingBatch.business_date).slice(0, 10)] : []);
+          const missingDates = data.missingDates || [];
+          updateItem(item.id, {
+            status: 'conflict',
+            statusBadgeText: t('finance.sales.import.queue.statuses.conflict'),
+            conflict: {
+              isMultiDayConflict: Boolean(data.isMultiDayConflict),
+              existingDates,
+              missingDates,
+              totalDates: data.totalDates || existingDates.length + missingDates.length || 1,
+              existingBatch: data.existingBatch,
+              expectedRevision: data.expectedRevision,
+              message: data.code ? t(`marketing.errors.${data.code}`) : data.message,
+            },
+          });
+          return false;
+        }
+
+        if (!res.ok) {
+          if (data.code === 'MULTI_DAY_EXECUTIVE_SUMMARY_UNSUPPORTED') {
+            throw new Error(t('finance.sales.import.queue.execMultiDayError'));
+          }
+          throw new Error(
+            (data.code ? t(`marketing.errors.${data.code}`) : data.error) ||
+              t('finance.sales.import.failedImport')
+          );
+        }
+
+        if (data.skippedAll) {
+          updateItem(item.id, {
+            status: 'skipped',
+            statusBadgeText: t('finance.sales.import.queue.statuses.skippedAll'),
+          });
+          return false;
+        }
+
+        const dates: string[] =
+          data.importedDates || (data.batch?.business_date ? [data.batch.business_date] : data.businessDate ? [data.businessDate] : []);
+        const rangeText = formatDateRangeShort(dates, shortLocale);
+        const isMenu = data.reportType === 'MENU_MASTER' || data.batch?.report_type === 'MENU_MASTER';
+
+        updateItem(item.id, {
+          status: 'imported',
+          importedDates: dates,
+          statusBadgeText: isMenu
+            ? t('finance.sales.import.queue.statuses.importedSingle', {
+                date: t('finance.sales.import.reportTypes.menuMaster'),
+              })
+            : dates.length > 1
+            ? t('finance.sales.import.queue.statuses.importedMulti', {
+                days: dates.length,
+                range: rangeText,
+              })
+            : t('finance.sales.import.queue.statuses.importedSingle', {
+                date: rangeText || data.businessDate || '—',
+              }),
+          detailText: t('finance.sales.import.recordsCount', {
+            count: data.recordCount ?? data.batch?.record_count ?? 0,
+          }),
+        });
+        return true;
+      } catch (err: any) {
+        updateItem(item.id, {
+          status: 'error',
+          statusBadgeText: t('finance.sales.import.queue.statuses.error'),
+          detailText: localizeErrorMessage(err, t, 'finance.sales.import.failedImport'),
+        });
+        return false;
+      }
+    },
+    [canImportAttendance, shortLocale, t, updateItem]
+  );
+
+  const startQueueUpload = useCallback(async () => {
+    const readyItems = queue.filter((q) => q.status === 'queued');
+    if (readyItems.length === 0 || isProcessingQueue) return;
+
+    setIsProcessingQueue(true);
+    setBannerMessage(null);
+    let anyImported = false;
 
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const revision = overwrite ? (duplicateModal.expectedRevision ?? duplicateModal.existingBatch?.revision ?? 0) : (duplicateModal.expectedRevision ?? 0);
-      if (!importRetry.current || importRetry.current.file !== file || importRetry.current.overwrite !== overwrite || importRetry.current.revision !== revision) importRetry.current = {file, overwrite, revision, id: crypto.randomUUID()};
-      formData.append('request_id', importRetry.current.id);
-      formData.append('expected_revision', String(revision));
-      if (overwrite) {
-        formData.append('overwrite', 'true');
+      for (const item of readyItems) {
+        const ok = await processSingleItem(item, 'fail');
+        if (ok) anyImported = true;
       }
-
-      const res = await fetch('/api/finance/sales/import', {
-        method: 'POST',
-        body: formData,
-      });
-
-      const data = await res.json();
-
-      if (res.status === 409 && (data.isDuplicate || data.code === 'REVISION_CONFLICT')) {
-        setDuplicateModal({
-          isOpen: true,
-          message: data.code ? t(`marketing.errors.${data.code}`) : data.message,
-          existingBatch: data.existingBatch,
-          expectedRevision: data.expectedRevision,
-        });
-        return;
+      if (anyImported) {
+        refreshAfterSuccess();
       }
-
-      if (!res.ok) {
-        throw new Error((data.code ? t(`marketing.errors.${data.code}`) : data.error) || t('finance.sales.import.failedImport'));
-      }
-
-      setMessage({
-        type: 'success',
-        text: t('finance.sales.import.successImport', {
-          reportType: formatReportTypeLabel(data.batch.report_type),
-          date: data.batch.business_date || 'Menu Master',
-          records: data.insertedRecords || data.batch.record_count,
-        }),
-      });
-
-      // Clear selection
-      setFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-
-      // Refresh list & calendar
-      if (showHistory) {
-        loadBatches();
-      }
-      setCalendarRefreshKey((k) => k + 1);
-
-      // Notify parent to refresh analytics/reconciliation
-      if (onImportSuccess) {
-        onImportSuccess();
-      }
-    } catch (err: any) {
-      setMessage({ type: 'error', text: localizeErrorMessage(err, t, t('finance.sales.import.failedImport')) });
     } finally {
-      setUploading(false);
+      setIsProcessingQueue(false);
+    }
+  }, [queue, isProcessingQueue, processSingleItem, refreshAfterSuccess]);
+
+  const handleResolveConflict = async (
+    item: QueuedImportItem,
+    mode: 'missing_only' | 'overwrite' | 'skip'
+  ) => {
+    if (mode === 'skip') {
+      updateItem(item.id, {
+        status: 'skipped',
+        conflict: undefined,
+        statusBadgeText: t('finance.sales.import.queue.statuses.skippedAll'),
+      });
+      return;
+    }
+    setIsProcessingQueue(true);
+    try {
+      const ok = await processSingleItem(item, mode);
+      if (ok) {
+        refreshAfterSuccess();
+      }
+    } finally {
+      setIsProcessingQueue(false);
     }
   };
+
+  const activeDiffItem = queue.find((q) => q.id === activeDiffItemId && q.diffPreview);
+
+  const handleApplyDiff = useCallback(
+    async (selectedNewKeys: string[], selectedChangedKeys: string[]) => {
+      if (!activeDiffItem?.diffPreview) return;
+      const preview = activeDiffItem.diffPreview;
+      setApplyingDiff(true);
+      setBannerMessage(null);
+      try {
+        const res = await fetch('/api/finance/sales/multiday-import/apply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            reportType: preview.reportType,
+            fileName: preview.fileName,
+            fileChecksum: preview.fileChecksum,
+            dateFrom: preview.dateFrom,
+            dateTo: preview.dateTo,
+            totalParsed: preview.summary.totalParsed,
+            unchangedCount: preview.summary.unchangedCount,
+            selectedNewKeys,
+            selectedChangedKeys,
+            newRecords: preview.newRecords,
+            changedRecords: preview.changedRecords,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || t('finance.sales.multidayImport.applyFailed'));
+        }
+
+        const inserted = data.insertedCount ?? selectedNewKeys.length;
+        const updated = data.updatedCount ?? selectedChangedKeys.length;
+        const unchanged = data.unchangedCount ?? preview.summary.unchangedCount;
+
+        updateItem(activeDiffItem.id, {
+          status: 'applied',
+          statusBadgeText: t('finance.sales.import.queue.statuses.applied', {
+            inserted,
+            updated,
+          }),
+          detailText: t('finance.sales.multidayImport.applySuccess', {
+            reportType: t(`finance.sales.multidayImport.types.${preview.reportType}`),
+            from: preview.dateFrom,
+            to: preview.dateTo,
+            inserted,
+            updated,
+            unchanged,
+          }),
+        });
+
+        setBannerMessage({
+          type: 'success',
+          text: t('finance.sales.multidayImport.applySuccess', {
+            reportType: t(`finance.sales.multidayImport.types.${preview.reportType}`),
+            from: preview.dateFrom,
+            to: preview.dateTo,
+            inserted,
+            updated,
+            unchanged,
+          }),
+        });
+
+        // Open next diff_ready file if any, otherwise close card
+        const nextDiff = queue.find(
+          (q) => q.id !== activeDiffItem.id && q.status === 'diff_ready' && q.diffPreview
+        );
+        setActiveDiffItemId(nextDiff ? nextDiff.id : null);
+        refreshAfterSuccess();
+      } catch (err: any) {
+        setBannerMessage({
+          type: 'error',
+          text: localizeErrorMessage(err, t, 'finance.sales.multidayImport.applyFailed'),
+        });
+      } finally {
+        setApplyingDiff(false);
+      }
+    },
+    [activeDiffItem, queue, refreshAfterSuccess, t, updateItem]
+  );
+
+  // Keyboard-first upload (Enter) and queue clear (Escape)
+  const readyCount = queue.filter((q) => q.status === 'queued').length;
+  useEffect(() => {
+    if (queue.length === 0) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const action = shouldHandleImportQueueKey(e, {
+        hasStagedFiles: queue.length > 0,
+        hasReadyFiles: readyCount > 0,
+        isBusy: isProcessingQueue || applyingDiff,
+        activeOverlayCount: getActiveOverlayCount(),
+        hasPendingDiffApply: Boolean(activeDiffItem?.diffPreview),
+      });
+
+      if (action === 'upload') {
+        e.preventDefault();
+        startQueueUpload();
+      } else if (action === 'apply_diff') {
+        e.preventDefault();
+        diffApplyTriggerRef.current?.();
+      } else if (action === 'clear') {
+        e.preventDefault();
+        clearQueue();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [queue.length, readyCount, isProcessingQueue, applyingDiff, activeDiffItem, startQueueUpload, clearQueue]);
 
   const handleDeleteBatch = async () => {
     if (!batchToDelete) return;
     setDeleting(true);
     try {
-      if (deleteRetry.current?.id !== batchToDelete.id) deleteRetry.current = {id: batchToDelete.id, request: crypto.randomUUID()};
+      if (deleteRetry.current?.id !== batchToDelete.id) {
+        deleteRetry.current = { id: batchToDelete.id, request: crypto.randomUUID() };
+      }
       const res = await fetch(`/api/finance/sales/import?batch_id=${batchToDelete.id}`, {
         method: 'DELETE',
-        headers: {'Idempotency-Key': deleteRetry.current.request, 'X-Expected-Revision': String(batchToDelete.revision ?? 0), 'X-Report-Type': batchToDelete.report_type, 'X-Business-Date': batchToDelete.business_date},
+        headers: {
+          'Idempotency-Key': deleteRetry.current.request,
+          'X-Expected-Revision': String(batchToDelete.revision ?? 0),
+          'X-Report-Type': batchToDelete.report_type,
+          'X-Business-Date': batchToDelete.business_date,
+        },
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.code ? t(`marketing.errors.${data.code}`) : data.error || t('finance.sales.import.failedImport'));
+        throw new Error(
+          (data.code ? t(`marketing.errors.${data.code}`) : data.error) ||
+            t('finance.sales.import.failedImport')
+        );
       }
 
-      setMessage({
+      setBannerMessage({
         type: 'success',
         text: `${formatReportTypeLabel(batchToDelete.report_type)} (${batchToDelete.business_date || ''})`,
       });
       setBatchToDelete(null);
       await loadBatches();
       setCalendarRefreshKey((k) => k + 1);
-      if (onImportSuccess) {
-        onImportSuccess();
-      }
+      onImportSuccess?.();
     } catch (err: any) {
-      setMessage({ type: 'error', text: localizeErrorMessage(err, t, t('errors.deleteFailed') || 'Error deleting import batch.') });
+      setBannerMessage({
+        type: 'error',
+        text: localizeErrorMessage(err, t, 'errors.deleteFailed'),
+      });
     } finally {
       setDeleting(false);
     }
@@ -214,122 +707,408 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
 
   return (
     <div className="space-y-6">
-      {/* Upload Zone Card */}
+      {/* 1. Unified Multi-File Upload Hub */}
       <Card className="border-stone-200 shadow-xs">
         <CardHeader className="pb-3">
-          <CardTitle className="text-base font-bold text-stone-900 flex items-center gap-2">
-            <UploadCloud className="h-5 w-5 text-amber-600" />
-            {t('finance.sales.import.title')}
-          </CardTitle>
-          <CardDescription className="text-xs text-stone-500">
-            {t('finance.sales.import.description')}
-          </CardDescription>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base font-bold text-stone-900 flex items-center gap-2">
+                <UploadCloud className="h-5 w-5 text-amber-600" />
+                {t('finance.sales.import.title')}
+              </CardTitle>
+              <CardDescription className="text-xs text-stone-500 mt-0.5">
+                {t('finance.sales.import.description')}
+              </CardDescription>
+            </div>
+            <span className="text-[11px] font-mono font-medium text-stone-500 bg-stone-100 px-2 py-0.5 rounded border border-stone-200">
+              .xlsx, .xls, .csv
+            </span>
+          </div>
         </CardHeader>
 
         <CardContent className="space-y-4">
-          {message && (
+          {bannerMessage && (
             <div
               className={`p-3 rounded-xl text-xs font-medium flex items-center justify-between gap-2 ${
-                message.type === 'success'
+                bannerMessage.type === 'success'
                   ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : message.type === 'warning'
+                  : bannerMessage.type === 'warning'
                   ? 'bg-amber-50 text-amber-800 border border-amber-200'
                   : 'bg-rose-50 text-rose-800 border border-rose-200'
               }`}
             >
-              <div className="flex items-center gap-2">
-                {message.type === 'success' ? (
+              <div className="flex items-center gap-2 min-w-0">
+                {bannerMessage.type === 'success' ? (
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                 ) : (
                   <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
                 )}
-                <span>{message.text}</span>
+                <span className="break-words">{bannerMessage.text}</span>
               </div>
-              <button onClick={() => setMessage(null)} className="text-stone-400 hover:text-stone-600">
+              <button
+                type="button"
+                onClick={() => setBannerMessage(null)}
+                className="text-stone-400 hover:text-stone-600 shrink-0 cursor-pointer"
+              >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
 
-          {/* Drag & Drop Zone */}
+          {/* Single Multi-File Dropzone */}
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileChange}
+            accept=".xlsx,.xls,.csv"
+            multiple
+            className="hidden"
+          />
+
           <div
-            onDragOver={(e) => e.preventDefault()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
             onDrop={handleFileDrop}
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-stone-200 hover:border-amber-400 bg-stone-50/50 hover:bg-amber-50/20 rounded-2xl p-8 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-3"
+            className={`border-2 border-dashed rounded-2xl text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2.5 ${
+              queue.length > 0 ? 'p-5' : 'p-8'
+            } ${
+              isDragging
+                ? 'border-amber-500 bg-amber-50/40 scale-[0.995]'
+                : 'border-stone-200 hover:border-amber-400 bg-stone-50/50 hover:bg-amber-50/20'
+            }`}
           >
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileChange}
-              accept=".xlsx,.xls,.csv"
-              className="hidden"
-            />
-            <div className="h-12 w-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-2xs">
-              <UploadCloud className="h-6 w-6" />
+            <div className="h-11 w-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-2xs">
+              <UploadCloud className="h-5 w-5" />
             </div>
-
-            {file ? (
-              <div className="space-y-1">
-                <p className="text-sm font-bold text-stone-900 flex items-center justify-center gap-1.5">
-                  <FileSpreadsheet className="h-4 w-4 text-amber-600" />
-                  {file.name}
-                </p>
-                <p className="text-xs text-stone-500 font-mono">
-                  {(file.size / 1024).toFixed(1)} KB • {t('finance.sales.import.clickToReplace')}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-stone-800">
-                  {t('finance.sales.import.dropPrompt')}
-                </p>
-                <p className="text-xs text-stone-400">
-                  {t('finance.sales.import.supportedFormats')}
-                </p>
-              </div>
-            )}
+            <div className="space-y-1 max-w-xl">
+              <p className="text-sm font-semibold text-stone-800">
+                {t('finance.sales.import.dropPrompt')}
+              </p>
+              <p className="text-xs text-stone-500">
+                {t('finance.sales.import.supportedFormats')}
+              </p>
+            </div>
           </div>
 
-          {/* Upload Button */}
-          {file && (
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setFile(null);
-                  if (fileInputRef.current) fileInputRef.current.value = '';
-                }}
-                disabled={uploading}
-              >
-                {t('finance.sales.import.clear')}
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => uploadFile(false)}
-                disabled={uploading}
-                className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
-              >
-                {uploading ? (
-                  <>
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                    {t('finance.sales.import.importing')}
-                  </>
-                ) : (
-                  t('finance.sales.import.importReport')
-                )}
-              </Button>
+          {/* Staged Upload Queue */}
+          {queue.length > 0 && (
+            <div
+              ref={queueContainerRef}
+              tabIndex={-1}
+              className="rounded-2xl border border-stone-200 bg-white shadow-2xs overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-stone-900">
+                    {t('finance.sales.import.queue.title', { count: queue.length })}
+                  </span>
+                  {readyCount > 0 && !isProcessingQueue && (
+                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-stone-500">
+                      • {t('finance.sales.import.queue.readyHint')}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isProcessingQueue}
+                    className="h-7 px-2.5 text-[11px] gap-1"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>{t('finance.sales.import.queue.addMore').replace(/^\+\s*/, '')}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={clearQueue}
+                    disabled={isProcessingQueue || applyingDiff}
+                    className="h-7 px-2.5 text-[11px] text-stone-600"
+                  >
+                    <span>{t('finance.sales.import.queue.clearQueue')}</span>
+                    <kbd className="hidden sm:inline-block ml-1.5 px-1 py-0.2 rounded bg-stone-100 border border-stone-200 text-[9px] font-mono text-stone-500">
+                      {t('finance.sales.import.queue.escHint')}
+                    </kbd>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="divide-y divide-stone-100">
+                {queue.map((item) => {
+                  const isBusyItem = item.status === 'importing';
+                  return (
+                    <div key={item.id} className="p-3 sm:px-4 space-y-2.5 hover:bg-stone-50/40">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                          <div
+                            className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
+                              item.category === 'attendance'
+                                ? 'bg-indigo-50 text-indigo-700'
+                                : item.category === 'multiday'
+                                ? 'bg-purple-50 text-purple-700'
+                                : 'bg-amber-50 text-amber-700'
+                            }`}
+                          >
+                            {item.category === 'attendance' ? (
+                              <Fingerprint className="h-4 w-4" />
+                            ) : item.category === 'multiday' ? (
+                              <FileDiff className="h-4 w-4" />
+                            ) : (
+                              <FileSpreadsheet className="h-4 w-4" />
+                            )}
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className="text-xs font-bold text-stone-900 truncate max-w-[220px] sm:max-w-[340px]"
+                                title={item.file.name}
+                              >
+                                {item.file.name}
+                              </span>
+                              <span className="text-[11px] font-mono text-stone-400 shrink-0">
+                                {(item.file.size / 1024).toFixed(1)} KB
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] font-semibold ${
+                                  item.category === 'attendance'
+                                    ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                    : item.category === 'multiday'
+                                    ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                    : 'bg-stone-100 text-stone-700 border-stone-200'
+                                }`}
+                              >
+                                {item.detecting
+                                  ? t('finance.sales.import.queue.detecting')
+                                  : formatReportTypeLabel(item.detectedType)}
+                              </Badge>
+                            </div>
+
+                            {item.detailText && (
+                              <p
+                                className={`text-[11px] mt-0.5 break-words ${
+                                  item.status === 'error' || item.status === 'permission_denied' || item.status === 'unmapped'
+                                    ? 'text-rose-700 font-medium'
+                                    : 'text-stone-500'
+                                }`}
+                              >
+                                {item.detailText}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                          {item.status === 'queued' && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-stone-600 border border-stone-200">
+                              {t('finance.sales.import.queue.statuses.queued')}
+                            </span>
+                          )}
+                          {item.status === 'importing' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                              <RefreshCw className="h-3 w-3 animate-spin" />
+                              {t('finance.sales.import.queue.statuses.importing')}
+                            </span>
+                          )}
+                          {(item.status === 'imported' || item.status === 'applied') && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              <CheckCircle2 className="h-3 w-3" />
+                              {item.statusBadgeText}
+                            </span>
+                          )}
+                          {item.status === 'skipped' && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-stone-600 border border-stone-200">
+                              {item.statusBadgeText}
+                            </span>
+                          )}
+                          {item.status === 'diff_ready' && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveDiffItemId(item.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 cursor-pointer"
+                            >
+                              <AlertTriangle className="h-3 w-3" />
+                              <span>{item.statusBadgeText}</span>
+                              <span className="underline ml-0.5">
+                                ({t('finance.sales.import.queue.viewDiff')})
+                              </span>
+                            </button>
+                          )}
+                          {item.status === 'conflict' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                              <AlertTriangle className="h-3 w-3" />
+                              {item.statusBadgeText}
+                            </span>
+                          )}
+                          {(item.status === 'error' ||
+                            item.status === 'permission_denied' ||
+                            item.status === 'unmapped') && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                              <AlertCircle className="h-3 w-3" />
+                              {item.statusBadgeText ||
+                                (item.status === 'permission_denied'
+                                  ? t('finance.sales.import.queue.statuses.permissionDenied')
+                                  : item.status === 'unmapped'
+                                  ? t('finance.sales.import.queue.statuses.unmapped')
+                                  : t('finance.sales.import.queue.statuses.error'))}
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => removeQueueItem(item.id)}
+                            disabled={isBusyItem || isProcessingQueue}
+                            aria-label={t('finance.sales.import.queue.removeFile')}
+                            className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 disabled:opacity-40 cursor-pointer"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Inline Conflict Resolution Action Bar */}
+                      {item.status === 'conflict' && item.conflict && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                          <div className="text-amber-950 font-medium">
+                            {item.conflict.missingDates.length > 0
+                              ? t('finance.sales.import.queue.conflictSummary', {
+                                  existing: item.conflict.existingDates.length,
+                                  missing: item.conflict.missingDates.length,
+                                })
+                              : t('finance.sales.import.queue.conflictAllExist', {
+                                  existing: item.conflict.existingDates.length,
+                                })}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {item.conflict.missingDates.length > 0 && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={isProcessingQueue}
+                                onClick={() => handleResolveConflict(item, 'missing_only')}
+                                className="h-7 px-2.5 text-[11px] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
+                              >
+                                {t('finance.sales.import.queue.importMissingOnly', {
+                                  count: item.conflict.missingDates.length,
+                                })}
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isProcessingQueue}
+                              onClick={() => handleResolveConflict(item, 'overwrite')}
+                              className="h-7 px-2.5 text-[11px] border-amber-400 bg-white text-amber-900 hover:bg-amber-100 font-semibold"
+                            >
+                              {item.conflict.totalDates > 1
+                                ? t('finance.sales.import.queue.overwriteAllDates', {
+                                    count: item.conflict.totalDates,
+                                  })
+                                : t('finance.sales.import.queue.overwriteSingle')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isProcessingQueue}
+                              onClick={() => handleResolveConflict(item, 'skip')}
+                              className="h-7 px-2 text-[11px] text-stone-600"
+                            >
+                              {t('finance.sales.import.queue.skipFile')}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Inline Unmapped Staff Button */}
+                      {item.status === 'unmapped' && item.unmappedEmployees && (
+                        <div className="flex justify-end">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setUnmappedModal({
+                                isOpen: true,
+                                fileName: item.file.name,
+                                unmapped: item.unmappedEmployees || [],
+                              })
+                            }
+                            className="h-7 px-2.5 text-[11px] border-rose-300 text-rose-800 hover:bg-rose-50"
+                          >
+                            {t('finance.sales.import.queue.viewUnmapped', {
+                              count: item.unmappedEmployees.length,
+                            })}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Primary Queue Action Bar */}
+              {readyCount > 0 && (
+                <div className="px-4 py-3 bg-stone-50/80 border-t border-stone-200 flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-import-upload-cta="true"
+                    onClick={startQueueUpload}
+                    disabled={isProcessingQueue}
+                    className="bg-amber-600 hover:bg-amber-700 text-white font-semibold gap-2 shadow-xs"
+                  >
+                    {isProcessingQueue ? (
+                      <>
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                        <span>{t('finance.sales.import.queue.uploadingQueue')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <UploadCloud className="h-3.5 w-3.5" />
+                        <span>
+                          {readyCount === 1
+                            ? t('finance.sales.import.queue.uploadSingle')
+                            : t('finance.sales.import.queue.uploadPlural', { count: readyCount })}
+                        </span>
+                        <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-amber-800/40 border border-amber-400/40 text-[10px] font-mono text-amber-50">
+                          {t('finance.sales.import.queue.enterHint')}
+                        </kbd>
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
             </div>
+          )}
+
+          {/* Inline Multi-Day Audit Diff & Selective Apply Review Card */}
+          {activeDiffItem?.diffPreview && (
+            <MultidayDiffReviewCard
+              preview={activeDiffItem.diffPreview}
+              applying={applyingDiff}
+              onApply={handleApplyDiff}
+              onDismiss={() => setActiveDiffItemId(null)}
+              showEnterHint={readyCount === 0}
+              applyTriggerRef={diffApplyTriggerRef}
+            />
           )}
         </CardContent>
       </Card>
 
-      {/* 2. Primary Monthly Petpooja Report Status Calendar */}
+      {/* 2. Unified 5/5 Monthly Petpooja Report Status Calendar + Catch-Up Strip */}
       <MonthlyReportCalendar refreshKey={calendarRefreshKey} />
-
-      {/* 2b. Flexible-Date Multi-Day Petpooja Reports (Diff & Selective Apply) */}
-      <MultidayImportPanel onImportSuccess={onImportSuccess} />
 
       {/* 3. Secondary Action: View Import History */}
       <div className="flex items-center justify-between pt-1">
@@ -454,68 +1233,64 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
         </Card>
       )}
 
-      {/* Duplicate Warning Modal */}
-      {duplicateModal.isOpen && (
+      {/* Unmapped Employees Modal (when Attendance file in queue has unmapped IDs) */}
+      {unmappedModal.isOpen && (
         <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm animate-in fade-in"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-stone-200 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4 bg-amber-50/50">
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-rose-200 overflow-hidden">
+            <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4 bg-rose-50">
               <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-amber-100 text-amber-800">
-                  <AlertTriangle className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-stone-900">
-                    {t('finance.sales.import.duplicateModal.title')}
-                  </h3>
-                  <p className="text-xs text-stone-500">
-                    {t('finance.sales.import.duplicateModal.subtitle')}
-                  </p>
-                </div>
+                <AlertCircle className="h-5 w-5 text-rose-600" />
+                <h3 className="text-base font-bold text-rose-950">
+                  {t('attendance.import.unmappedTitle')}
+                </h3>
               </div>
               <button
-                onClick={() => setDuplicateModal({ isOpen: false, message: '' })}
-                className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200/50"
+                type="button"
+                onClick={() => setUnmappedModal({ isOpen: false, fileName: '', unmapped: [] })}
+                aria-label={t('finance.sales.import.close')}
+                className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-
             <div className="p-6 space-y-4">
-              <p className="text-xs text-stone-600 leading-relaxed">
-                {duplicateModal.message}
+              <p className="text-xs text-stone-700 leading-relaxed">
+                {t('attendance.import.unmappedDesc')}
               </p>
-
-              <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-xs space-y-1">
-                <span className="text-stone-400 block text-[10px] uppercase font-semibold">
-                  {t('finance.sales.import.duplicateModal.existingBatch')}
-                </span>
-                <p className="font-semibold text-stone-900">{duplicateModal.existingBatch?.file_name}</p>
-                <p className="text-stone-500">
-                  {locale === 'hi' ? 'नेट सेल:' : 'Net Sales:'} {formatINR(duplicateModal.existingBatch?.total_net_sales)} • {locale === 'hi' ? 'अपलोड तारीख:' : 'Imported:'} {new Date(duplicateModal.existingBatch?.created_at).toLocaleDateString(locale === 'hi' ? 'hi-IN' : 'en-IN')}
-                </p>
+              <div className="max-h-60 overflow-y-auto border border-stone-200 rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-stone-100 text-stone-600 font-semibold border-b border-stone-200">
+                      <th scope="col" className="py-2 px-3">{t('people.attendance.petpoojaIdCol')}</th>
+                      <th scope="col" className="py-2 px-3">{t('people.attendance.nameInFileCol')}</th>
+                      <th scope="col" className="py-2 px-3">{t('people.attendance.deptDesigCol')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {unmappedModal.unmapped.map((u, i) => (
+                      <tr key={i} className="hover:bg-rose-50/50">
+                        <td className="py-2 px-3 font-mono font-bold text-rose-700">#{u.petpoojaEmpId}</td>
+                        <td className="py-2 px-3 font-medium text-stone-900">{u.employeeName}</td>
+                        <td className="py-2 px-3 text-stone-500">
+                          {u.department} • {u.designation}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
+              <div className="flex items-center justify-end pt-2 border-t border-stone-100">
                 <Button
-                  variant="outline"
+                  type="button"
                   size="sm"
-                  onClick={() => setDuplicateModal({ isOpen: false, message: '' })}
+                  onClick={() => setUnmappedModal({ isOpen: false, fileName: '', unmapped: [] })}
+                  className="bg-stone-800 hover:bg-stone-900 text-white"
                 >
-                  {t('finance.sales.import.duplicateModal.cancel')}
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => uploadFile(true)}
-                  disabled={uploading}
-                  className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
-                >
-                  {uploading
-                    ? t('finance.sales.import.duplicateModal.overwriting')
-                    : t('finance.sales.import.duplicateModal.overwrite')}
+                  {t('finance.sales.import.close')}
                 </Button>
               </div>
             </div>
@@ -546,6 +1321,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setBatchToDelete(null)}
                 className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200/50"
               >

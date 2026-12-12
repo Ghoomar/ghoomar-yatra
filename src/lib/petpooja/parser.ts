@@ -4,16 +4,35 @@ import { PetpoojaReportType } from '@/lib/types/sales';
 import { normalizeItemName, resolveParentCategory } from './matcher';
 import { normalizeOrderTimestamp, assertSingleReportDay } from './order-timestamp';
 import { parseKotItemwiseSheetRows } from './kot-parser';
-import { resolveBusinessDateFromIstTimestamp } from './business-date';
+import {
+  parsePetpoojaDateOnly,
+  parsePetpoojaIstTimestamp,
+  resolveBusinessDateFromIstTimestamp,
+  subtractCalendarDays,
+} from './business-date';
 
 export interface ParseResult {
   reportType: PetpoojaReportType;
   businessDate: string;
+  businessDates?: string[];
+  isMultiDay?: boolean;
   fileChecksum: string;
   recordCount: number;
   totalNetSales: number;
   totalGrossSales: number;
   metadata: Record<string, any>;
+  data: any[];
+}
+
+export interface ParsePetpoojaOptions {
+  allowMultiDay?: boolean;
+}
+
+export interface GroupedDateBatch {
+  businessDate: string;
+  recordCount: number;
+  totalNetSales: number;
+  totalGrossSales: number;
   data: any[];
 }
 
@@ -138,7 +157,12 @@ export function normalizeOrderType(rawType: any): string {
 /**
  * Parses raw Petpooja Excel (.xlsx, .xls) or CSV buffer into structured rows
  */
-export function parsePetpoojaBuffer(buffer: Buffer, fileName: string): ParseResult {
+export function parsePetpoojaBuffer(
+  buffer: Buffer,
+  fileName: string,
+  options: ParsePetpoojaOptions = {}
+): ParseResult {
+  const allowMultiDay = Boolean(options.allowMultiDay);
   const fileChecksum = calculateFileChecksum(buffer);
 
   // Read workbook via SheetJS
@@ -254,7 +278,7 @@ export function parsePetpoojaBuffer(buffer: Buffer, fileName: string): ParseResu
     case 'HOURLY_ITEM_SALES':
       return parseHourlyItemSalesReport(sheetRows, fileName, fileChecksum);
     case 'ORDERS_MASTER':
-      return parseOrdersMasterReport(sheetRows, fileName, fileChecksum);
+      return parseOrdersMasterReport(sheetRows, fileName, fileChecksum, allowMultiDay);
     case 'EXECUTIVE_SUMMARY':
       return parseExecutiveSummaryReport(sheetRows, fileName, fileChecksum);
     case 'MENU_MASTER':
@@ -264,6 +288,64 @@ export function parsePetpoojaBuffer(buffer: Buffer, fileName: string): ParseResu
     case 'KOT_ITEMWISE':
       return parseKotItemwiseSheetRows(sheetRows, fileName, fileChecksum);
   }
+}
+
+export function parsePetpoojaBufferMultiDay(buffer: Buffer, fileName: string): ParseResult {
+  return parsePetpoojaBuffer(buffer, fileName, { allowMultiDay: true });
+}
+
+/**
+ * Groups parsed row-level report data strictly by each row's resolved business_date,
+ * ignoring empty date buckets so export boundary timestamps never produce stray batches.
+ */
+export function groupParseResultByBusinessDate(parseResult: ParseResult): GroupedDateBatch[] {
+  const byDate = new Map<string, any[]>();
+  for (const row of parseResult.data || []) {
+    const bDate = String(row?.business_date || parseResult.businessDate || '').trim();
+    if (!bDate) continue;
+    const list = byDate.get(bDate);
+    if (list) list.push(row);
+    else byDate.set(bDate, [row]);
+  }
+
+  return Array.from(byDate.entries())
+    .filter(([, rows]) => rows.length > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([businessDate, rows]) => {
+      let totalNetSales = 0;
+      let totalGrossSales = 0;
+      if (parseResult.reportType === 'KOT_ITEMWISE') {
+        for (const r of rows) {
+          if (r.item_status === 'Success') {
+            totalGrossSales += (Number(r.qty) || 0) * (Number(r.price) || 0);
+          }
+        }
+        totalNetSales = totalGrossSales;
+      } else if (parseResult.reportType === 'ITEM_ORDER_DETAILS') {
+        for (const r of rows) {
+          if (!r.status || r.status === 'Success') {
+            totalNetSales += Number(r.net_sales) || 0;
+            totalGrossSales += Number(r.final_total) || 0;
+          }
+        }
+      } else if (parseResult.reportType === 'ORDERS_MASTER') {
+        for (const r of rows) {
+          totalNetSales += Number(r.net_sales) || 0;
+          totalGrossSales += Number(r.grand_total) || 0;
+        }
+      } else {
+        totalNetSales = parseResult.totalNetSales;
+        totalGrossSales = parseResult.totalGrossSales;
+      }
+
+      return {
+        businessDate,
+        recordCount: rows.length,
+        totalNetSales: Math.round(totalNetSales * 100) / 100,
+        totalGrossSales: Math.round(totalGrossSales * 100) / 100,
+        data: rows,
+      };
+    });
 }
 
 /**
@@ -392,7 +474,12 @@ function parseHourlyItemSalesReport(sheetRows: any[][], fileName: string, fileCh
 /**
  * 2. ORDERS MASTER REPORT
  */
-function parseOrdersMasterReport(sheetRows: any[][], fileName: string, fileChecksum: string): ParseResult {
+function parseOrdersMasterReport(
+  sheetRows: any[][],
+  fileName: string,
+  fileChecksum: string,
+  allowMultiDay: boolean = false
+): ParseResult {
   let businessDate = '';
   let headerIndex = -1;
 
@@ -405,8 +492,19 @@ function parseOrdersMasterReport(sheetRows: any[][], fileName: string, fileCheck
         const nextCell = row[c + 1] ? String(row[c + 1]).trim() : '';
         const candidate = nextCell || inlineVal;
         if (candidate) {
-          assertSingleReportDay(candidate, normalizeDateStringToIso);
-          const parsed = normalizeDateStringToIso(candidate);
+          if (!allowMultiDay) {
+            assertSingleReportDay(candidate, normalizeDateStringToIso);
+          }
+          const parts = candidate.split(/\s+to\s+|\s+[–—]\s+/i).map((p) => p.trim()).filter(Boolean);
+          let parsed = '';
+          if (parts[0]) {
+            try {
+              parsed = parsePetpoojaIstTimestamp(parts[0]).businessDate;
+            } catch {
+              parsed = normalizeDateStringToIso(parts[0]);
+            }
+          }
+          if (!parsed) parsed = normalizeDateStringToIso(candidate);
           if (parsed) {
             businessDate = parsed;
             break;
@@ -479,12 +577,19 @@ function parseOrdersMasterReport(sheetRows: any[][], fileName: string, fileCheck
     }
 
     const timestampStr = String(row[col.timestamp] || '').trim();
-    if (!businessDate && timestampStr) {
+    let rowBusinessDate = '';
+    if (timestampStr) {
       try {
-        businessDate = resolveBusinessDateFromIstTimestamp(timestampStr);
+        rowBusinessDate = resolveBusinessDateFromIstTimestamp(timestampStr);
       } catch {
-        businessDate = normalizeDateStringToIso(timestampStr);
+        rowBusinessDate = normalizeDateStringToIso(timestampStr);
       }
+    }
+    if (!rowBusinessDate) {
+      rowBusinessDate = businessDate;
+    }
+    if (!businessDate && rowBusinessDate) {
+      businessDate = rowBusinessDate;
     }
     const orderTimestamp = normalizeOrderTimestamp(timestampStr);
     const istTimestamp = new Date(new Date(orderTimestamp).getTime() + 330 * 60000);
@@ -511,7 +616,7 @@ function parseOrdersMasterReport(sheetRows: any[][], fileName: string, fileCheck
     totalGrossSales += grandTotal;
 
     data.push({
-      business_date: businessDate,
+      business_date: rowBusinessDate,
       invoice_no: invoiceNo,
       order_timestamp: orderTimestamp,
       hour_of_day: istTimestamp.getUTCHours(),
@@ -538,31 +643,58 @@ function parseOrdersMasterReport(sheetRows: any[][], fileName: string, fileCheck
     });
   }
 
-  if (!businessDate && data.length > 0 && data[0].order_timestamp) {
-    businessDate = resolveBusinessDateFromIstTimestamp(data[0].order_timestamp);
+  const derivedDates = Array.from(
+    new Set(
+      data
+        .map((d) => {
+          try {
+            return resolveBusinessDateFromIstTimestamp(d.order_timestamp);
+          } catch {
+            return d.business_date;
+          }
+        })
+        .filter(Boolean)
+    )
+  ).sort();
+
+  if (!businessDate && derivedDates.length > 0) {
+    businessDate = derivedDates[0];
   }
 
   if (!businessDate) {
     throw new Error(`Unable to extract report/business date from inside Orders Master report (${fileName}).`);
   }
 
-  if (!hasExplicitBusinessDate && new Set(data.map((d) => resolveBusinessDateFromIstTimestamp(d.order_timestamp))).size > 1) {
+  if (!allowMultiDay && !hasExplicitBusinessDate && derivedDates.length > 1) {
     throw new Error('MULTI_DAY_ORDERS_UNSUPPORTED');
   }
 
-  // Synchronize business_date across data rows
-  data.forEach((d) => {
-    d.business_date = businessDate;
-  });
+  if (!allowMultiDay) {
+    // Legacy single-day synchronization when allowMultiDay is false
+    data.forEach((d) => {
+      d.business_date = businessDate;
+    });
+  } else if (derivedDates.length > 0) {
+    businessDate = derivedDates[0];
+  }
+
+  const finalDates = allowMultiDay ? derivedDates : [businessDate];
 
   return {
     reportType: 'ORDERS_MASTER',
     businessDate,
+    businessDates: finalDates,
+    isMultiDay: finalDates.length > 1,
     fileChecksum,
     recordCount: data.length,
     totalNetSales: Math.round(totalNetSales * 100) / 100,
     totalGrossSales: Math.round(totalGrossSales * 100) / 100,
-    metadata: { fileName, billerCount: new Set(data.map((d) => d.biller).filter(Boolean)).size },
+    metadata: {
+      fileName,
+      billerCount: new Set(data.map((d) => d.biller).filter(Boolean)).size,
+      businessDates: finalDates,
+      isMultiDay: finalDates.length > 1,
+    },
     data,
   };
 }
@@ -603,6 +735,36 @@ function parseExecutiveSummaryReport(sheetRows: any[][], fileName: string, fileC
         const nextCell = row[c + 1] ? String(row[c + 1]).trim() : '';
         const candidate = nextCell || inlineVal;
         if (candidate) {
+          const parts = candidate.split(/\s+to\s+|\s+[–—]\s+/i).map((p) => p.trim()).filter(Boolean);
+          if (parts.length >= 2) {
+            const startBiz = (() => {
+              try {
+                return parsePetpoojaIstTimestamp(parts[0]).businessDate;
+              } catch {
+                return normalizeDateStringToIso(parts[0]);
+              }
+            })();
+            const endBiz = (() => {
+              try {
+                const parsedEnd = parsePetpoojaIstTimestamp(parts[parts.length - 1]);
+                if (parsedEnd.hasTime && parsedEnd.istMinutesOfDay <= 150) {
+                  return subtractCalendarDays(parsedEnd.istDate, 1);
+                }
+                return parsedEnd.businessDate;
+              } catch {
+                return normalizeDateStringToIso(parts[parts.length - 1]);
+              }
+            })();
+            if (startBiz && endBiz && endBiz > startBiz) {
+              throw new Error(
+                `MULTI_DAY_EXECUTIVE_SUMMARY_UNSUPPORTED: Executive Sales Summary covers ${startBiz} to ${endBiz}. Executive Sales Summary rolls totals across the full range and must be exported 1 day at a time.`
+              );
+            }
+            if (startBiz) {
+              businessDate = startBiz;
+              break;
+            }
+          }
           const parsed = normalizeDateStringToIso(candidate);
           if (parsed) {
             businessDate = parsed;
@@ -818,7 +980,7 @@ function parseItemOrderDetailsReport(
   fileName: string,
   fileChecksum: string
 ): ParseResult {
-  let businessDate = '';
+  let headerBusinessDate = '';
   let headerIndex = -1;
 
   // Scan top 15 rows for Date/Period and header row
@@ -830,9 +992,18 @@ function parseItemOrderDetailsReport(
         const nextCell = row[c + 1] ? String(row[c + 1]).trim() : '';
         const candidate = nextCell || inlineVal;
         if (candidate) {
-          const parsed = normalizeDateStringToIso(candidate);
+          const parts = candidate.split(/\s+to\s+|\s+[–—]\s+/i).map((p) => p.trim()).filter(Boolean);
+          let parsed = '';
+          if (parts[0]) {
+            try {
+              parsed = parsePetpoojaIstTimestamp(parts[0]).businessDate;
+            } catch {
+              parsed = normalizeDateStringToIso(parts[0]);
+            }
+          }
+          if (!parsed) parsed = normalizeDateStringToIso(candidate);
           if (parsed) {
-            businessDate = parsed;
+            headerBusinessDate = parsed;
             break;
           }
         }
@@ -844,7 +1015,7 @@ function parseItemOrderDetailsReport(
     ) {
       headerIndex = i;
     }
-    if (businessDate && headerIndex !== -1) break;
+    if (headerBusinessDate && headerIndex !== -1) break;
   }
 
   if (headerIndex === -1) {
@@ -907,16 +1078,38 @@ function parseItemOrderDetailsReport(
       continue;
     }
 
-    const timestampStr = col.timestamp !== undefined ? String(row[col.timestamp] || '').trim() : '';
+    const rawDateCell = col.date !== undefined ? String(row[col.date] || '').trim() : '';
+    const rawTsCell = col.timestamp !== undefined ? String(row[col.timestamp] || '').trim() : '';
+    let combinedTs = '';
+    if (rawTsCell && parsePetpoojaDateOnly(rawTsCell)) {
+      combinedTs = rawTsCell;
+    } else if (rawDateCell && rawTsCell && /\d{1,2}:\d{2}/.test(rawTsCell)) {
+      const dp = parsePetpoojaDateOnly(rawDateCell);
+      combinedTs = dp ? `${dp} ${rawTsCell}` : rawDateCell;
+    } else {
+      combinedTs = rawTsCell || rawDateCell;
+    }
+
+    let rowBusinessDate = '';
     let hourOfDay = 12;
-    if (timestampStr) {
-      const timeMatch = timestampStr.match(/(\d{1,2}):(\d{2})/);
-      if (timeMatch) {
-        hourOfDay = parseInt(timeMatch[1], 10);
+    let normalizedTs: string | null = rawTsCell || rawDateCell || null;
+
+    if (combinedTs) {
+      try {
+        const parsedTs = parsePetpoojaIstTimestamp(combinedTs);
+        rowBusinessDate = parsedTs.businessDate;
+        hourOfDay = parsedTs.hasTime ? Math.floor(parsedTs.istMinutesOfDay / 60) : 12;
+        normalizedTs = parsedTs.hasTime ? parsedTs.istIso : (rawTsCell || rawDateCell || null);
+      } catch {
+        rowBusinessDate = normalizeDateStringToIso(combinedTs);
+        const timeMatch = combinedTs.match(/(\d{1,2}):(\d{2})/);
+        if (timeMatch) {
+          hourOfDay = parseInt(timeMatch[1], 10);
+        }
       }
-      if (!businessDate) {
-        businessDate = normalizeDateStringToIso(timestampStr);
-      }
+    }
+    if (!rowBusinessDate) {
+      rowBusinessDate = headerBusinessDate;
     }
 
     const unitPrice = cleanNumericValue(row[col.price]);
@@ -948,8 +1141,8 @@ function parseItemOrderDetailsReport(
     }
 
     data.push({
-      business_date: businessDate,
-      order_timestamp: timestampStr || null,
+      business_date: rowBusinessDate,
+      order_timestamp: normalizedTs,
       hour_of_day: hourOfDay,
       invoice_no: invoiceNo,
       payment_type: paymentType,
@@ -976,9 +1169,8 @@ function parseItemOrderDetailsReport(
     });
   }
 
-  if (!businessDate && data.length > 0 && data[0].order_timestamp) {
-    businessDate = normalizeDateStringToIso(data[0].order_timestamp);
-  }
+  const businessDates = Array.from(new Set(data.map((d) => d.business_date).filter(Boolean))).sort();
+  const businessDate = businessDates[0] || headerBusinessDate;
 
   if (!businessDate) {
     throw new Error(`Unable to extract report/business date from inside Item Report With Customer/Order Details (${fileName}).`);
@@ -987,6 +1179,8 @@ function parseItemOrderDetailsReport(
   return {
     reportType: 'ITEM_ORDER_DETAILS',
     businessDate,
+    businessDates,
+    isMultiDay: businessDates.length > 1,
     fileChecksum,
     recordCount: data.length,
     totalNetSales: Math.round(totalNetSales * 100) / 100,
@@ -996,6 +1190,8 @@ function parseItemOrderDetailsReport(
       totalRows: data.length,
       successRows: data.filter((d) => d.status === 'Success').length,
       invoicesCount: new Set(data.map((d) => d.invoice_no)).size,
+      businessDates,
+      isMultiDay: businessDates.length > 1,
     },
     data,
   };

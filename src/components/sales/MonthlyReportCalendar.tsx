@@ -18,23 +18,35 @@ import {
   RefreshCw,
   X,
   FileSpreadsheet,
+  Clock,
 } from 'lucide-react';
 import {
   DAILY_REPORT_CONFIG,
   DailyReportTypeKey,
   ReportStatus,
-  evaluatePetpoojaReportStatus,
+  UNIFIED_DAILY_REPORT_CONFIG,
+  UnifiedDailyReportType,
+  CatchUpReportStatus,
+  evaluateUnifiedDailyReportStatus,
+  formatShortCalendarDate,
 } from '@/lib/sales/petpooja-completeness';
 
-export { DAILY_REPORT_CONFIG };
-export type { DailyReportTypeKey, ReportStatus };
+export { DAILY_REPORT_CONFIG, UNIFIED_DAILY_REPORT_CONFIG };
+export type { DailyReportTypeKey, UnifiedDailyReportType, ReportStatus };
+
+export interface BatchSummaryForDay {
+  id: string;
+  file_name: string;
+  record_count: number;
+  total_net_sales?: number;
+}
 
 export interface DayReportStatus {
-  key: DailyReportTypeKey;
+  key: UnifiedDailyReportType;
   labelKey: string;
   fullTitleKey: string;
   status: ReportStatus;
-  batch?: SalesImportBatch;
+  batch?: BatchSummaryForDay;
 }
 
 export interface DayCalendarData {
@@ -54,46 +66,52 @@ interface MonthlyReportCalendarProps {
 
 export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarProps) {
   const { t, locale } = useI18n();
-  const todayStr = useMemo(() => getTodayBusinessDate(), []);
+  const [todayStr, setTodayStr] = useState<string>(() => getTodayBusinessDate());
 
-  // Initialize to current month (YYYY-MM)
   const [currentMonth, setCurrentMonth] = useState<string>(() => {
-    return todayStr.substring(0, 7);
+    return getTodayBusinessDate().substring(0, 7);
   });
 
-  const [batches, setBatches] = useState<SalesImportBatch[]>([]);
+  const [salesBatches, setSalesBatches] = useState<SalesImportBatch[]>([]);
+  const [attendanceBatches, setAttendanceBatches] = useState<any[]>([]);
+  const [catchUp, setCatchUp] = useState<CatchUpReportStatus[]>([]);
+  const [highlightedDate, setHighlightedDate] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedDay, setSelectedDay] = useState<DayCalendarData | null>(null);
 
   useModalKeyboard(selectedDay !== null, () => setSelectedDay(null));
 
-  // Load batches for selected month
-  const loadMonthBatches = useCallback(async (monthStr: string) => {
+  const loadMonthStatus = useCallback(async (monthStr: string) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/finance/sales/import?month=${monthStr}`);
+      const res = await fetch(`/api/finance/sales/import/status?month=${encodeURIComponent(monthStr)}`, {
+        cache: 'no-store',
+      });
       const data = await res.json();
       if (res.ok) {
-        setBatches(data.batches || []);
+        setSalesBatches(data.monthSalesBatches || []);
+        setAttendanceBatches(data.monthAttendanceBatches || []);
+        setCatchUp(data.catchUp || []);
+        if (data.today) setTodayStr(data.today);
       }
     } catch (err) {
-      console.error('Failed to load month batches:', err);
+      console.error('Failed to load Petpooja monthly status:', err);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadMonthBatches(currentMonth);
-  }, [currentMonth, refreshKey, loadMonthBatches]);
+    loadMonthStatus(currentMonth);
+  }, [currentMonth, refreshKey, loadMonthStatus]);
 
-  // Month navigation handlers
   const handlePrevMonth = () => {
     const [y, m] = currentMonth.split('-').map(Number);
     const prevDate = new Date(y, m - 2, 1);
     const prevY = prevDate.getFullYear();
     const prevM = String(prevDate.getMonth() + 1).padStart(2, '0');
     setCurrentMonth(`${prevY}-${prevM}`);
+    setHighlightedDate(null);
   };
 
   const handleNextMonth = () => {
@@ -101,7 +119,16 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
     const nextDate = new Date(y, m, 1);
     const nextY = nextDate.getFullYear();
     const nextM = String(nextDate.getMonth() + 1).padStart(2, '0');
-    setCurrentMonth(`${nextY}-${nextM}`);
+    setCurrentMonth(`${nextY}-${prevPad(nextDate.getMonth() + 1)}`);
+    setHighlightedDate(null);
+  };
+
+  const handleJumpToDate = (isoDate: string) => {
+    const targetMonth = isoDate.slice(0, 7);
+    if (targetMonth !== currentMonth) {
+      setCurrentMonth(targetMonth);
+    }
+    setHighlightedDate(isoDate);
   };
 
   // Parse current month coordinates
@@ -112,11 +139,11 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
     const firstDayJs = new Date(y, m - 1, 1).getDay();
     const offset = firstDayJs === 0 ? 6 : firstDayJs - 1;
 
-    // Localized month label
-    const dateObj = new Date(y, m - 1, 1);
+    const dateObj = new Date(Date.UTC(y, m - 1, 1));
     const label = dateObj.toLocaleDateString(locale === 'hi' ? 'hi-IN' : 'en-US', {
       month: 'long',
       year: 'numeric',
+      timeZone: 'UTC',
     });
 
     return {
@@ -128,19 +155,34 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
     };
   }, [currentMonth, locale]);
 
-  // Index batches by `${business_date}|${report_type}`
+  // Index both sales batches and attendance batches by `${business_date}|${type}`
   const batchMap = useMemo(() => {
-    const map = new Map<string, SalesImportBatch>();
-    batches.forEach((b) => {
+    const map = new Map<string, BatchSummaryForDay>();
+    salesBatches.forEach((b) => {
       if (b.business_date && b.report_type) {
-        // Keep the latest or first
-        map.set(`${b.business_date}|${b.report_type}`, b);
+        const d = String(b.business_date).slice(0, 10);
+        map.set(`${d}|${b.report_type}`, {
+          id: b.id,
+          file_name: b.file_name,
+          record_count: b.record_count,
+          total_net_sales: b.total_net_sales,
+        });
+      }
+    });
+    attendanceBatches.forEach((a) => {
+      if (a.business_date) {
+        const d = String(a.business_date).slice(0, 10);
+        map.set(`${d}|ATTENDANCE`, {
+          id: a.id,
+          file_name: a.file_name,
+          record_count: a.record_count ?? a.mapped_count ?? 0,
+        });
       }
     });
     return map;
-  }, [batches]);
+  }, [salesBatches, attendanceBatches]);
 
-  // Construct calendar days matrix
+  // Construct 5/5 calendar days matrix
   const { days, totalImportedReports, totalExpectedReports, totalCompleteDays, expectedDaysCount } = useMemo(() => {
     const dayList: DayCalendarData[] = [];
     let importedTotal = 0;
@@ -151,13 +193,11 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
       const dateStr = `${year}-${String(monthNumber).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const isToday = dateStr === todayStr;
 
-      // Extract imported report types for this date from the batchMap
-      const importedTypes = DAILY_REPORT_CONFIG
+      const importedTypes = UNIFIED_DAILY_REPORT_CONFIG
         .map((c) => c.key)
         .filter((key) => batchMap.has(`${dateStr}|${key}`));
 
-      // Authoritative evaluation via shared helper
-      const evaluation = evaluatePetpoojaReportStatus(dateStr, importedTypes, todayStr);
+      const evaluation = evaluateUnifiedDailyReportStatus(dateStr, importedTypes, todayStr);
 
       if (!evaluation.isFuture) {
         expectedDays += 1;
@@ -165,13 +205,12 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
 
       importedTotal += evaluation.importedCount;
 
-      const reportStatuses: DayReportStatus[] = DAILY_REPORT_CONFIG.map((cfg) => {
+      const reportStatuses: DayReportStatus[] = UNIFIED_DAILY_REPORT_CONFIG.map((cfg) => {
         const batch = batchMap.get(`${dateStr}|${cfg.key}`);
         const reportEval = evaluation.reports[cfg.key];
-
         return {
           key: cfg.key,
-          labelKey: cfg.labelKey,
+          labelKey: cfg.pillLabelKey,
           fullTitleKey: cfg.fullTitleKey,
           status: reportEval.status,
           batch,
@@ -196,13 +235,12 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
     return {
       days: dayList,
       totalImportedReports: importedTotal,
-      totalExpectedReports: expectedDays * DAILY_REPORT_CONFIG.length,
+      totalExpectedReports: expectedDays * UNIFIED_DAILY_REPORT_CONFIG.length,
       totalCompleteDays: completeTotal,
       expectedDaysCount: expectedDays,
     };
   }, [year, monthNumber, daysInMonth, todayStr, batchMap]);
 
-  // Weekday column labels (Mon .. Sun)
   const weekdays = [
     t('finance.sales.import.weekdays.mon'),
     t('finance.sales.import.weekdays.tue'),
@@ -212,6 +250,17 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
     t('finance.sales.import.weekdays.sat'),
     t('finance.sales.import.weekdays.sun'),
   ];
+
+  const formatModalDateTitle = (isoDate: string) => {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.toLocaleDateString(locale === 'hi' ? 'hi-IN' : 'en-US', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  };
 
   return (
     <Card className="border-stone-200 shadow-xs overflow-hidden">
@@ -247,7 +296,6 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
 
         {/* 2. Month Navigation & Summary Counters Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 mt-1 border-t border-stone-200/60">
-          {/* Month Navigator */}
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -280,7 +328,6 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
             {loading && <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-600 ml-1" />}
           </div>
 
-          {/* Dynamic Month Summary Badges */}
           <div className="flex items-center gap-2 text-xs flex-wrap">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-950 font-semibold shadow-2xs">
               <FileSpreadsheet className="h-3.5 w-3.5 text-amber-600" />
@@ -305,9 +352,89 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
         </div>
       </CardHeader>
 
-      <CardContent className="p-3 sm:p-4">
+      <CardContent className="p-3 sm:p-4 space-y-3">
+        {/* 2b. Start From Date (Catch-Up Strip) */}
+        {catchUp.length > 0 && (
+          <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 sm:p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-stone-800">
+                <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                <span>{t('finance.sales.import.catchUp.title')}</span>
+              </div>
+              <span className="text-[11px] text-stone-500">
+                {t('finance.sales.import.catchUp.subtitle')}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {catchUp.map((item) => {
+                const pillLabel = t(`finance.sales.import.${item.pillLabelKey}`);
+                const shortLocale = locale === 'hi' ? 'hi' : 'en';
+
+                if (item.isUpToDate) {
+                  const throughLabel = formatShortCalendarDate(item.upToDateThrough, shortLocale);
+                  return (
+                    <div
+                      key={item.key}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200/90 text-[11px] text-emerald-900"
+                    >
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                      <span className="font-bold">{pillLabel}:</span>
+                      <span className="font-semibold text-emerald-800">
+                        {t('finance.sales.import.catchUp.upToDate')}
+                      </span>
+                      {throughLabel && (
+                        <span className="text-emerald-700/80">
+                          ({t('finance.sales.import.catchUp.throughDate', { date: throughLabel })})
+                        </span>
+                      )}
+                    </div>
+                  );
+                }
+
+                const startLabel = formatShortCalendarDate(item.earliestMissingDate, shortLocale);
+                const countLabel =
+                  item.missingCount === 1
+                    ? t('finance.sales.import.catchUp.daySingle')
+                    : t('finance.sales.import.catchUp.daysCount', { count: item.missingCount });
+
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => item.earliestMissingDate && handleJumpToDate(item.earliestMissingDate)}
+                    title={
+                      startLabel
+                        ? t('finance.sales.import.catchUp.jumpHint', { date: startLabel })
+                        : undefined
+                    }
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer hover:shadow-xs active:scale-[0.98] ${
+                      highlightedDate === item.earliestMissingDate
+                        ? 'bg-amber-100 border-amber-400 text-amber-950 ring-1 ring-amber-400'
+                        : 'bg-rose-50/90 hover:bg-rose-100/80 border-rose-200 text-rose-950'
+                    }`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500 shrink-0" />
+                    <span className="font-bold">{pillLabel}:</span>
+                    <span className="font-semibold text-rose-800">
+                      {t('finance.sales.import.catchUp.fromDate', { date: startLabel })}
+                    </span>
+                    <span className="text-rose-700/90">
+                      ({countLabel}
+                      {item.isSingleDayOnly
+                        ? ` · ${t('finance.sales.import.catchUp.singleDayHint')}`
+                        : ''}
+                      )
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Weekday Column Headers */}
-        <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-1.5 sm:mb-2 text-center">
+        <div className="grid grid-cols-7 gap-1.5 sm:gap-2 text-center">
           {weekdays.map((wd, idx) => (
             <div
               key={idx}
@@ -318,39 +445,148 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
           ))}
         </div>
 
-        {/* =========================================================================
-            DESKTOP CALENDAR GRID (Hidden on mobile, visible on md and up)
-        ========================================================================== */}
+        {/* DESKTOP CALENDAR GRID */}
         <div className="hidden md:grid grid-cols-7 gap-2">
-          {/* Leading blank offset cells */}
           {Array.from({ length: startOffset }).map((_, idx) => (
             <div
               key={`offset-${idx}`}
-              className="min-h-[108px] rounded-xl bg-stone-50/40 border border-dashed border-stone-200/50"
+              className="min-h-[112px] rounded-xl bg-stone-50/40 border border-dashed border-stone-200/50"
             />
           ))}
 
-          {/* Month Day Cards */}
-          {days.map((day) => (
+          {days.map((day) => {
+            const isHighlighted = highlightedDate === day.dateStr;
+            return (
+              <div
+                key={day.dateStr}
+                onClick={() => setSelectedDay(day)}
+                className={`min-h-[112px] p-2 rounded-xl border transition-all flex flex-col justify-between cursor-pointer hover:border-amber-400 hover:shadow-xs ${
+                  isHighlighted
+                    ? 'border-amber-500 bg-amber-50/40 ring-2 ring-amber-400 shadow-xs'
+                    : day.isToday
+                    ? 'border-amber-400 bg-amber-50/20 ring-1 ring-amber-400'
+                    : day.isComplete
+                    ? 'border-emerald-200/80 bg-white hover:bg-emerald-50/10'
+                    : day.isFuture
+                    ? 'border-stone-200/60 bg-stone-50/30'
+                    : 'border-stone-200 bg-white'
+                }`}
+              >
+                {/* Day Card Header */}
+                <div className="flex items-center justify-between pb-1 border-b border-stone-100">
+                  <span
+                    className={`text-xs font-black ${
+                      day.isToday
+                        ? 'text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded-md font-mono'
+                        : day.isFuture
+                        ? 'text-stone-400'
+                        : 'text-stone-900'
+                    }`}
+                  >
+                    {day.dayNumber}
+                  </span>
+
+                  {day.isComplete ? (
+                    <Badge variant="success" className="h-4 px-1 text-[9px] font-bold bg-emerald-100 text-emerald-800 border-0">
+                      <Check className="h-2.5 w-2.5 mr-0.5" /> {UNIFIED_DAILY_REPORT_CONFIG.length}/{UNIFIED_DAILY_REPORT_CONFIG.length}
+                    </Badge>
+                  ) : day.isFuture ? (
+                    <span className="text-[10px] text-stone-300 font-bold">—</span>
+                  ) : (
+                    <span className="text-[10px] font-semibold text-rose-600">
+                      {day.importedCount}/{UNIFIED_DAILY_REPORT_CONFIG.length}
+                    </span>
+                  )}
+                </div>
+
+                {/* 5 Uniform 1-Word Report Pills (No Ellipsis Truncation) */}
+                <div className="flex flex-wrap gap-1 pt-1.5">
+                  {day.reports.map((r) => {
+                    const label = t(`finance.sales.import.${r.labelKey}`);
+
+                    if (r.status === 'imported') {
+                      return (
+                        <span
+                          key={r.key}
+                          title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusImported')})`}
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] leading-tight font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 whitespace-nowrap"
+                        >
+                          <Check className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
+                          <span>{label}</span>
+                        </span>
+                      );
+                    }
+
+                    if (r.status === 'pending') {
+                      return (
+                        <span
+                          key={r.key}
+                          title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusMissing')})`}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] leading-tight font-medium whitespace-nowrap ${
+                            day.isToday
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
+                              : 'bg-rose-50 text-rose-700 border border-rose-200/80'
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                              day.isToday ? 'bg-amber-500' : 'bg-rose-500'
+                            }`}
+                          />
+                          <span>{label}</span>
+                        </span>
+                      );
+                    }
+
+                    return (
+                      <span
+                        key={r.key}
+                        title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusFuture')})`}
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] leading-tight font-medium bg-stone-50 text-stone-400 border border-stone-100 whitespace-nowrap"
+                      >
+                        <span className="text-stone-300 font-bold shrink-0 text-[10px]">—</span>
+                        <span>{label}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* MOBILE CALENDAR GRID */}
+        <div className="grid md:hidden grid-cols-7 gap-1 sm:gap-1.5">
+          {Array.from({ length: startOffset }).map((_, idx) => (
             <div
-              key={day.dateStr}
-              onClick={() => setSelectedDay(day)}
-              className={`min-h-[108px] p-2 rounded-xl border transition-all flex flex-col justify-between cursor-pointer hover:border-amber-400 hover:shadow-xs ${
-                day.isToday
-                  ? 'border-amber-400 bg-amber-50/20 ring-1 ring-amber-400'
-                  : day.isComplete
-                  ? 'border-emerald-200/80 bg-white hover:bg-emerald-50/10'
-                  : day.isFuture
-                  ? 'border-stone-200/60 bg-stone-50/30'
-                  : 'border-stone-200 bg-white'
-              }`}
-            >
-              {/* Day Card Header */}
-              <div className="flex items-center justify-between pb-1 border-b border-stone-100">
+              key={`offset-mobile-${idx}`}
+              className="h-14 sm:h-16 rounded-xl bg-stone-50/40 border border-dashed border-stone-200/50"
+            />
+          ))}
+
+          {days.map((day) => {
+            const isHighlighted = highlightedDate === day.dateStr;
+            return (
+              <button
+                type="button"
+                key={`mobile-${day.dateStr}`}
+                onClick={() => setSelectedDay(day)}
+                className={`h-14 sm:h-16 p-1 rounded-xl border flex flex-col items-center justify-between transition-transform active:scale-95 touch-manipulation cursor-pointer ${
+                  isHighlighted
+                    ? 'border-amber-500 bg-amber-50/60 ring-2 ring-amber-400'
+                    : day.isToday
+                    ? 'border-amber-400 bg-amber-50/40 ring-1 ring-amber-400'
+                    : day.isComplete
+                    ? 'border-emerald-200 bg-emerald-50/20'
+                    : day.isFuture
+                    ? 'border-stone-200/60 bg-stone-50/30'
+                    : 'border-stone-200 bg-white'
+                }`}
+              >
                 <span
-                  className={`text-xs font-black ${
+                  className={`text-xs font-black leading-none ${
                     day.isToday
-                      ? 'text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded-md font-mono'
+                      ? 'text-amber-700 bg-amber-100 px-1 py-0.2 rounded font-mono'
                       : day.isFuture
                       ? 'text-stone-400'
                       : 'text-stone-900'
@@ -359,146 +595,35 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                   {day.dayNumber}
                 </span>
 
-                {day.isComplete ? (
-                  <Badge variant="success" className="h-4 px-1 text-[9px] font-bold bg-emerald-100 text-emerald-800 border-0">
-                    <Check className="h-2.5 w-2.5 mr-0.5" /> {DAILY_REPORT_CONFIG.length}/{DAILY_REPORT_CONFIG.length}
-                  </Badge>
-                ) : day.isFuture ? (
-                  <span className="text-[10px] text-stone-300 font-bold">—</span>
-                ) : (
-                  <span className="text-[10px] font-semibold text-rose-600">
-                    {day.importedCount}/{DAILY_REPORT_CONFIG.length}
-                  </span>
-                )}
-              </div>
-
-              {/* 4 Report Status Indicators (2x2 Compact Grid) */}
-              <div className="grid grid-cols-2 gap-1 pt-1.5">
-                {day.reports.map((r) => {
-                  const label = t(`finance.sales.import.${r.labelKey}`);
-
-                  if (r.status === 'imported') {
+                {/* 5 Status Dots */}
+                <div className="flex items-center justify-center gap-0.5 py-1">
+                  {day.reports.map((r) => {
+                    let dotColor = 'bg-stone-300';
+                    if (r.status === 'imported') {
+                      dotColor = 'bg-emerald-500';
+                    } else if (r.status === 'pending') {
+                      dotColor = day.isToday ? 'bg-amber-500' : 'bg-rose-500';
+                    }
                     return (
                       <span
                         key={r.key}
-                        title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusImported')})`}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 truncate"
-                      >
-                        <Check className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
-                        <span className="truncate">{label}</span>
-                      </span>
+                        className={`h-1.5 w-1.5 rounded-full ${dotColor}`}
+                        title={t(`finance.sales.import.${r.labelKey}`)}
+                      />
                     );
-                  }
+                  })}
+                </div>
 
-                  if (r.status === 'pending') {
-                    return (
-                      <span
-                        key={r.key}
-                        title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusMissing')})`}
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium truncate ${
-                          day.isToday
-                            ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
-                            : 'bg-rose-50 text-rose-700 border border-rose-200/80'
-                        }`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                            day.isToday ? 'bg-amber-500' : 'bg-rose-500'
-                          }`}
-                        />
-                        <span className="truncate">{label}</span>
-                      </span>
-                    );
-                  }
-
-                  // Future date (neutral grey with dash)
-                  return (
-                    <span
-                      key={r.key}
-                      title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusFuture')})`}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-stone-50 text-stone-400 border border-stone-100 truncate"
-                    >
-                      <span className="text-stone-300 font-bold shrink-0 text-[10px]">—</span>
-                      <span className="truncate">{label}</span>
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* =========================================================================
-            MOBILE CALENDAR GRID (Visible on sm/xs, hidden on md and up)
-        ========================================================================== */}
-        <div className="grid md:hidden grid-cols-7 gap-1 sm:gap-1.5">
-          {/* Leading blank offset cells */}
-          {Array.from({ length: startOffset }).map((_, idx) => (
-            <div
-              key={`offset-mobile-${idx}`}
-              className="h-14 sm:h-16 rounded-xl bg-stone-50/40 border border-dashed border-stone-200/50"
-            />
-          ))}
-
-          {/* Month Day Cells */}
-          {days.map((day) => (
-            <button
-              type="button"
-              key={`mobile-${day.dateStr}`}
-              onClick={() => setSelectedDay(day)}
-              className={`h-14 sm:h-16 p-1 rounded-xl border flex flex-col items-center justify-between transition-transform active:scale-95 touch-manipulation cursor-pointer ${
-                day.isToday
-                  ? 'border-amber-400 bg-amber-50/40 ring-1 ring-amber-400'
-                  : day.isComplete
-                  ? 'border-emerald-200 bg-emerald-50/20'
-                  : day.isFuture
-                  ? 'border-stone-200/60 bg-stone-50/30'
-                  : 'border-stone-200 bg-white'
-              }`}
-            >
-              <span
-                className={`text-xs font-black leading-none ${
-                  day.isToday
-                    ? 'text-amber-700 bg-amber-100 px-1 py-0.2 rounded font-mono'
-                    : day.isFuture
-                    ? 'text-stone-400'
-                    : 'text-stone-900'
-                }`}
-              >
-                {day.dayNumber}
-              </span>
-
-              {/* 4 Tiny Status Indicators Dots in a compact row */}
-              <div className="flex items-center justify-center gap-0.5 sm:gap-1 py-1">
-                {day.reports.map((r) => {
-                  let dotColor = 'bg-stone-300';
-                  if (r.status === 'imported') {
-                    dotColor = 'bg-emerald-500';
-                  } else if (r.status === 'pending') {
-                    dotColor = day.isToday ? 'bg-amber-500' : 'bg-rose-500';
-                  }
-                  return (
-                    <span
-                      key={r.key}
-                      className={`h-1.5 w-1.5 sm:h-2 sm:w-2 rounded-full ${dotColor}`}
-                      title={t(`finance.sales.import.${r.labelKey}`)}
-                    />
-                  );
-                })}
-              </div>
-
-              {/* Bottom tiny completion tag */}
-              <span className="text-[8px] sm:text-[9px] font-bold text-stone-500 leading-none">
-                {day.isComplete ? '✓' : day.isFuture ? '—' : `${day.importedCount}/${DAILY_REPORT_CONFIG.length}`}
-              </span>
-            </button>
-          ))}
+                <span className="text-[8px] sm:text-[9px] font-bold text-stone-500 leading-none">
+                  {day.isComplete ? '✓' : day.isFuture ? '—' : `${day.importedCount}/${UNIFIED_DAILY_REPORT_CONFIG.length}`}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </CardContent>
 
-      {/* =========================================================================
-          DATE DETAILS MODAL / INSPECTOR (Responsive for Mobile & Desktop click)
-      ========================================================================== */}
+      {/* POLISHED DAY STATUS MODAL (All 5 Reports, Clean Non-Truncated Titles) */}
       {selectedDay && (
         <div
           role="dialog"
@@ -513,11 +638,7 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
               <div>
                 <h3 className="text-base font-black text-stone-900">
                   {t('finance.sales.import.mobileModalTitle', {
-                    date: new Date(selectedDay.dateStr).toLocaleDateString(locale === 'hi' ? 'hi-IN' : 'en-US', {
-                      day: 'numeric',
-                      month: 'long',
-                      year: 'numeric',
-                    }),
+                    date: formatModalDateTitle(selectedDay.dateStr),
                   })}
                 </h3>
                 <p className="text-xs text-stone-500 mt-0.5">
@@ -531,13 +652,13 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
               <button
                 type="button"
                 onClick={() => setSelectedDay(null)}
+                aria-label={t('finance.sales.import.close')}
                 className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* 4 Reports Status List */}
             <div className="space-y-2.5">
               {selectedDay.reports.map((r) => {
                 const label = t(`finance.sales.import.${r.labelKey}`);
@@ -556,17 +677,34 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                         : 'bg-stone-50/40 border-stone-200/60 text-stone-500'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <strong className="text-xs font-bold text-stone-900 truncate">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong className="text-xs font-bold text-stone-900 leading-snug">
                           {fullTitle}
                         </strong>
-                        <span className="text-[10px] text-stone-400 font-mono">({label})</span>
+                        <span className="text-[10px] text-stone-400 font-mono shrink-0">({label})</span>
                       </div>
                       {r.batch && (
-                        <p className="text-[11px] text-stone-500 font-mono truncate mt-0.5" title={r.batch.file_name}>
-                          {r.batch.file_name} • {r.batch.record_count} records {r.batch.total_net_sales ? `• ${formatINR(r.batch.total_net_sales)}` : ''}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-[11px] text-stone-500">
+                          <span
+                            className="font-mono truncate max-w-[180px]"
+                            title={r.batch.file_name}
+                          >
+                            {r.batch.file_name}
+                          </span>
+                          <span>•</span>
+                          <span>
+                            {t('finance.sales.import.recordsCount', { count: r.batch.record_count })}
+                          </span>
+                          {r.batch.total_net_sales !== undefined && r.batch.total_net_sales > 0 && (
+                            <>
+                              <span>•</span>
+                              <span className="font-semibold text-stone-700">
+                                {formatINR(r.batch.total_net_sales)}
+                              </span>
+                            </>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -614,4 +752,8 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
       )}
     </Card>
   );
+}
+
+function prevPad(n: number): string {
+  return String(n).padStart(2, '0');
 }

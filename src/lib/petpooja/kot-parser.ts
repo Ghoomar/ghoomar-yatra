@@ -24,6 +24,8 @@ export interface ParsedKotItem {
 export interface KotParseResult {
   reportType: 'KOT_ITEMWISE';
   businessDate: string;
+  businessDates: string[];
+  isMultiDay: boolean;
   fileChecksum: string;
   recordCount: number;
   totalNetSales: number;
@@ -33,6 +35,8 @@ export interface KotParseResult {
     uniqueKots: number;
     successCount: number;
     cancelledCount: number;
+    businessDates: string[];
+    isMultiDay: boolean;
   };
   data: ParsedKotItem[];
 }
@@ -118,7 +122,6 @@ export function parseKotItemwiseSheetRows(
   });
 
   const headerBusinessDate = extractHeaderBusinessDate(sheetRows);
-  let resolvedBusinessDate = headerBusinessDate;
 
   const parsedRows: Omit<ParsedKotItem, 'line_index'>[] = [];
   const derivedDates = new Set<string>();
@@ -134,11 +137,8 @@ export function parseKotItemwiseSheetRows(
 
     const punchRaw = row[col.punchTime ?? 8];
     const punchParsed = parsePetpoojaIstTimestamp(punchRaw);
-    derivedDates.add(punchParsed.businessDate);
-
-    if (!resolvedBusinessDate) {
-      resolvedBusinessDate = punchParsed.businessDate;
-    }
+    const rowBusinessDate = punchParsed.businessDate || headerBusinessDate;
+    derivedDates.add(rowBusinessDate);
 
     const preparedRaw = col.preparedTime !== undefined ? row[col.preparedTime] : null;
     let preparedIso: string | null = null;
@@ -171,7 +171,7 @@ export function parseKotItemwiseSheetRows(
     const serverNameRaw = col.serverName !== undefined ? String(row[col.serverName] ?? '').trim() : '';
 
     parsedRows.push({
-      business_date: headerBusinessDate || punchParsed.businessDate,
+      business_date: rowBusinessDate,
       kot_id: kotIdRaw,
       order_type: orderTypeRaw || null,
       table_no: tableNoRaw || null,
@@ -186,19 +186,18 @@ export function parseKotItemwiseSheetRows(
     });
   }
 
-  if (!resolvedBusinessDate) {
-    throw new Error(`Unable to determine business date from KOT Itemwise report (${fileName}).`);
+  const businessDates = Array.from(derivedDates).filter(Boolean).sort();
+  const resolvedBusinessDate = businessDates[0] || headerBusinessDate;
+
+  if (!resolvedBusinessDate || parsedRows.length === 0) {
+    throw new Error(`Unable to determine business date or rows from KOT Itemwise report (${fileName}).`);
   }
 
-  if (!headerBusinessDate && derivedDates.size > 1) {
-    throw new Error(`MULTI_DAY_KOT_UNSUPPORTED: found multiple business dates (${Array.from(derivedDates).join(', ')})`);
-  }
-
-  // Guardrail 3: assign deterministic line_index within each natural key group
+  // Guardrail 3: assign deterministic line_index within each natural key group per business_date
   // matching uq_sales_kot_items_natural: (business_date, kot_id, item_name, punch_time, item_status, line_index)
   const groupCounter = new Map<string, number>();
   const data: ParsedKotItem[] = parsedRows.map((row) => {
-    const bDate = resolvedBusinessDate;
+    const bDate = row.business_date;
     const key = `${bDate}__${row.kot_id}__${row.item_name}__${row.punch_time}__${row.item_status}`;
     const lineIndex = groupCounter.get(key) ?? 0;
     groupCounter.set(key, lineIndex + 1);
@@ -219,6 +218,8 @@ export function parseKotItemwiseSheetRows(
   return {
     reportType: 'KOT_ITEMWISE',
     businessDate: resolvedBusinessDate,
+    businessDates,
+    isMultiDay: businessDates.length > 1,
     fileChecksum,
     recordCount: data.length,
     totalNetSales: totalGrossSales,
@@ -228,6 +229,8 @@ export function parseKotItemwiseSheetRows(
       uniqueKots,
       successCount: successRows.length,
       cancelledCount: cancelledRows.length,
+      businessDates,
+      isMultiDay: businessDates.length > 1,
     },
     data,
   };

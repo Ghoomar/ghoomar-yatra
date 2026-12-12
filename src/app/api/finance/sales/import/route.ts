@@ -1,14 +1,30 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
 import { hasPermission } from '@/lib/rbac';
-import { parsePetpoojaBuffer } from '@/lib/petpooja/parser';
+import { parsePetpoojaBuffer, groupParseResultByBusinessDate } from '@/lib/petpooja/parser';
 import { loadMenuMasterLookupFromDb, resolveItemCategory, normalizeItemName, isOpenItemDescription } from '@/lib/petpooja/matcher';
 import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 import { marketingError } from '@/lib/marketing/http';
 import { runAutoGradingForDate } from '@/lib/forecasting/auto-grade';
 import { reapplyManualBillEditsForDate } from '@/lib/sales/manual-bill-edits';
+import { partitionDatesByExisting } from '@/lib/sales/petpooja-completeness';
+
+type ImportConflictMode = 'fail' | 'missing_only' | 'overwrite';
+
+function derivePerDateRequestId(baseUuid: string, businessDate: string): string {
+  const hex = crypto.createHash('sha256').update(`${baseUuid}:${businessDate}`).digest('hex');
+  // Format as valid RFC-4122 v4-compatible UUID
+  const part1 = hex.slice(0, 8);
+  const part2 = hex.slice(8, 12);
+  const part3 = `4${hex.slice(13, 16)}`;
+  const variantNibble = ['8', '9', 'a', 'b'][parseInt(hex[16], 16) % 4];
+  const part4 = `${variantNibble}${hex.slice(17, 20)}`;
+  const part5 = hex.slice(20, 32);
+  return `${part1}-${part2}-${part3}-${part4}-${part5}`;
+}
 
 async function backfillKotOrderLinksForDate(businessDate: string): Promise<void> {
   const admin = createAdminClient();
@@ -68,6 +84,12 @@ export async function POST(request: NextRequest) {
     const file = formData.get('file') as File | null;
     const overwriteStr = formData.get('overwrite');
     const overwrite = overwriteStr === 'true' || overwriteStr === '1';
+    const conflictModeRaw = String(formData.get('conflict_mode') || '').trim();
+    const conflictMode: ImportConflictMode = overwrite
+      ? 'overwrite'
+      : conflictModeRaw === 'missing_only' || conflictModeRaw === 'overwrite'
+      ? conflictModeRaw
+      : 'fail';
 
     if (!file) {
       return NextResponse.json({ error: 'No file uploaded.' }, { status: 400 });
@@ -76,61 +98,23 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    // 1. Parse buffer using Petpooja parser
+    // 1. Parse buffer using Petpooja parser (multi-day enabled for row-level reports)
     let parseResult;
     try {
-      parseResult = parsePetpoojaBuffer(buffer, file.name);
+      parseResult = parsePetpoojaBuffer(buffer, file.name, { allowMultiDay: true });
     } catch (parseErr: any) {
-      return NextResponse.json({ error: parseErr.message || 'Failed to parse file.' }, { status: 400 });
+      const msg = parseErr?.message || 'Failed to parse file.';
+      if (msg.includes('MULTI_DAY_EXECUTIVE_SUMMARY_UNSUPPORTED')) {
+        return NextResponse.json(
+          { code: 'MULTI_DAY_EXECUTIVE_SUMMARY_UNSUPPORTED', error: msg },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({ error: msg }, { status: 400 });
     }
 
     const { reportType, businessDate, fileChecksum, recordCount, totalNetSales, totalGrossSales, metadata, data } =
       parseResult;
-
-    // Orders replacement and all dependent taxi/loyalty changes commit together.
-    // Fail closed if the separately approved database migration is unavailable.
-    if (reportType === 'ORDERS_MASTER') {
-      if (!user) return NextResponse.json({code: 'AUTH_REQUIRED'}, {status: 401});
-      const requestId = formData.get('request_id');
-      if (typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId)) return NextResponse.json({code: 'INVALID_REQUEST'}, {status: 400});
-      const {data: result, error} = await supabase.rpc('marketing_orders_import', {
-        p_request: requestId,
-        p_data: {action: 'REPLACE', business_date: businessDate, file_name: file.name, checksum: fileChecksum,
-          metadata, orders: data, overwrite, expected_revision: Number(formData.get('expected_revision') || '0')},
-      });
-      if (error) return marketingError(error);
-
-      // Re-apply Admin manual bill overrides (so re-importing CSV never erases manual fixes) before auto-grading
-      if (!result?.code) {
-        try {
-          await reapplyManualBillEditsForDate(businessDate);
-          await backfillKotOrderLinksForDate(businessDate);
-          await runAutoGradingForDate(supabase, businessDate);
-        } catch (gradeErr) {
-          console.error('Auto-grading on ORDERS_MASTER import error:', gradeErr);
-        }
-      }
-
-      return NextResponse.json(result, {status: result?.code ? 409 : 200});
-    }
-
-    // Enforce auth/RBAC finance.sales for KOT_ITEMWISE
-    if (reportType === 'KOT_ITEMWISE') {
-      if (!callerAuth) {
-        return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
-      }
-      if (
-        !callerAuth.isAdmin &&
-        !hasPermission(callerAuth.roleName, callerAuth.permissionCodes, 'finance.sales')
-      ) {
-        return NextResponse.json(
-          { error: 'Forbidden: finance.sales permission required.' },
-          { status: 403 }
-        );
-      }
-    }
-
-    const db = reportType === 'KOT_ITEMWISE' ? createAdminClient() : supabase;
 
     // 1b. Discontinue manual HOURLY_ITEM_SALES import
     if (reportType === 'HOURLY_ITEM_SALES') {
@@ -142,7 +126,673 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // 2. Duplicate Detection Check
+    // 1c. Row-level multi-day-capable reports: ORDERS_MASTER, ITEM_ORDER_DETAILS, KOT_ITEMWISE
+    if (
+      reportType === 'ORDERS_MASTER' ||
+      reportType === 'ITEM_ORDER_DETAILS' ||
+      reportType === 'KOT_ITEMWISE'
+    ) {
+      const dateGroups = groupParseResultByBusinessDate(parseResult);
+      const allDates = dateGroups.map((g) => g.businessDate);
+      if (allDates.length === 0) {
+        return NextResponse.json({ error: 'No valid dated rows found in the uploaded file.' }, { status: 400 });
+      }
+      const isMultiDay = allDates.length > 1;
+
+      if (reportType === 'ORDERS_MASTER') {
+        if (!user) return NextResponse.json({ code: 'AUTH_REQUIRED' }, { status: 401 });
+        const requestId = formData.get('request_id');
+        if (typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId)) {
+          return NextResponse.json({ code: 'INVALID_REQUEST' }, { status: 400 });
+        }
+
+        // Single-day ORDERS_MASTER preserves exact legacy marketing_orders_import RPC flow
+        if (!isMultiDay && conflictMode !== 'missing_only') {
+          const singleDate = allDates[0];
+          const { data: result, error } = await supabase.rpc('marketing_orders_import', {
+            p_request: requestId,
+            p_data: {
+              action: 'REPLACE',
+              business_date: singleDate,
+              file_name: file.name,
+              checksum: fileChecksum,
+              metadata,
+              orders: dateGroups[0].data,
+              overwrite: conflictMode === 'overwrite',
+              expected_revision: Number(formData.get('expected_revision') || '0'),
+            },
+          });
+          if (error) return marketingError(error);
+
+          if (!result?.code) {
+            try {
+              await reapplyManualBillEditsForDate(singleDate);
+              await backfillKotOrderLinksForDate(singleDate);
+              await runAutoGradingForDate(supabase, singleDate);
+            } catch (gradeErr) {
+              console.error('Auto-grading on ORDERS_MASTER import error:', gradeErr);
+            }
+          }
+
+          return NextResponse.json(result, { status: result?.code ? 409 : 200 });
+        }
+
+        // Multi-day ORDERS_MASTER: batched existing batch check + per-date atomic RPC
+        const admin = createAdminClient();
+        const { data: existingBatches } = await admin
+          .from('sales_import_batches')
+          .select('id, file_name, file_checksum, business_date, report_type, created_at, total_net_sales, revision')
+          .eq('report_type', 'ORDERS_MASTER')
+          .in('business_date', allDates);
+
+        const existingByDate = new Map((existingBatches || []).map((b: any) => [b.business_date, b]));
+        const { existingDates, missingDates } = partitionDatesByExisting(allDates, existingByDate.keys());
+
+        if (existingDates.length > 0 && conflictMode === 'fail') {
+          return NextResponse.json(
+            {
+              isDuplicate: true,
+              isMultiDayConflict: isMultiDay,
+              reportType,
+              totalDates: allDates.length,
+              existingDates,
+              missingDates,
+              existingBatches: existingBatches || [],
+              existingBatch: existingBatches?.[0] || null,
+              message: `Orders Master overlaps ${existingDates.length} already-imported date(s) (${existingDates.join(', ')}).`,
+            },
+            { status: 409 }
+          );
+        }
+
+        const targetGroups =
+          conflictMode === 'missing_only'
+            ? dateGroups.filter((g) => !existingByDate.has(g.businessDate))
+            : dateGroups;
+
+        if (targetGroups.length === 0) {
+          return NextResponse.json({
+            success: true,
+            skippedAll: true,
+            reportType,
+            isMultiDay,
+            businessDate: allDates[0],
+            importedDates: [],
+            skippedDates: existingDates,
+            recordCount: 0,
+            totalNetSales: 0,
+            totalGrossSales: 0,
+            batches: [],
+            message: `All ${existingDates.length} date(s) in ${file.name} were already imported and skipped.`,
+          });
+        }
+
+        const targetDates = targetGroups.map((g) => g.businessDate);
+        const { data: revRows } = await admin
+          .from('sales_import_revisions')
+          .select('business_date, revision')
+          .in('business_date', targetDates);
+
+        const revByDate = new Map<string, number>();
+        for (const r of revRows || []) {
+          const prev = revByDate.get(r.business_date) ?? 0;
+          if (Number(r.revision) > prev) revByDate.set(r.business_date, Number(r.revision));
+        }
+
+        const createdBatches: any[] = [];
+        let totalImportedRecords = 0;
+        let sumNetSales = 0;
+        let sumGrossSales = 0;
+
+        for (const g of targetGroups) {
+          const perDateReqId =
+            targetGroups.length === 1 && !isMultiDay
+              ? requestId
+              : derivePerDateRequestId(requestId, g.businessDate);
+          const expectedRev = revByDate.get(g.businessDate) ?? 0;
+
+          const { data: result, error } = await supabase.rpc('marketing_orders_import', {
+            p_request: perDateReqId,
+            p_data: {
+              action: 'REPLACE',
+              business_date: g.businessDate,
+              file_name: file.name,
+              checksum: fileChecksum,
+              metadata: { ...metadata, businessDates: [g.businessDate], splitFromMultiDay: isMultiDay },
+              orders: g.data,
+              overwrite: conflictMode === 'overwrite',
+              expected_revision: expectedRev,
+            },
+          });
+          if (error) return marketingError(error);
+          if (result?.code) {
+            return NextResponse.json(result, { status: 409 });
+          }
+
+          try {
+            await reapplyManualBillEditsForDate(g.businessDate);
+            await backfillKotOrderLinksForDate(g.businessDate);
+            await runAutoGradingForDate(supabase, g.businessDate);
+          } catch (gradeErr) {
+            console.error(`Auto-grading on ORDERS_MASTER import (${g.businessDate}) error:`, gradeErr);
+          }
+
+          if (result?.batch) createdBatches.push(result.batch);
+          totalImportedRecords += g.recordCount;
+          sumNetSales += g.totalNetSales;
+          sumGrossSales += g.totalGrossSales;
+        }
+
+        const importedDates = targetGroups.map((g) => g.businessDate);
+        const skippedDates = conflictMode === 'missing_only' ? existingDates : [];
+
+        return NextResponse.json({
+          success: true,
+          reportType,
+          isMultiDay,
+          businessDate: importedDates[0],
+          importedDates,
+          skippedDates,
+          recordCount: totalImportedRecords,
+          totalNetSales: Math.round(sumNetSales * 100) / 100,
+          totalGrossSales: Math.round(sumGrossSales * 100) / 100,
+          batch: createdBatches[0] || null,
+          batches: createdBatches,
+          message: `Successfully imported ${totalImportedRecords} orders across ${importedDates.length} day(s) from ${file.name}.`,
+        });
+      }
+
+      // KOT_ITEMWISE RBAC enforcement
+      if (reportType === 'KOT_ITEMWISE') {
+        if (!callerAuth) {
+          return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
+        }
+        if (
+          !callerAuth.isAdmin &&
+          !hasPermission(callerAuth.roleName, callerAuth.permissionCodes, 'finance.sales')
+        ) {
+          return NextResponse.json(
+            { error: 'Forbidden: finance.sales permission required.' },
+            { status: 403 }
+          );
+        }
+      }
+
+      const db = reportType === 'KOT_ITEMWISE' ? createAdminClient() : supabase;
+
+      // Single batched duplicate check across all dates in file
+      const { data: existingBatches } = await db
+        .from('sales_import_batches')
+        .select('id, file_name, file_checksum, business_date, report_type, created_at, total_net_sales')
+        .eq('report_type', reportType)
+        .in('business_date', allDates);
+
+      const existingByDate = new Map((existingBatches || []).map((b: any) => [b.business_date, b]));
+      const { existingDates, missingDates } = partitionDatesByExisting(allDates, existingByDate.keys());
+
+      if (existingDates.length > 0 && conflictMode === 'fail') {
+        if (!isMultiDay) {
+          const existingBatch = existingBatches?.[0];
+          return NextResponse.json(
+            {
+              isDuplicate: true,
+              isMultiDayConflict: false,
+              reportType,
+              totalDates: 1,
+              existingDates,
+              missingDates,
+              message: `A ${reportType} report for ${existingDates[0]} was already imported (${existingBatch?.file_name || 'previous batch'} on ${new Date(
+                existingBatch?.created_at || Date.now()
+              ).toLocaleDateString()}). Set overwrite=true to replace it.`,
+              existingBatch,
+            },
+            { status: 409 }
+          );
+        }
+        return NextResponse.json(
+          {
+            isDuplicate: true,
+            isMultiDayConflict: true,
+            reportType,
+            totalDates: allDates.length,
+            existingDates,
+            missingDates,
+            existingBatches: existingBatches || [],
+            existingBatch: existingBatches?.[0] || null,
+            message: `${reportType} overlaps ${existingDates.length} already-imported date(s) (${existingDates.join(', ')}).`,
+          },
+          { status: 409 }
+        );
+      }
+
+      const targetGroups =
+        conflictMode === 'missing_only'
+          ? dateGroups.filter((g) => !existingByDate.has(g.businessDate))
+          : dateGroups;
+
+      if (targetGroups.length === 0) {
+        return NextResponse.json({
+          success: true,
+          skippedAll: true,
+          reportType,
+          isMultiDay,
+          businessDate: allDates[0],
+          importedDates: [],
+          skippedDates: existingDates,
+          recordCount: 0,
+          totalNetSales: 0,
+          totalGrossSales: 0,
+          batches: [],
+          message: `All ${existingDates.length} date(s) in ${file.name} were already imported and skipped.`,
+        });
+      }
+
+      const targetDates = targetGroups.map((g) => g.businessDate);
+
+      if (reportType === 'ITEM_ORDER_DETAILS') {
+        const lookup = await loadMenuMasterLookupFromDb(supabase);
+        const unmappedItemsMap = new Map<string, number>();
+        const createdBatches: any[] = [];
+        let totalImportedRecords = 0;
+        let sumNetSales = 0;
+        let sumGrossSales = 0;
+
+        for (const g of targetGroups) {
+          const existingBatch = existingByDate.get(g.businessDate);
+          if (existingBatch && conflictMode === 'overwrite') {
+            await db.from('sales_import_batches').delete().eq('id', existingBatch.id);
+          }
+
+          const { data: newBatch, error: batchErr } = await db
+            .from('sales_import_batches')
+            .insert({
+              report_type: reportType,
+              business_date: g.businessDate,
+              file_name: file.name,
+              file_checksum: fileChecksum,
+              record_count: g.recordCount,
+              total_net_sales: g.totalNetSales,
+              total_gross_sales: g.totalGrossSales,
+              raw_metadata: { ...metadata, businessDates: [g.businessDate], splitFromMultiDay: isMultiDay },
+              imported_by: callerAuth?.user?.id || user?.id || null,
+            })
+            .select()
+            .single();
+
+          if (batchErr) {
+            return NextResponse.json({ error: `Failed to create batch: ${batchErr.message}` }, { status: 500 });
+          }
+
+          const itemsPayload = g.data.map((item: any) => {
+            const resolution = resolveItemCategory(item.item_name, lookup);
+            if (!resolution.isMatched || resolution.category === 'Uncategorized') {
+              const cleanName = item.item_name.trim();
+              if (!isOpenItemDescription(cleanName, item.raw_category, item.raw_group_name)) {
+                if (!unmappedItemsMap.has(cleanName)) {
+                  unmappedItemsMap.set(cleanName, Number(item.unit_price) || 0);
+                }
+              }
+            }
+            return {
+              batch_id: newBatch.id,
+              business_date: g.businessDate,
+              order_timestamp: item.order_timestamp,
+              hour_of_day: item.hour_of_day,
+              invoice_no: item.invoice_no,
+              payment_type: item.payment_type,
+              order_type: item.order_type,
+              area: item.area,
+              table_no: item.table_no,
+              server_name: item.server_name,
+              captain_name: item.captain_name,
+              covers: item.covers,
+              item_name: item.item_name,
+              variation: item.variation,
+              parent_category: resolution.parentCategory,
+              category: resolution.category,
+              raw_group_name: item.raw_group_name,
+              raw_category: item.raw_category,
+              unit_price: item.unit_price,
+              quantity: item.quantity,
+              subtotal: item.subtotal,
+              discount_amount: item.discount_amount,
+              tax_amount: item.tax_amount,
+              net_sales: item.net_sales,
+              final_total: item.final_total,
+              status: item.status,
+              customer_phone: item.customer_phone,
+              customer_name: item.customer_name,
+            };
+          });
+
+          try {
+            for (let i = 0; i < itemsPayload.length; i += 100) {
+              const chunk = itemsPayload.slice(i, i + 100);
+              const { error: insErr } = await supabase.from('sales_order_items').insert(chunk);
+              if (insErr) {
+                throw new Error(`Failed to insert detailed order items: ${insErr.message}`);
+              }
+            }
+          } catch (err) {
+            await db.from('sales_import_batches').delete().eq('id', newBatch.id);
+            throw err;
+          }
+
+          // Derive and synchronize sales_hourly_items for g.businessDate
+          const hourlyAggregationMap = new Map<
+            string,
+            {
+              hour_of_day: number;
+              hour_label: string;
+              item_name: string;
+              parent_category: string;
+              category: string;
+              unit_price: number;
+              total_subtotal: number;
+              quantity: number;
+              net_amount: number;
+              discount_amount: number;
+              tax_amount: number;
+              total_sales: number;
+              net_sales: number;
+            }
+          >();
+
+          for (const item of itemsPayload) {
+            if (item.status && item.status !== 'Success') continue;
+            const h = item.hour_of_day ?? 12;
+            const displayH = h % 12 === 0 ? 12 : h % 12;
+            const displayMeridiem = h >= 12 ? 'PM' : 'AM';
+            const hourLabel = `${String(displayH).padStart(2, '0')}:00 ${displayMeridiem}`;
+            const key = `${h}__${item.item_name}__${item.parent_category}__${item.category}`;
+
+            const existing = hourlyAggregationMap.get(key);
+            if (existing) {
+              existing.quantity += Number(item.quantity) || 0;
+              existing.total_subtotal += (Number(item.quantity) || 0) * (Number(item.unit_price) || 0);
+              existing.net_amount += Number(item.net_sales) || 0;
+              existing.discount_amount += Number(item.discount_amount) || 0;
+              existing.tax_amount += Number(item.tax_amount) || 0;
+              existing.total_sales += Number(item.final_total) || 0;
+              existing.net_sales += Number(item.net_sales) || 0;
+            } else {
+              hourlyAggregationMap.set(key, {
+                hour_of_day: h,
+                hour_label: hourLabel,
+                item_name: item.item_name,
+                parent_category: item.parent_category,
+                category: item.category,
+                unit_price: Number(item.unit_price) || 0,
+                total_subtotal: (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
+                quantity: Number(item.quantity) || 0,
+                net_amount: Number(item.net_sales) || 0,
+                discount_amount: Number(item.discount_amount) || 0,
+                tax_amount: Number(item.tax_amount) || 0,
+                total_sales: Number(item.final_total) || 0,
+                net_sales: Number(item.net_sales) || 0,
+              });
+            }
+          }
+
+          await supabase.from('sales_hourly_items').delete().eq('business_date', g.businessDate);
+
+          const derivedHourlyPayload = Array.from(hourlyAggregationMap.values()).map((row) => ({
+            batch_id: newBatch.id,
+            business_date: g.businessDate,
+            hour_of_day: row.hour_of_day,
+            hour_label: row.hour_label,
+            item_name: row.item_name,
+            parent_category: row.parent_category,
+            category: row.category,
+            unit_price: row.quantity > 0 ? Math.round((row.total_subtotal / row.quantity) * 100) / 100 : row.unit_price,
+            quantity: row.quantity,
+            net_amount: Math.round(row.net_amount * 100) / 100,
+            discount_amount: Math.round(row.discount_amount * 100) / 100,
+            tax_amount: Math.round(row.tax_amount * 100) / 100,
+            total_sales: Math.round(row.total_sales * 100) / 100,
+            net_sales: Math.round(row.net_sales * 100) / 100,
+          }));
+
+          for (let i = 0; i < derivedHourlyPayload.length; i += 100) {
+            const chunk = derivedHourlyPayload.slice(i, i + 100);
+            const { error: hInsErr } = await supabase.from('sales_hourly_items').insert(chunk);
+            if (hInsErr) {
+              console.error('Failed to insert derived hourly items:', hInsErr);
+            }
+          }
+
+          try {
+            await reapplyManualBillEditsForDate(g.businessDate);
+            await runAutoGradingForDate(supabase, g.businessDate);
+          } catch (gradeErr) {
+            console.error(`Auto-grading on ITEM_ORDER_DETAILS import (${g.businessDate}) error:`, gradeErr);
+          }
+
+          createdBatches.push(newBatch);
+          totalImportedRecords += g.recordCount;
+          sumNetSales += g.totalNetSales;
+          sumGrossSales += g.totalGrossSales;
+        }
+
+        // Register newly discovered items into pos_menu_items once across all imported dates
+        if (unmappedItemsMap.size > 0) {
+          const [{ data: allMenuItems }, { data: allAliases }] = await Promise.all([
+            supabase.from('pos_menu_items').select('name, normalized_name, needs_setup, category'),
+            supabase.from('pos_menu_item_aliases').select('alias, normalized_alias'),
+          ]);
+
+          const existingNames = new Set((allMenuItems || []).map((e) => e.name.toLowerCase().trim()));
+          const existingNorms = new Set(
+            (allMenuItems || []).map((e) => e.normalized_name || normalizeItemName(e.name))
+          );
+          for (const a of allAliases || []) {
+            if (a.alias) existingNames.add(a.alias.toLowerCase().trim());
+            if (a.normalized_alias) existingNorms.add(a.normalized_alias.toLowerCase().trim());
+          }
+
+          const newItemsToRegister: any[] = [];
+          for (const [name, price] of unmappedItemsMap.entries()) {
+            if (isOpenItemDescription(name)) continue;
+            const norm = normalizeItemName(name);
+            if (!existingNames.has(name.toLowerCase()) && !existingNorms.has(norm)) {
+              newItemsToRegister.push({
+                name,
+                normalized_name: norm,
+                parent_category: 'Uncategorized',
+                category: 'General',
+                price,
+                gst_percent: 5.0,
+                tax_type: 'GST',
+                is_active: true,
+                needs_setup: true,
+                name_hi: suggestHindiName(name, 'menu_item').suggestion,
+                name_hi_is_custom: false,
+              });
+            }
+          }
+
+          if (newItemsToRegister.length > 0) {
+            for (let i = 0; i < newItemsToRegister.length; i += 100) {
+              await supabase.from('pos_menu_items').insert(newItemsToRegister.slice(i, i + 100));
+            }
+          }
+        }
+
+        const importedDates = targetGroups.map((g) => g.businessDate);
+        const skippedDates = conflictMode === 'missing_only' ? existingDates : [];
+
+        try {
+          await db.from('audit_logs').insert(
+            createdBatches.map((b) => ({
+              user_id: callerAuth?.user?.id || user?.id || null,
+              action: 'CREATE',
+              entity_type: 'Sales Import',
+              entity_id: b.id,
+              details: {
+                report_type: reportType,
+                business_date: b.business_date,
+                file_name: file.name,
+                record_count: b.record_count,
+                total_net_sales: b.total_net_sales,
+              },
+            }))
+          );
+        } catch {}
+
+        return NextResponse.json({
+          success: true,
+          reportType,
+          isMultiDay,
+          businessDate: importedDates[0],
+          importedDates,
+          skippedDates,
+          recordCount: totalImportedRecords,
+          totalNetSales: Math.round(sumNetSales * 100) / 100,
+          totalGrossSales: Math.round(sumGrossSales * 100) / 100,
+          batch: createdBatches[0] || null,
+          batches: createdBatches,
+          message: `Successfully imported ${totalImportedRecords} item records across ${importedDates.length} day(s) from ${file.name}.`,
+        });
+      }
+
+      // KOT_ITEMWISE multi-day or single-day
+      const { data: dayOrders } = await db
+        .from('sales_orders')
+        .select('id, business_date, kot_numbers')
+        .in('business_date', targetDates);
+
+      const kotOrderMapByDate = new Map<string, Map<string, string>>();
+      for (const o of dayOrders || []) {
+        if (!o.kot_numbers || !o.business_date) continue;
+        let dateMap = kotOrderMapByDate.get(o.business_date);
+        if (!dateMap) {
+          dateMap = new Map<string, string>();
+          kotOrderMapByDate.set(o.business_date, dateMap);
+        }
+        for (const token of String(o.kot_numbers).split(',')) {
+          const k = token.trim();
+          if (k && !dateMap.has(k)) {
+            dateMap.set(k, o.id);
+          }
+        }
+      }
+
+      const createdBatches: any[] = [];
+      let totalImportedRecords = 0;
+      let sumNetSales = 0;
+      let sumGrossSales = 0;
+
+      for (const g of targetGroups) {
+        const existingBatch = existingByDate.get(g.businessDate);
+        if (existingBatch && conflictMode === 'overwrite') {
+          await db.from('sales_kot_items').delete().eq('batch_id', existingBatch.id);
+          await db.from('sales_import_batches').delete().eq('id', existingBatch.id);
+        }
+        if (conflictMode === 'overwrite') {
+          await db.from('sales_kot_items').delete().eq('business_date', g.businessDate);
+        }
+
+        const { data: newBatch, error: batchErr } = await db
+          .from('sales_import_batches')
+          .insert({
+            report_type: reportType,
+            business_date: g.businessDate,
+            file_name: file.name,
+            file_checksum: fileChecksum,
+            record_count: g.recordCount,
+            total_net_sales: g.totalNetSales,
+            total_gross_sales: g.totalGrossSales,
+            raw_metadata: { ...metadata, businessDates: [g.businessDate], splitFromMultiDay: isMultiDay },
+            imported_by: callerAuth?.user?.id || user?.id || null,
+          })
+          .select()
+          .single();
+
+        if (batchErr) {
+          return NextResponse.json({ error: `Failed to create batch: ${batchErr.message}` }, { status: 500 });
+        }
+
+        const kotOrderMap = kotOrderMapByDate.get(g.businessDate) || new Map<string, string>();
+        const kotPayload = g.data.map((item: any) => ({
+          batch_id: newBatch.id,
+          business_date: g.businessDate,
+          kot_id: String(item.kot_id).trim(),
+          order_type: item.order_type || null,
+          table_no: item.table_no || null,
+          server_name: item.server_name || null,
+          item_name: item.item_name,
+          qty: Number(item.qty || 1),
+          price: Number(item.price || 0),
+          item_status: item.item_status === 'Cancelled' ? 'Cancelled' : 'Success',
+          punch_time: item.punch_time,
+          prepared_time: item.prepared_time || null,
+          prep_time_mins:
+            item.prep_time_mins !== null && item.prep_time_mins !== undefined
+              ? Number(item.prep_time_mins)
+              : null,
+          line_index: Number(item.line_index ?? 0),
+          sales_order_id: kotOrderMap.get(String(item.kot_id).trim()) || null,
+        }));
+
+        try {
+          for (let i = 0; i < kotPayload.length; i += 200) {
+            const chunk = kotPayload.slice(i, i + 200);
+            const { error: kotErr } = await db.from('sales_kot_items').insert(chunk);
+            if (kotErr) {
+              throw new Error(`Failed to insert KOT items: ${kotErr.message}`);
+            }
+          }
+        } catch (err) {
+          await db.from('sales_import_batches').delete().eq('id', newBatch.id);
+          throw err;
+        }
+
+        createdBatches.push(newBatch);
+        totalImportedRecords += g.recordCount;
+        sumNetSales += g.totalNetSales;
+        sumGrossSales += g.totalGrossSales;
+      }
+
+      const importedDates = targetGroups.map((g) => g.businessDate);
+      const skippedDates = conflictMode === 'missing_only' ? existingDates : [];
+
+      try {
+        await db.from('audit_logs').insert(
+          createdBatches.map((b) => ({
+            user_id: callerAuth?.user?.id || user?.id || null,
+            action: 'CREATE',
+            entity_type: 'Sales Import',
+            entity_id: b.id,
+            details: {
+              report_type: reportType,
+              business_date: b.business_date,
+              file_name: file.name,
+              record_count: b.record_count,
+              total_net_sales: b.total_net_sales,
+            },
+          }))
+        );
+      } catch {}
+
+      return NextResponse.json({
+        success: true,
+        reportType,
+        isMultiDay,
+        businessDate: importedDates[0],
+        importedDates,
+        skippedDates,
+        recordCount: totalImportedRecords,
+        totalNetSales: Math.round(sumNetSales * 100) / 100,
+        totalGrossSales: Math.round(sumGrossSales * 100) / 100,
+        batch: createdBatches[0] || null,
+        batches: createdBatches,
+        message: `Successfully imported ${totalImportedRecords} KOT records across ${importedDates.length} day(s) from ${file.name}.`,
+      });
+    }
+
+    const db = supabase;
+
+    // 2. Duplicate Detection Check (EXECUTIVE_SUMMARY)
     if (reportType !== 'MENU_MASTER') {
       const { data: existingBatch } = await db
         .from('sales_import_batches')
@@ -151,10 +801,15 @@ export async function POST(request: NextRequest) {
         .eq('report_type', reportType)
         .maybeSingle();
 
-      if (existingBatch && !overwrite) {
+      if (existingBatch && conflictMode !== 'overwrite') {
         return NextResponse.json(
           {
             isDuplicate: true,
+            isMultiDayConflict: false,
+            reportType,
+            totalDates: 1,
+            existingDates: [businessDate],
+            missingDates: [],
             message: `A ${reportType} report for ${businessDate} was already imported (${existingBatch.file_name} on ${new Date(
               existingBatch.created_at
             ).toLocaleDateString()}). Set overwrite=true to replace it.`,
@@ -164,16 +819,9 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      if (existingBatch && overwrite) {
-        if (reportType === 'KOT_ITEMWISE') {
-          await db.from('sales_kot_items').delete().eq('batch_id', existingBatch.id);
-        }
-        // Delete old batch (cascades to orders, hourly items, executive summaries, kot items)
+      if (existingBatch && conflictMode === 'overwrite') {
+        // Delete old batch (cascades to executive summaries)
         await db.from('sales_import_batches').delete().eq('id', existingBatch.id);
-      }
-
-      if (reportType === 'KOT_ITEMWISE' && overwrite) {
-        await db.from('sales_kot_items').delete().eq('business_date', businessDate);
       }
     }
 
@@ -224,204 +872,9 @@ export async function POST(request: NextRequest) {
         payment_mode_breakdown: exec.payment_mode_breakdown,
         raw_metadata: metadata,
       });
-    } else if (reportType === 'ITEM_ORDER_DETAILS') {
-      // Fetch authoritative Menu Master mapping & hierarchy directly from database
-      const lookup = await loadMenuMasterLookupFromDb(supabase);
-
-      const unmappedItemsMap = new Map<string, number>();
-
-      const itemsPayload = data.map((item: any) => {
-        const resolution = resolveItemCategory(item.item_name, lookup);
-
-        if (!resolution.isMatched || resolution.category === 'Uncategorized') {
-          const cleanName = item.item_name.trim();
-          if (!isOpenItemDescription(cleanName, item.raw_category, item.raw_group_name)) {
-            if (!unmappedItemsMap.has(cleanName)) {
-              unmappedItemsMap.set(cleanName, Number(item.unit_price) || 0);
-            }
-          }
-        }
-
-        return {
-          batch_id: newBatch.id,
-          business_date: businessDate,
-          order_timestamp: item.order_timestamp,
-          hour_of_day: item.hour_of_day,
-          invoice_no: item.invoice_no,
-          payment_type: item.payment_type,
-          order_type: item.order_type,
-          area: item.area,
-          table_no: item.table_no,
-          server_name: item.server_name,
-          captain_name: item.captain_name,
-          covers: item.covers,
-          item_name: item.item_name,
-          variation: item.variation,
-          parent_category: resolution.parentCategory,
-          category: resolution.category,
-          raw_group_name: item.raw_group_name,
-          raw_category: item.raw_category,
-          unit_price: item.unit_price,
-          quantity: item.quantity,
-          subtotal: item.subtotal,
-          discount_amount: item.discount_amount,
-          tax_amount: item.tax_amount,
-          net_sales: item.net_sales,
-          final_total: item.final_total,
-          status: item.status,
-          customer_phone: item.customer_phone,
-          customer_name: item.customer_name,
-        };
-      });
-
-      // Insert in chunks of 100
-      for (let i = 0; i < itemsPayload.length; i += 100) {
-        const chunk = itemsPayload.slice(i, i + 100);
-        const { error: insErr } = await supabase.from('sales_order_items').insert(chunk);
-        if (insErr) {
-          throw new Error(`Failed to insert detailed order items: ${insErr.message}`);
-        }
-      }
-
-      // 4b. Automatically derive and synchronize sales_hourly_items from ITEM_ORDER_DETAILS
-      const hourlyAggregationMap = new Map<
-        string,
-        {
-          hour_of_day: number;
-          hour_label: string;
-          item_name: string;
-          parent_category: string;
-          category: string;
-          unit_price: number;
-          total_subtotal: number;
-          quantity: number;
-          net_amount: number;
-          discount_amount: number;
-          tax_amount: number;
-          total_sales: number;
-          net_sales: number;
-        }
-      >();
-
-      for (const item of itemsPayload) {
-        if (item.status && item.status !== 'Success') continue;
-
-        const h = item.hour_of_day ?? 12;
-        const displayH = h % 12 === 0 ? 12 : h % 12;
-        const displayMeridiem = h >= 12 ? 'PM' : 'AM';
-        const hourLabel = `${String(displayH).padStart(2, '0')}:00 ${displayMeridiem}`;
-        const key = `${h}__${item.item_name}__${item.parent_category}__${item.category}`;
-
-        const existing = hourlyAggregationMap.get(key);
-        if (existing) {
-          existing.quantity += Number(item.quantity) || 0;
-          existing.total_subtotal += (Number(item.quantity) || 0) * (Number(item.unit_price) || 0);
-          existing.net_amount += Number(item.net_sales) || 0;
-          existing.discount_amount += Number(item.discount_amount) || 0;
-          existing.tax_amount += Number(item.tax_amount) || 0;
-          existing.total_sales += Number(item.final_total) || 0;
-          existing.net_sales += Number(item.net_sales) || 0;
-        } else {
-          hourlyAggregationMap.set(key, {
-            hour_of_day: h,
-            hour_label: hourLabel,
-            item_name: item.item_name,
-            parent_category: item.parent_category,
-            category: item.category,
-            unit_price: Number(item.unit_price) || 0,
-            total_subtotal: (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
-            quantity: Number(item.quantity) || 0,
-            net_amount: Number(item.net_sales) || 0,
-            discount_amount: Number(item.discount_amount) || 0,
-            tax_amount: Number(item.tax_amount) || 0,
-            total_sales: Number(item.final_total) || 0,
-            net_sales: Number(item.net_sales) || 0,
-          });
-        }
-      }
-
-      // Clear any pre-existing hourly items for this business date before repopulating
-      await supabase.from('sales_hourly_items').delete().eq('business_date', businessDate);
-
-      const derivedHourlyPayload = Array.from(hourlyAggregationMap.values()).map((row) => ({
-        batch_id: newBatch.id,
-        business_date: businessDate,
-        hour_of_day: row.hour_of_day,
-        hour_label: row.hour_label,
-        item_name: row.item_name,
-        parent_category: row.parent_category,
-        category: row.category,
-        unit_price: row.quantity > 0 ? Math.round((row.total_subtotal / row.quantity) * 100) / 100 : row.unit_price,
-        quantity: row.quantity,
-        net_amount: Math.round(row.net_amount * 100) / 100,
-        discount_amount: Math.round(row.discount_amount * 100) / 100,
-        tax_amount: Math.round(row.tax_amount * 100) / 100,
-        total_sales: Math.round(row.total_sales * 100) / 100,
-        net_sales: Math.round(row.net_sales * 100) / 100,
-      }));
-
-      for (let i = 0; i < derivedHourlyPayload.length; i += 100) {
-        const chunk = derivedHourlyPayload.slice(i, i + 100);
-        const { error: hInsErr } = await supabase.from('sales_hourly_items').insert(chunk);
-        if (hInsErr) {
-          console.error('Failed to insert derived hourly items:', hInsErr);
-        }
-      }
-
-      // Discover and register genuinely newly seen items into pos_menu_items with needs_setup: true
-      if (unmappedItemsMap.size > 0) {
-        const [{ data: allMenuItems }, { data: allAliases }] = await Promise.all([
-          supabase.from('pos_menu_items').select('name, normalized_name, needs_setup, category'),
-          supabase.from('pos_menu_item_aliases').select('alias, normalized_alias'),
-        ]);
-
-        const existingNames = new Set((allMenuItems || []).map((e) => e.name.toLowerCase().trim()));
-        const existingNorms = new Set(
-          (allMenuItems || []).map((e) => e.normalized_name || normalizeItemName(e.name))
-        );
-        for (const a of allAliases || []) {
-          if (a.alias) existingNames.add(a.alias.toLowerCase().trim());
-          if (a.normalized_alias) existingNorms.add(a.normalized_alias.toLowerCase().trim());
-        }
-
-        const newItemsToRegister: any[] = [];
-        for (const [name, price] of unmappedItemsMap.entries()) {
-          if (isOpenItemDescription(name)) {
-            // Unmapped open items must NEVER create permanent dummy records in pos_menu_items
-            continue;
-          }
-          const norm = normalizeItemName(name);
-          if (!existingNames.has(name.toLowerCase()) && !existingNorms.has(norm)) {
-            newItemsToRegister.push({
-              name,
-              normalized_name: norm,
-              parent_category: 'Uncategorized',
-              category: 'General',
-              price,
-              gst_percent: 5.0,
-              tax_type: 'GST',
-              is_active: true,
-              needs_setup: true,
-              name_hi: suggestHindiName(name, 'menu_item').suggestion,
-              name_hi_is_custom: false,
-            });
-          }
-        }
-
-        if (newItemsToRegister.length > 0) {
-          for (let i = 0; i < newItemsToRegister.length; i += 100) {
-            const chunk = newItemsToRegister.slice(i, i + 100);
-            await supabase.from('pos_menu_items').insert(chunk);
-          }
-        }
-      }
-
-      // Re-apply Admin manual bill overrides onto newly imported items, then auto-grade idempotently
-      try {
-        await reapplyManualBillEditsForDate(businessDate);
-        await runAutoGradingForDate(supabase, businessDate);
-      } catch (gradeErr) {
-        console.error('Auto-grading on ITEM_ORDER_DETAILS import error:', gradeErr);
+      if (execErr) {
+        await db.from('sales_import_batches').delete().eq('id', newBatch.id);
+        throw new Error(`Failed to insert executive summary: ${execErr.message}`);
       }
     } else if (reportType === 'MENU_MASTER') {
       // Fetch existing items to preserve human-customized Hindi names and selling prices
@@ -468,56 +921,6 @@ export async function POST(request: NextRequest) {
         if (menuErr) {
           throw new Error(`Failed to upsert menu items: ${menuErr.message}`);
         }
-      }
-    } else if (reportType === 'KOT_ITEMWISE') {
-      const { data: dayOrders } = await db
-        .from('sales_orders')
-        .select('id, kot_numbers')
-        .eq('business_date', businessDate);
-
-      const kotOrderMap = new Map<string, string>();
-      for (const o of dayOrders || []) {
-        if (!o.kot_numbers) continue;
-        for (const token of String(o.kot_numbers).split(',')) {
-          const k = token.trim();
-          if (k && !kotOrderMap.has(k)) {
-            kotOrderMap.set(k, o.id);
-          }
-        }
-      }
-
-      const kotPayload = data.map((item: any) => ({
-        batch_id: newBatch.id,
-        business_date: businessDate,
-        kot_id: String(item.kot_id).trim(),
-        order_type: item.order_type || null,
-        table_no: item.table_no || null,
-        server_name: item.server_name || null,
-        item_name: item.item_name,
-        qty: Number(item.qty || 1),
-        price: Number(item.price || 0),
-        item_status: item.item_status === 'Cancelled' ? 'Cancelled' : 'Success',
-        punch_time: item.punch_time,
-        prepared_time: item.prepared_time || null,
-        prep_time_mins:
-          item.prep_time_mins !== null && item.prep_time_mins !== undefined
-            ? Number(item.prep_time_mins)
-            : null,
-        line_index: Number(item.line_index ?? 0),
-        sales_order_id: kotOrderMap.get(String(item.kot_id).trim()) || null,
-      }));
-
-      try {
-        for (let i = 0; i < kotPayload.length; i += 200) {
-          const chunk = kotPayload.slice(i, i + 200);
-          const { error: kotErr } = await db.from('sales_kot_items').insert(chunk);
-          if (kotErr) {
-            throw new Error(`Failed to insert KOT items: ${kotErr.message}`);
-          }
-        }
-      } catch (err) {
-        await db.from('sales_import_batches').delete().eq('id', newBatch.id);
-        throw err;
       }
     }
 
