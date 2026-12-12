@@ -26,23 +26,48 @@ function derivePerDateRequestId(baseUuid: string, businessDate: string): string 
   return `${part1}-${part2}-${part3}-${part4}-${part5}`;
 }
 
+async function fetchAllPaginated<T = any>(
+  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>
+): Promise<T[]> {
+  const PAGE_SIZE = 1000;
+  const all: T[] = [];
+  let offset = 0;
+  while (true) {
+    const { data, error } = await buildQuery(offset, offset + PAGE_SIZE - 1);
+    if (error) throw new Error(error.message || 'Paginated query failed');
+    const chunk = data || [];
+    all.push(...chunk);
+    if (chunk.length < PAGE_SIZE) break;
+    offset += PAGE_SIZE;
+  }
+  return all;
+}
+
 async function backfillKotOrderLinksForDate(businessDate: string): Promise<void> {
   const admin = createAdminClient();
-  const [{ data: orders }, { data: kotRows }] = await Promise.all([
-    admin
-      .from('sales_orders')
-      .select('id, kot_numbers')
-      .eq('business_date', businessDate),
-    admin
-      .from('sales_kot_items')
-      .select('id, kot_id, sales_order_id')
-      .eq('business_date', businessDate),
+  const [orders, kotRows] = await Promise.all([
+    fetchAllPaginated<{ id: string; kot_numbers: string | null }>((from, to) =>
+      admin
+        .from('sales_orders')
+        .select('id, kot_numbers')
+        .eq('business_date', businessDate)
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    fetchAllPaginated<{ id: string; kot_id: string | null; sales_order_id: string | null }>((from, to) =>
+      admin
+        .from('sales_kot_items')
+        .select('id, kot_id, sales_order_id')
+        .eq('business_date', businessDate)
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
   ]);
 
-  if (!kotRows || kotRows.length === 0) return;
+  if (kotRows.length === 0) return;
 
   const kotOrderMap = new Map<string, string>();
-  for (const o of orders || []) {
+  for (const o of orders) {
     if (!o.kot_numbers) continue;
     for (const token of String(o.kot_numbers).split(',')) {
       const k = token.trim();
@@ -302,23 +327,21 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // KOT_ITEMWISE RBAC enforcement
-      if (reportType === 'KOT_ITEMWISE') {
-        if (!callerAuth) {
-          return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
-        }
-        if (
-          !callerAuth.isAdmin &&
-          !hasPermission(callerAuth.roleName, callerAuth.permissionCodes, 'finance.sales')
-        ) {
-          return NextResponse.json(
-            { error: 'Forbidden: finance.sales permission required.' },
-            { status: 403 }
-          );
-        }
+      // RBAC enforcement for ITEM_ORDER_DETAILS & KOT_ITEMWISE
+      if (!callerAuth) {
+        return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
+      }
+      if (
+        !callerAuth.isAdmin &&
+        !hasPermission(callerAuth.roleName, callerAuth.permissionCodes, 'finance.sales')
+      ) {
+        return NextResponse.json(
+          { error: 'Forbidden: finance.sales permission required.' },
+          { status: 403 }
+        );
       }
 
-      const db = reportType === 'KOT_ITEMWISE' ? createAdminClient() : supabase;
+      const db = createAdminClient();
 
       // Single batched duplicate check across all dates in file
       const { data: existingBatches } = await db
@@ -390,7 +413,7 @@ export async function POST(request: NextRequest) {
       const targetDates = targetGroups.map((g) => g.businessDate);
 
       if (reportType === 'ITEM_ORDER_DETAILS') {
-        const lookup = await loadMenuMasterLookupFromDb(supabase);
+        const lookup = await loadMenuMasterLookupFromDb(db);
         const unmappedItemsMap = new Map<string, number>();
         const createdBatches: any[] = [];
         let totalImportedRecords = 0;
@@ -400,6 +423,7 @@ export async function POST(request: NextRequest) {
         for (const g of targetGroups) {
           const existingBatch = existingByDate.get(g.businessDate);
           if (existingBatch && conflictMode === 'overwrite') {
+            await db.from('sales_order_items').delete().eq('batch_id', existingBatch.id);
             await db.from('sales_import_batches').delete().eq('id', existingBatch.id);
           }
 
@@ -468,7 +492,7 @@ export async function POST(request: NextRequest) {
           try {
             for (let i = 0; i < itemsPayload.length; i += 100) {
               const chunk = itemsPayload.slice(i, i + 100);
-              const { error: insErr } = await supabase.from('sales_order_items').insert(chunk);
+              const { error: insErr } = await db.from('sales_order_items').insert(chunk);
               if (insErr) {
                 throw new Error(`Failed to insert detailed order items: ${insErr.message}`);
               }
@@ -534,7 +558,7 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          await supabase.from('sales_hourly_items').delete().eq('business_date', g.businessDate);
+          await db.from('sales_hourly_items').delete().eq('business_date', g.businessDate);
 
           const derivedHourlyPayload = Array.from(hourlyAggregationMap.values()).map((row) => ({
             batch_id: newBatch.id,
@@ -555,7 +579,7 @@ export async function POST(request: NextRequest) {
 
           for (let i = 0; i < derivedHourlyPayload.length; i += 100) {
             const chunk = derivedHourlyPayload.slice(i, i + 100);
-            const { error: hInsErr } = await supabase.from('sales_hourly_items').insert(chunk);
+            const { error: hInsErr } = await db.from('sales_hourly_items').insert(chunk);
             if (hInsErr) {
               console.error('Failed to insert derived hourly items:', hInsErr);
             }
@@ -563,7 +587,7 @@ export async function POST(request: NextRequest) {
 
           try {
             await reapplyManualBillEditsForDate(g.businessDate);
-            await runAutoGradingForDate(supabase, g.businessDate);
+            await runAutoGradingForDate(db, g.businessDate);
           } catch (gradeErr) {
             console.error(`Auto-grading on ITEM_ORDER_DETAILS import (${g.businessDate}) error:`, gradeErr);
           }
@@ -577,8 +601,8 @@ export async function POST(request: NextRequest) {
         // Register newly discovered items into pos_menu_items once across all imported dates
         if (unmappedItemsMap.size > 0) {
           const [{ data: allMenuItems }, { data: allAliases }] = await Promise.all([
-            supabase.from('pos_menu_items').select('name, normalized_name, needs_setup, category'),
-            supabase.from('pos_menu_item_aliases').select('alias, normalized_alias'),
+            db.from('pos_menu_items').select('name, normalized_name, needs_setup, category'),
+            db.from('pos_menu_item_aliases').select('alias, normalized_alias'),
           ]);
 
           const existingNames = new Set((allMenuItems || []).map((e) => e.name.toLowerCase().trim()));
@@ -613,7 +637,7 @@ export async function POST(request: NextRequest) {
 
           if (newItemsToRegister.length > 0) {
             for (let i = 0; i < newItemsToRegister.length; i += 100) {
-              await supabase.from('pos_menu_items').insert(newItemsToRegister.slice(i, i + 100));
+              await db.from('pos_menu_items').insert(newItemsToRegister.slice(i, i + 100));
             }
           }
         }
@@ -655,11 +679,16 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // KOT_ITEMWISE multi-day or single-day
-      const { data: dayOrders } = await db
-        .from('sales_orders')
-        .select('id, business_date, kot_numbers')
-        .in('business_date', targetDates);
+      // KOT_ITEMWISE multi-day or single-day (paginated order lookup avoids 1000-row cap)
+      const dayOrders = await fetchAllPaginated<{ id: string; business_date: string; kot_numbers: string | null }>(
+        (from, to) =>
+          db
+            .from('sales_orders')
+            .select('id, business_date, kot_numbers')
+            .in('business_date', targetDates)
+            .order('id', { ascending: true })
+            .range(from, to)
+      );
 
       const kotOrderMapByDate = new Map<string, Map<string, string>>();
       for (const o of dayOrders || []) {
@@ -790,7 +819,20 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const db = supabase;
+    if (!callerAuth) {
+      return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
+    }
+    if (
+      !callerAuth.isAdmin &&
+      !hasPermission(callerAuth.roleName, callerAuth.permissionCodes, 'finance.sales')
+    ) {
+      return NextResponse.json(
+        { error: 'Forbidden: finance.sales permission required.' },
+        { status: 403 }
+      );
+    }
+
+    const db = createAdminClient();
 
     // 2. Duplicate Detection Check (EXECUTIVE_SUMMARY)
     if (reportType !== 'MENU_MASTER') {
@@ -849,7 +891,7 @@ export async function POST(request: NextRequest) {
     // 4. Ingest parsed data based on report type
     if (reportType === 'EXECUTIVE_SUMMARY') {
       const exec = data[0];
-      const { error: execErr } = await supabase.from('sales_executive_summaries').insert({
+      const { error: execErr } = await db.from('sales_executive_summaries').insert({
         batch_id: newBatch.id,
         business_date: businessDate,
         successful_bills_count: exec.successful_bills_count,
@@ -879,7 +921,7 @@ export async function POST(request: NextRequest) {
     } else if (reportType === 'MENU_MASTER') {
       // Fetch existing items to preserve human-customized Hindi names and selling prices
       const names = data.map((d: any) => d.name).filter(Boolean);
-      const { data: existingMenuItems } = await supabase
+      const { data: existingMenuItems } = await db
         .from('pos_menu_items')
         .select('name, name_hi, name_hi_is_custom, price')
         .in('name', names);
@@ -915,7 +957,7 @@ export async function POST(request: NextRequest) {
       // Upsert menu items on conflict (name)
       for (let i = 0; i < enrichedMenuItems.length; i += 100) {
         const chunk = enrichedMenuItems.slice(i, i + 100);
-        const { error: menuErr } = await supabase.from('pos_menu_items').upsert(chunk, {
+        const { error: menuErr } = await db.from('pos_menu_items').upsert(chunk, {
           onConflict: 'name',
         });
         if (menuErr) {

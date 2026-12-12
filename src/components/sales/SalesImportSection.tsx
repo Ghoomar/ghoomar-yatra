@@ -462,6 +462,15 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
           );
         }
 
+        if (data.streamlined) {
+          updateItem(item.id, {
+            status: 'skipped',
+            statusBadgeText: t('finance.sales.import.queue.statuses.skippedAll'),
+            detailText: data.message,
+          });
+          return false;
+        }
+
         if (data.skippedAll) {
           updateItem(item.id, {
             status: 'skipped',
@@ -770,7 +779,11 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
               e.preventDefault();
               setIsDragging(true);
             }}
-            onDragLeave={() => setIsDragging(false)}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setIsDragging(false);
+              }
+            }}
             onDrop={handleFileDrop}
             onClick={() => fileInputRef.current?.click()}
             className={`border-2 border-dashed rounded-2xl text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2.5 ${

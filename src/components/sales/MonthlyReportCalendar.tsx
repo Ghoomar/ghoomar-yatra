@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -78,6 +78,8 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
   const [highlightedDate, setHighlightedDate] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedDay, setSelectedDay] = useState<DayCalendarData | null>(null);
+  const dayTileRefs = useRef<Record<string, HTMLElement | null>>({});
+  const pendingScrollDateRef = useRef<string | null>(null);
 
   useModalKeyboard(selectedDay !== null, () => setSelectedDay(null));
 
@@ -125,11 +127,23 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
 
   const handleJumpToDate = (isoDate: string) => {
     const targetMonth = isoDate.slice(0, 7);
+    pendingScrollDateRef.current = isoDate;
     if (targetMonth !== currentMonth) {
       setCurrentMonth(targetMonth);
     }
     setHighlightedDate(isoDate);
   };
+
+  useEffect(() => {
+    if (!highlightedDate || pendingScrollDateRef.current !== highlightedDate || loading) return;
+    const el = dayTileRefs.current[highlightedDate];
+    if (el) {
+      pendingScrollDateRef.current = null;
+      window.requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+  }, [highlightedDate, currentMonth, loading]);
 
   // Parse current month coordinates
   const { year, monthNumber, daysInMonth, startOffset, monthLabel } = useMemo(() => {
@@ -459,8 +473,21 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
             return (
               <div
                 key={day.dateStr}
+                ref={(el) => {
+                  if (el && el.offsetParent !== null) {
+                    dayTileRefs.current[day.dateStr] = el;
+                  }
+                }}
+                role="button"
+                tabIndex={0}
                 onClick={() => setSelectedDay(day)}
-                className={`min-h-[112px] p-2 rounded-xl border transition-all flex flex-col justify-between cursor-pointer hover:border-amber-400 hover:shadow-xs ${
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedDay(day);
+                  }
+                }}
+                className={`min-h-[112px] p-2 rounded-xl border transition-all flex flex-col justify-between cursor-pointer hover:border-amber-400 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   isHighlighted
                     ? 'border-amber-500 bg-amber-50/40 ring-2 ring-amber-400 shadow-xs'
                     : day.isToday
@@ -570,6 +597,11 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
               <button
                 type="button"
                 key={`mobile-${day.dateStr}`}
+                ref={(el) => {
+                  if (el && el.offsetParent !== null) {
+                    dayTileRefs.current[day.dateStr] = el;
+                  }
+                }}
                 onClick={() => setSelectedDay(day)}
                 className={`h-14 sm:h-16 p-1 rounded-xl border flex flex-col items-center justify-between transition-transform active:scale-95 touch-manipulation cursor-pointer ${
                   isHighlighted

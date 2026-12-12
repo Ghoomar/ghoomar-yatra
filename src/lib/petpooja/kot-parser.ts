@@ -133,7 +133,14 @@ export function parseKotItemwiseSheetRows(
     const kotIdRaw = String(row[col.kotId ?? 0] ?? '').trim();
     const itemName = String(row[col.itemName ?? 4] ?? '').trim();
     if (!kotIdRaw || !itemName) continue;
-    if (['total', 'grand total', 'sub total'].includes(kotIdRaw.toLowerCase())) continue;
+    const kotIdLower = kotIdRaw.toLowerCase();
+    if (
+      ['total', 'grand total', 'sub total', 'min.', 'max.', 'avg.'].includes(kotIdLower) ||
+      kotIdLower.startsWith('name:') ||
+      kotIdLower.startsWith('restaurant')
+    ) {
+      continue;
+    }
 
     const punchRaw = row[col.punchTime ?? 8];
     const punchParsed = parsePetpoojaIstTimestamp(punchRaw);

@@ -162,7 +162,7 @@ export function detectPetpoojaBufferType(buffer: ArrayBuffer | Uint8Array): Clie
       if (
         (lower.includes('item name') || lower.includes('item')) &&
         lower.includes('invoice no.') &&
-        (lower.includes('sub total') || lower.includes('price'))
+        (lower.includes('sub total') || lower.includes('price') || lower.includes('final total'))
       ) {
         return { reportType: 'ITEM_ORDER_DETAILS', category: 'sales' };
       }

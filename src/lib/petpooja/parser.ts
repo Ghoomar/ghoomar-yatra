@@ -536,7 +536,7 @@ function parseOrdersMasterReport(
   rawHeaders.forEach((h, idx) => {
     const clean = h.toLowerCase().trim();
     if (clean.includes('invoice no.')) col.invoiceNo = idx;
-    if (clean.includes('date') || clean.includes('timestamp')) col.timestamp = idx;
+    if (clean === 'date' || clean === 'timestamp' || (col.timestamp === undefined && (clean.includes('date') || clean.includes('timestamp')))) col.timestamp = idx;
     if (clean === 'biller') col.biller = idx;
     if (clean.includes('kot no.')) col.kotNo = idx;
     if (clean.includes('payment type')) col.paymentType = idx;
