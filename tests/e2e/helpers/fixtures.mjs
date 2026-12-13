@@ -277,6 +277,10 @@ export async function cleanupSyntheticFixtures(pool) {
     await safeDelete('sales_multiday_import_batches', "file_name LIKE 'TEST-E2E-%' OR date_from >= DATE '2099-01-01'");
   }
 
+  if (tables.has('sales_multiday_coverage')) {
+    await safeDelete('sales_multiday_coverage', "covered_through_date >= DATE '2099-01-01'");
+  }
+
   // 2. Daily sales child tables
   await safeDelete(
     'sales_bill_manual_edits',

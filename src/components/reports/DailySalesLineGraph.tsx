@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { Badge } from '@/components/ui/Badge';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate, formatDisplayDate } from '@/lib/utils';
@@ -380,24 +381,26 @@ export function DailySalesLineGraph({
 
             {/* Month selector dropdown */}
             {filterMode === 'month' && (
-              <div className="flex items-center gap-1.5 bg-white border border-[#E7E2D8] rounded-lg px-2.5 py-1 shadow-xs">
-                <Calendar className="h-3.5 w-3.5 text-[#D97706]" />
-                <select
+              <div className="flex items-center gap-1.5 bg-white border border-[#E7E2D8] rounded-lg px-2 py-0.5 shadow-xs">
+                <Calendar className="h-3.5 w-3.5 text-[#D97706] shrink-0" />
+                <SearchableSelect
                   value={selectedMonth}
-                  onChange={(e) => {
-                    const newMonth = e.target.value;
+                  onChange={(val) => {
+                    const newMonth = String(val || '');
                     const b = getMonthBoundaries(newMonth);
                     onSelectDate?.(null);
                     onPeriodChange?.(b.startDate, b.endDate, 'month', newMonth);
                   }}
-                  className="bg-transparent font-medium text-stone-900 focus:outline-none cursor-pointer text-xs"
-                >
-                  {monthOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  searchable={false}
+                  size="xs"
+                  className="w-auto min-w-[125px]"
+                  triggerClassName="border-0 bg-transparent shadow-none px-1 py-0.5 min-h-[30px] sm:min-h-[26px] font-medium text-stone-900"
+                  aria-label="Month Filter"
+                  options={monthOptions.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                />
               </div>
             )}
 

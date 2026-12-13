@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { logAuditAction } from '@/lib/audit-logger';
@@ -775,22 +776,19 @@ export function StaffLedgerDrawer({
                                 <label className="block text-[11px] font-semibold text-stone-700 mb-1">
                                   {t('people.drawer.table.method')}
                                 </label>
-                                <select
+                                <SearchableSelect
                                   value={editPayMethod}
-                                  onChange={(e) =>
-                                    setEditPayMethod(e.target.value as SalaryPaymentMethod)
-                                  }
-                                  className="w-full rounded-md border border-stone-300 px-2 py-1.5"
-                                >
-                                  <option value="Bank Transfer">
-                                    {t('people.drawer.paymentMethods.Bank Transfer')}
-                                  </option>
-                                  <option value="UPI">{t('people.drawer.paymentMethods.UPI')}</option>
-                                  <option value="Cash">{t('people.drawer.paymentMethods.Cash')}</option>
-                                  <option value="Cheque">
-                                    {t('people.drawer.paymentMethods.Cheque')}
-                                  </option>
-                                </select>
+                                  onChange={(val) => setEditPayMethod(val as SalaryPaymentMethod)}
+                                  size="sm"
+                                  searchable={false}
+                                  aria-label={t('people.drawer.table.method')}
+                                  options={[
+                                    { value: 'Bank Transfer', label: t('people.drawer.paymentMethods.Bank Transfer') },
+                                    { value: 'UPI', label: t('people.drawer.paymentMethods.UPI') },
+                                    { value: 'Cash', label: t('people.drawer.paymentMethods.Cash') },
+                                    { value: 'Cheque', label: t('people.drawer.paymentMethods.Cheque') },
+                                  ]}
+                                />
                               </div>
                             </div>
 
@@ -799,23 +797,18 @@ export function StaffLedgerDrawer({
                                 <label className="block text-[11px] font-semibold text-stone-700 mb-1">
                                   {t('people.drawer.table.type')}
                                 </label>
-                                <select
+                                <SearchableSelect
                                   value={editPayType}
-                                  onChange={(e) =>
-                                    setEditPayType(e.target.value as SalaryPaymentType)
-                                  }
-                                  className="w-full rounded-md border border-stone-300 px-2 py-1.5"
-                                >
-                                  <option value="Salary Payment">
-                                    {t('people.drawer.paymentTypes.Salary Payment')}
-                                  </option>
-                                  <option value="Advance Salary">
-                                    {t('people.drawer.paymentTypes.Advance Salary')}
-                                  </option>
-                                  <option value="Settlement">
-                                    {t('people.drawer.paymentTypes.Settlement')}
-                                  </option>
-                                </select>
+                                  onChange={(val) => setEditPayType(val as SalaryPaymentType)}
+                                  size="sm"
+                                  searchable={false}
+                                  aria-label={t('people.drawer.table.type')}
+                                  options={[
+                                    { value: 'Salary Payment', label: t('people.drawer.paymentTypes.Salary Payment') },
+                                    { value: 'Advance Salary', label: t('people.drawer.paymentTypes.Advance Salary') },
+                                    { value: 'Settlement', label: t('people.drawer.paymentTypes.Settlement') },
+                                  ]}
+                                />
                               </div>
                               <div>
                                 <label className="block text-[11px] font-semibold text-stone-700 mb-1">
@@ -1400,38 +1393,34 @@ export function StaffLedgerDrawer({
                   <label className="block font-semibold text-stone-700 mb-1">
                     {t('people.financials.fifoModal.paymentType')}
                   </label>
-                  <select
+                  <SearchableSelect
                     value={payoutType}
-                    onChange={(e) => setPayoutType(e.target.value as SalaryPaymentType)}
-                    className="w-full rounded-lg border border-stone-300 px-3 py-2"
-                  >
-                    <option value="Salary Payment">
-                      {t('people.drawer.paymentTypes.Salary Payment')}
-                    </option>
-                    <option value="Advance Salary">
-                      {t('people.drawer.paymentTypes.Advance Salary')}
-                    </option>
-                    <option value="Settlement">
-                      {t('people.drawer.paymentTypes.Settlement')}
-                    </option>
-                  </select>
+                    onChange={(val) => setPayoutType(val as SalaryPaymentType)}
+                    searchable={false}
+                    aria-label={t('people.financials.fifoModal.paymentType')}
+                    options={[
+                      { value: 'Salary Payment', label: t('people.drawer.paymentTypes.Salary Payment') },
+                      { value: 'Advance Salary', label: t('people.drawer.paymentTypes.Advance Salary') },
+                      { value: 'Settlement', label: t('people.drawer.paymentTypes.Settlement') },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-stone-700 mb-1">
                     {t('people.financials.fifoModal.paymentMethod')}
                   </label>
-                  <select
+                  <SearchableSelect
                     value={payoutMethod}
-                    onChange={(e) => setPayoutMethod(e.target.value as SalaryPaymentMethod)}
-                    className="w-full rounded-lg border border-stone-300 px-3 py-2"
-                  >
-                    <option value="Bank Transfer">
-                      {t('people.drawer.paymentMethods.Bank Transfer')}
-                    </option>
-                    <option value="UPI">{t('people.drawer.paymentMethods.UPI')}</option>
-                    <option value="Cash">{t('people.drawer.paymentMethods.Cash')}</option>
-                    <option value="Cheque">{t('people.drawer.paymentMethods.Cheque')}</option>
-                  </select>
+                    onChange={(val) => setPayoutMethod(val as SalaryPaymentMethod)}
+                    searchable={false}
+                    aria-label={t('people.financials.fifoModal.paymentMethod')}
+                    options={[
+                      { value: 'Bank Transfer', label: t('people.drawer.paymentMethods.Bank Transfer') },
+                      { value: 'UPI', label: t('people.drawer.paymentMethods.UPI') },
+                      { value: 'Cash', label: t('people.drawer.paymentMethods.Cash') },
+                      { value: 'Cheque', label: t('people.drawer.paymentMethods.Cheque') },
+                    ]}
+                  />
                 </div>
               </div>
 

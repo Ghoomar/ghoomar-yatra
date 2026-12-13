@@ -7,6 +7,7 @@ import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { AlertCircle, Link2, UtensilsCrossed, GitMerge } from 'lucide-react';
 
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface MenuItemModalProps {
@@ -325,16 +326,18 @@ export function MenuItemModal({
             <label className="block text-xs font-semibold text-stone-700 mb-1">
               {locale === 'hi' ? 'उत्पाद प्रकार (Product Type)' : 'Product Type'} <span className="text-rose-500">*</span>
             </label>
-            <select
+            <SearchableSelect
               value={productType}
-              onChange={(e) => setProductType(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/30 font-medium"
-            >
-              <option value="INDIVIDUAL_DISH">{locale === 'hi' ? 'एकल डिश (Individual Dish)' : 'Individual Dish'}</option>
-              <option value="COMBO">{locale === 'hi' ? 'कॉम्बो (Combo)' : 'Combo'}</option>
-              <option value="THALI">{locale === 'hi' ? 'थाली (Thali)' : 'Thali'}</option>
-              <option value="STANDALONE_PURCHASED">{locale === 'hi' ? 'तैयार/पैकेज्ड उत्पाद (Retail/Packaged)' : 'Standalone Purchased (Retail/Packaged)'}</option>
-            </select>
+              onChange={(val) => setProductType(String(val || 'INDIVIDUAL_DISH'))}
+              searchable={false}
+              aria-label={locale === 'hi' ? 'उत्पाद प्रकार' : 'Product Type'}
+              options={[
+                { value: 'INDIVIDUAL_DISH', label: locale === 'hi' ? 'एकल डिश (Individual Dish)' : 'Individual Dish' },
+                { value: 'COMBO', label: locale === 'hi' ? 'कॉम्बो (Combo)' : 'Combo' },
+                { value: 'THALI', label: locale === 'hi' ? 'थाली (Thali)' : 'Thali' },
+                { value: 'STANDALONE_PURCHASED', label: locale === 'hi' ? 'तैयार/पैकेज्ड उत्पाद (Retail/Packaged)' : 'Standalone Purchased (Retail/Packaged)' },
+              ]}
+            />
           </div>
 
           {productType === 'INDIVIDUAL_DISH' && (
@@ -351,41 +354,47 @@ export function MenuItemModal({
                   <label className="block text-[11px] font-medium text-stone-600 mb-1">
                     {locale === 'hi' ? 'कैनोनिकल डिश' : 'Canonical Dish'}
                   </label>
-                  <select
+                  <SearchableSelect
                     value={canonicalDishId}
-                    onChange={(e) => {
-                      const newDishId = e.target.value;
+                    onChange={(val) => {
+                      const newDishId = String(val || '');
                       setCanonicalDishId(newDishId);
                       const d = canonicalDishes.find((cd) => cd.id === newDishId);
                       setServingConfigId(d?.configurations?.[0]?.id || '');
                     }}
-                    className="w-full rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs bg-white text-stone-900 cursor-pointer"
-                  >
-                    <option value="">{locale === 'hi' ? '-- कोई डिश नहीं --' : '-- None / Unlinked --'}</option>
-                    {canonicalDishes.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} {d.name_hi ? `(${d.name_hi})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                    allowClear
+                    size="sm"
+                    aria-label={locale === 'hi' ? 'कैनोनिकल डिश' : 'Canonical Dish'}
+                    options={[
+                      { value: '', label: locale === 'hi' ? '-- कोई डिश नहीं --' : '-- None / Unlinked --' },
+                      ...canonicalDishes.map((d) => ({
+                        value: d.id,
+                        label: d.name,
+                        subLabel: d.name_hi || undefined,
+                        name_hi: d.name_hi,
+                      })),
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-stone-600 mb-1">
                     {locale === 'hi' ? 'सर्विंग कॉन्फ़िगरेशन' : 'Serving Config'}
                   </label>
-                  <select
+                  <SearchableSelect
                     value={servingConfigId}
-                    onChange={(e) => setServingConfigId(e.target.value)}
+                    onChange={(val) => setServingConfigId(String(val || ''))}
                     disabled={!canonicalDishId || availableConfigs.length === 0}
-                    className="w-full rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs bg-white text-stone-900 disabled:opacity-50 cursor-pointer"
-                  >
-                    <option value="">{locale === 'hi' ? '-- मानक --' : '-- Standard Portion --'}</option>
-                    {availableConfigs.map((cfg: any) => (
-                      <option key={cfg.id} value={cfg.id}>
-                        {cfg.name} ({cfg.portion_size_quantity} {cfg.portion_size_unit})
-                      </option>
-                    ))}
-                  </select>
+                    allowClear
+                    size="sm"
+                    aria-label={locale === 'hi' ? 'सर्विंग कॉन्फ़िगरेशन' : 'Serving Config'}
+                    options={[
+                      { value: '', label: locale === 'hi' ? '-- मानक --' : '-- Standard Portion --' },
+                      ...availableConfigs.map((cfg: any) => ({
+                        value: cfg.id,
+                        label: `${cfg.name} (${cfg.portion_size_quantity} ${cfg.portion_size_unit})`,
+                      })),
+                    ]}
+                  />
                 </div>
               </div>
             </div>
@@ -396,38 +405,34 @@ export function MenuItemModal({
               <label className="block text-xs font-semibold text-stone-700 mb-1">
                 {locale === 'hi' ? 'मूल श्रेणी' : 'Parent Category'} <span className="text-rose-500">*</span>
               </label>
-              <select
+              <SearchableSelect
                 value={selectedParent}
-                onChange={(e) => handleParentChange(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/30 font-medium"
+                onChange={(val) => handleParentChange(String(val || ''))}
                 required
-              >
-                <option value="">{locale === 'hi' ? 'मूल श्रेणी चुनें' : 'Select Parent'}</option>
-                {parentList.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {getLocalizedMasterName(p, locale)}
-                  </option>
-                ))}
-              </select>
+                placeholder={locale === 'hi' ? 'मूल श्रेणी चुनें' : 'Select Parent'}
+                aria-label={locale === 'hi' ? 'मूल श्रेणी' : 'Parent Category'}
+                options={parentList.map((p) => ({
+                  value: p.name,
+                  label: getLocalizedMasterName(p, locale),
+                }))}
+              />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">
                 {locale === 'hi' ? 'उप-श्रेणी' : 'Category'} <span className="text-rose-500">*</span>
               </label>
-              <select
+              <SearchableSelect
                 value={categoryId}
-                onChange={(e) => handleCategoryChange(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/30 font-medium"
+                onChange={(val) => handleCategoryChange(String(val || ''))}
                 required
-              >
-                <option value="">{locale === 'hi' ? 'श्रेणी चुनें' : 'Select Category'}</option>
-                {availableCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {getLocalizedMasterName(c, locale)}
-                  </option>
-                ))}
-              </select>
+                placeholder={locale === 'hi' ? 'श्रेणी चुनें' : 'Select Category'}
+                aria-label={locale === 'hi' ? 'उप-श्रेणी' : 'Category'}
+                options={availableCategories.map((c) => ({
+                  value: c.id,
+                  label: getLocalizedMasterName(c, locale),
+                }))}
+              />
             </div>
           </div>
 

@@ -936,19 +936,16 @@ export default function StoreIssuesPage() {
                       <MapPin className="h-3.5 w-3.5 text-amber-600" />
                       {t('inventory.issues.sourceLocation')} <span className="text-rose-500">*</span>
                     </label>
-                    <select
-                      value={sourceLocationId}
-                      onChange={(e) => setSourceLocationId(e.target.value)}
+                    <SearchableSelect
                       required
-                      className="w-full rounded-lg border border-amber-300 p-2 text-stone-900 bg-white font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                    >
-                      <option value="">{t('inventory.issues.selectSourceLocation')}</option>
-                      {locations.map((loc) => (
-                        <option key={loc.id} value={loc.id}>
-                          {getLocalizedMasterName(loc, locale)} ({loc.code || loc.location_type})
-                        </option>
-                      ))}
-                    </select>
+                      value={sourceLocationId}
+                      onChange={setSourceLocationId}
+                      placeholder={t('inventory.issues.selectSourceLocation')}
+                      options={locations.map((loc) => ({
+                        value: loc.id,
+                        label: `${getLocalizedMasterName(loc, locale)} (${loc.code || loc.location_type})`,
+                      }))}
+                    />
                   </div>
 
                   {/* Row 2: Accountable Receiving Staff (Required) with Auto-Inferred Department & Team */}
@@ -965,21 +962,23 @@ export default function StoreIssuesPage() {
                       {/* Optional Department Cascade Filter */}
                       <div className="flex items-center gap-1.5">
                         <Filter className="h-3 w-3 text-stone-400" />
-                        <select
+                        <SearchableSelect
+                          size="xs"
+                          className="w-40"
                           value={deptFilterId}
-                          onChange={(e) => {
-                            setDeptFilterId(e.target.value);
+                          onChange={(val) => {
+                            setDeptFilterId(val);
                             setTeamFilterId('');
                           }}
-                          className="text-[11px] rounded border border-stone-200 bg-white px-2 py-1 text-stone-700 focus:outline-none"
-                        >
-                          <option value="">{t('inventory.issues.allStaff')}</option>
-                          {departments.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {getLocalizedMasterName(d, locale)}
-                            </option>
-                          ))}
-                        </select>
+                          placeholder={t('inventory.issues.allStaff')}
+                          options={[
+                            { value: '', label: t('inventory.issues.allStaff') },
+                            ...departments.map((d) => ({
+                              value: d.id,
+                              label: getLocalizedMasterName(d, locale),
+                            })),
+                          ]}
+                        />
                       </div>
                     </div>
 
@@ -1443,40 +1442,34 @@ export default function StoreIssuesPage() {
                       <label className="block font-semibold text-stone-800 mb-1">
                         {t('inventory.issues.fromLocation')} <span className="text-rose-500">*</span>
                       </label>
-                      <select
-                        value={transferSrcLoc}
-                        onChange={(e) => setTransferSrcLoc(e.target.value)}
+                      <SearchableSelect
                         required
-                        className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 bg-white font-medium focus:outline-none"
-                      >
-                        <option value="">{t('inventory.issues.selectSourceLocation')}</option>
-                        {locations.map((loc) => (
-                          <option key={loc.id} value={loc.id}>
-                            {getLocalizedMasterName(loc, locale)} ({loc.code || loc.location_type})
-                          </option>
-                        ))}
-                      </select>
+                        value={transferSrcLoc}
+                        onChange={setTransferSrcLoc}
+                        placeholder={t('inventory.issues.selectSourceLocation')}
+                        options={locations.map((loc) => ({
+                          value: loc.id,
+                          label: `${getLocalizedMasterName(loc, locale)} (${loc.code || loc.location_type})`,
+                        }))}
+                      />
                     </div>
 
                     <div className="bg-stone-50 p-3 rounded-xl border border-stone-200">
                       <label className="block font-semibold text-stone-800 mb-1">
                         {t('inventory.issues.toLocation')} <span className="text-rose-500">*</span>
                       </label>
-                      <select
-                        value={transferDestLoc}
-                        onChange={(e) => setTransferDestLoc(e.target.value)}
+                      <SearchableSelect
                         required
-                        className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 bg-white font-medium focus:outline-none"
-                      >
-                        <option value="">{t('inventory.issues.selectDestLocation')}</option>
-                        {locations
+                        value={transferDestLoc}
+                        onChange={setTransferDestLoc}
+                        placeholder={t('inventory.issues.selectDestLocation')}
+                        options={locations
                           .filter((loc) => loc.id !== transferSrcLoc)
-                          .map((loc) => (
-                            <option key={loc.id} value={loc.id}>
-                              {getLocalizedMasterName(loc, locale)} ({loc.code || loc.location_type})
-                            </option>
-                          ))}
-                      </select>
+                          .map((loc) => ({
+                            value: loc.id,
+                            label: `${getLocalizedMasterName(loc, locale)} (${loc.code || loc.location_type})`,
+                          }))}
+                      />
                     </div>
                   </div>
 
@@ -1744,19 +1737,16 @@ export default function StoreIssuesPage() {
                     <label className="block font-semibold text-stone-800 mb-1">
                       {t('inventory.issues.sourceLocation')} <span className="text-rose-500">*</span>
                     </label>
-                    <select
-                      value={wasteLocId}
-                      onChange={(e) => setWasteLocId(e.target.value)}
+                    <SearchableSelect
                       required
-                      className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 bg-white font-medium focus:outline-none"
-                    >
-                      <option value="">{t('inventory.issues.selectSourceLocation')}</option>
-                      {locations.map((loc) => (
-                        <option key={loc.id} value={loc.id}>
-                          {getLocalizedMasterName(loc, locale)} ({loc.code || loc.location_type})
-                        </option>
-                      ))}
-                    </select>
+                      value={wasteLocId}
+                      onChange={setWasteLocId}
+                      placeholder={t('inventory.issues.selectSourceLocation')}
+                      options={locations.map((loc) => ({
+                        value: loc.id,
+                        label: `${getLocalizedMasterName(loc, locale)} (${loc.code || loc.location_type})`,
+                      }))}
+                    />
                   </div>
 
                   {/* Item & Quantity */}
@@ -1765,24 +1755,23 @@ export default function StoreIssuesPage() {
                       <label className="block font-semibold text-stone-800 mb-1">
                         {t('inventory.issues.item')} <span className="text-rose-500">*</span>
                       </label>
-                      <select
-                        value={wasteItemId}
-                        onChange={(e) => setWasteItemId(e.target.value)}
+                      <SearchableSelect
                         required
-                        className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 bg-white font-medium focus:outline-none"
-                      >
-                        <option value="">{t('inventory.issues.selectItem')}</option>
-                        {eligibleIssueItems.map((it) => {
+                        value={wasteItemId}
+                        onChange={setWasteItemId}
+                        placeholder={t('inventory.issues.selectItem')}
+                        isOptionDisabled={(opt) => Boolean(opt.disabled)}
+                        options={eligibleIssueItems.map((it) => {
                           const locQty = getItemStockAtLocation(it, wasteLocId);
                           const itDisp = formatInventoryItemDisplay(it, { locale });
                           const out = locQty <= 0;
-                          return (
-                            <option key={it.id} value={it.id} disabled={out}>
-                              {itDisp.canonicalName}{itDisp.brandLabel ? ` (${itDisp.brandLabel})` : ''} • {out ? `[${t('inventory.issues.outOfStock')}]` : formatSmartQty(locQty, it.unit?.symbol || 'units', locale, it.unit?.symbol_hi)}
-                            </option>
-                          );
+                          return {
+                            value: it.id,
+                            label: `${itDisp.canonicalName}${itDisp.brandLabel ? ` (${itDisp.brandLabel})` : ''} • ${out ? `[${t('inventory.issues.outOfStock')}]` : formatSmartQty(locQty, it.unit?.symbol || 'units', locale, it.unit?.symbol_hi)}`,
+                            disabled: out,
+                          };
                         })}
-                      </select>
+                      />
                     </div>
 
                     <div>

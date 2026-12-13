@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { CreditCard, Calendar, AlertCircle, RefreshCw, X, FileText, Hash } from 'lucide-react';
@@ -187,18 +188,21 @@ export function EditPaymentModal({
                 <CreditCard className="h-3.5 w-3.5 text-stone-500" />
                 {t('purchases.bills.paymentMethod')}
               </label>
-              <select
+              <SearchableSelect
                 value={paymentMethodId}
-                onChange={(e) => setPaymentMethodId(e.target.value)}
-                className="w-full text-xs rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-900 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
-              >
-                <option value="">{t('purchases.bills.selectMethod')}</option>
-                {paymentMethods.map((pm) => (
-                  <option key={pm.id} value={pm.id}>
-                    {getLocalizedMasterName(pm, locale) || pm.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setPaymentMethodId(String(val || ''))}
+                allowClear
+                searchable={false}
+                placeholder={t('purchases.bills.selectMethod')}
+                aria-label={t('purchases.bills.paymentMethod')}
+                options={[
+                  { value: '', label: t('purchases.bills.selectMethod') },
+                  ...paymentMethods.map((pm) => ({
+                    value: pm.id,
+                    label: getLocalizedMasterName(pm, locale) || pm.name,
+                  })),
+                ]}
+              />
             </div>
 
             {/* Reference Number */}

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { Vendor } from '@/lib/types/database';
 import { X, Building2, AlertCircle, Plus } from 'lucide-react';
@@ -440,19 +441,16 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
                   ✕
                 </button>
               </div>
-              <select
-                ref={paymentTermsSelectRef}
+              <SearchableSelect
                 value={paymentTerms}
-                onChange={(e) => setPaymentTerms(e.target.value)}
-                onKeyDown={(e) => handleKeyDown(e, 'paymentTerms')}
-                className="w-full rounded-md border border-stone-300 p-2 text-stone-900 text-xs focus:outline-none focus:border-amber-500"
-              >
-                {PAYMENT_TERMS_CONFIG.map((term) => (
-                  <option key={term.id} value={term.id}>
-                    {locale === 'hi' ? term.hi : term.en}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setPaymentTerms(String(val || ''))}
+                searchable={false}
+                aria-label={t('purchases.vendors.modal.paymentTerms')}
+                options={PAYMENT_TERMS_CONFIG.map((term) => ({
+                  value: term.id,
+                  label: locale === 'hi' ? term.hi : term.en,
+                }))}
+              />
             </div>
           ) : (
             <div>

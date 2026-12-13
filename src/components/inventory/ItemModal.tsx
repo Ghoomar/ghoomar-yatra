@@ -15,6 +15,7 @@ import { formatProperNoun } from '@/lib/text/title-case';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { Unit } from '@/lib/types/database';
 import { useI18n } from '@/lib/i18n/context';
@@ -1309,48 +1310,39 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.class')}</label>
-                <select
+                <SearchableSelect
                   value={inventoryClass}
-                  onChange={(e) => handleClassChange(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  {INVENTORY_CLASSES.map((c) => (
-                    <option key={c} value={c}>
-                      {t(`inventory.stock.classes.${c}`, { defaultValue: c })}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => handleClassChange(val)}
+                  options={INVENTORY_CLASSES.map((c) => ({
+                    value: c,
+                    label: t(`inventory.stock.classes.${c}`, { defaultValue: c }),
+                  }))}
+                />
               </div>
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.category')}</label>
-                <select
+                <SearchableSelect
                   value={categoryId}
-                  onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  <option value="">{t('inventory.modal.selectCategory')}</option>
-                  {filteredCategories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {getLocalizedMasterName(c, locale)} {c.code ? `(${c.code})` : ''}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => handleCategoryChange(val)}
+                  placeholder={t('inventory.modal.selectCategory')}
+                  options={filteredCategories.map((c) => ({
+                    value: c.id,
+                    label: `${getLocalizedMasterName(c, locale)}${c.code ? ` (${c.code})` : ''}`,
+                  }))}
+                />
               </div>
 
               <div className="sm:col-span-2 lg:col-span-2">
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.classification')}</label>
-                <select
+                <SearchableSelect
                   value={accountingClassification}
-                  onChange={(e) => setAccountingClassification(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  {ACCOUNTING_CLASSIFICATIONS.map((ac) => (
-                    <option key={ac} value={ac}>
-                      {t(`inventory.modal.classifications.${ac}`)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setAccountingClassification(val)}
+                  options={ACCOUNTING_CLASSIFICATIONS.map((ac) => ({
+                    value: ac,
+                    label: t(`inventory.modal.classifications.${ac}`),
+                  }))}
+                />
               </div>
             </div>
           </section>
@@ -1406,11 +1398,10 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.unit')}</label>
-                <select
+                <SearchableSelect
                   required
                   value={unitId}
-                  onChange={(e) => {
-                    const newUnit = e.target.value;
+                  onChange={(newUnit) => {
                     setUnitId(newUnit);
                     setManualFactor('1');
                     setConfirmed(false);
@@ -1420,25 +1411,21 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                       setConversionFactor(1);
                     }
                   }}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  <option value="">{t('inventory.modal.selectUnit')}</option>
-                  {units
+                  placeholder={t('inventory.modal.selectUnit')}
+                  options={units
                     .filter((u) => u.is_active || u.id === unitId)
-                    .map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {getLocalizedMasterName(u, locale)} ({getLocalizedMasterSymbol(u, locale)})
-                      </option>
-                    ))}
-                </select>
+                    .map((u) => ({
+                      value: u.id,
+                      label: `${getLocalizedMasterName(u, locale)} (${getLocalizedMasterSymbol(u, locale)})`,
+                    }))}
+                />
               </div>
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.purchaseUnit')}</label>
-                <select
+                <SearchableSelect
                   value={secondaryUnitId}
-                  onChange={(e) => {
-                    const newSec = e.target.value;
+                  onChange={(newSec) => {
                     setSecondaryUnitId(newSec);
                     if (!newSec || newSec === unitId) {
                       setConversionFactor(1);
@@ -1448,17 +1435,15 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                       if (std !== null) setConversionFactor(std);
                     }
                   }}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  <option value="">{t('inventory.modal.sameAsBase')}</option>
-                  {units
+                  placeholder={t('inventory.modal.sameAsBase')}
+                  allowClear={true}
+                  options={units
                     .filter((u) => u.is_active || u.id === secondaryUnitId)
-                    .map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {getLocalizedMasterName(u, locale)} ({getLocalizedMasterSymbol(u, locale)})
-                      </option>
-                    ))}
-                </select>
+                    .map((u) => ({
+                      value: u.id,
+                      label: `${getLocalizedMasterName(u, locale)} (${getLocalizedMasterSymbol(u, locale)})`,
+                    }))}
+                />
               </div>
 
               <div>
@@ -1529,22 +1514,21 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                     : t('inventory.modal.defaultModeConfiguredHint')}
                 </span>
               </div>
-              <select
+              <SearchableSelect
+                size="sm"
                 value={defaultPurchaseUnitKey}
-                onChange={(e) => setDefaultPurchaseUnitKey(e.target.value)}
-                className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-amber-500"
-              >
-                <option value="">{t('inventory.modal.defaultModeAutoLearn')}</option>
-                <option value="ask">{t('inventory.modal.defaultModeAskEveryTime')}</option>
-                {(() => {
-                  const sel = resolvePurchaseUnitSelection(
+                onChange={setDefaultPurchaseUnitKey}
+                placeholder={t('inventory.modal.defaultModeAutoLearn')}
+                options={[
+                  { value: '', label: t('inventory.modal.defaultModeAutoLearn') },
+                  { value: 'ask', label: t('inventory.modal.defaultModeAskEveryTime') },
+                  ...resolvePurchaseUnitSelection(
                     itemConversionInput,
                     units,
                     displayedPackagings,
                     locale,
                     conversionsList
-                  );
-                  return sel.options.map((opt) => {
+                  ).options.map((opt) => {
                     const keyVal =
                       opt.kind === 'packaging' && opt.packagingUnitId
                         ? `pkg:${opt.packagingUnitId}`
@@ -1553,14 +1537,13 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                         : opt.kind === 'legacy_secondary'
                         ? 'secondary'
                         : `unit:${opt.shortSymbol}`;
-                    return (
-                      <option key={opt.key} value={keyVal}>
-                        {opt.label}
-                      </option>
-                    );
-                  });
-                })()}
-              </select>
+                    return {
+                      value: keyVal,
+                      label: opt.label,
+                    };
+                  }),
+                ]}
+              />
             </div>
 
             {/* Unified Purchase Packaging Definitions */}
@@ -1788,20 +1771,19 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                                   <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
                                     {t('inventory.modal.parentPackUnit')}
                                   </label>
-                                  <select
+                                  <SearchableSelect
+                                    size="xs"
+                                    searchable={false}
                                     value={editPkgParentId}
-                                    onChange={(e) => setEditPkgParentId(e.target.value)}
-                                    className="w-full rounded border border-stone-300 px-2 py-1 text-xs bg-white"
-                                  >
-                                    <option value="">{t('inventory.modal.selectParentPack')}</option>
-                                      {displayedPackagings
-                                        .filter((x) => x.id !== pkg.id && x.is_active !== false)
-                                        .map((p) => (
-                                          <option key={p.id} value={p.id}>
-                                            {formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)}
-                                          </option>
-                                        ))}
-                                  </select>
+                                    onChange={setEditPkgParentId}
+                                    placeholder={t('inventory.modal.selectParentPack')}
+                                    options={displayedPackagings
+                                      .filter((x) => x.id !== pkg.id && x.is_active !== false)
+                                      .map((p) => ({
+                                        value: p.id,
+                                        label: formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi),
+                                      }))}
+                                  />
                                 </div>
                               </div>
                             ) : (
@@ -1824,20 +1806,19 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                                     <label className="block text-[10px] font-semibold text-stone-600 mb-0.5">
                                       {t('inventory.modal.measureUnitLabel')}
                                     </label>
-                                      <select
+                                      <SearchableSelect
+                                        size="xs"
+                                        searchable={false}
                                         value={editPkgUnitSymbol || baseSymbol}
-                                        onChange={(e) => {
-                                          setEditPkgUnitSymbol(e.target.value);
+                                        onChange={(val) => {
+                                          setEditPkgUnitSymbol(val);
                                           setEditPkgDensityInput('');
                                         }}
-                                        className="w-full rounded border border-stone-300 px-2 py-1 text-xs bg-white"
-                                      >
-                                        {directSizeUnitOptions.map((opt) => (
-                                          <option key={opt.symbol} value={opt.symbol}>
-                                            {opt.label}
-                                          </option>
-                                        ))}
-                                      </select>
+                                        options={directSizeUnitOptions.map((opt) => ({
+                                          value: opt.symbol,
+                                          label: opt.label,
+                                        }))}
+                                      />
                                     </div>
                                   </div>
                                   {selectedEditMeasureOption?.requiresDensityPrompt && (
@@ -1942,17 +1923,16 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                               </Button>
                               {otherActiveForRemap.length > 0 && (
                                 <div className="flex items-center gap-1.5">
-                                  <select
+                                  <SearchableSelect
+                                    size="xs"
+                                    searchable={false}
                                     value={remapTargetId}
-                                    onChange={(e) => setRemapTargetId(e.target.value)}
-                                    className="rounded border border-rose-300 bg-white px-2 py-1 text-[11px]"
-                                  >
-                                      {otherActiveForRemap.map((alt) => (
-                                        <option key={alt.id} value={alt.id}>
-                                          {formatPackagingOptionLabel(alt.pack_unit_name, Number(alt.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)}
-                                        </option>
-                                      ))}
-                                  </select>
+                                    onChange={setRemapTargetId}
+                                    options={otherActiveForRemap.map((alt) => ({
+                                      value: alt.id,
+                                      label: formatPackagingOptionLabel(alt.pack_unit_name, Number(alt.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi),
+                                    }))}
+                                  />
                                   <Button
                                     type="button"
                                     size="sm"
@@ -2086,18 +2066,17 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                         <label className="block text-[10px] font-semibold text-stone-700 mb-0.5">
                           {t('inventory.modal.parentPackUnit')}
                         </label>
-                        <select
+                        <SearchableSelect
+                          size="sm"
+                          searchable={false}
                           value={pkgParentId}
-                          onChange={(e) => setPkgParentId(e.target.value)}
-                          className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                        >
-                          <option value="">{t('inventory.modal.selectParentPack')}</option>
-                          {activePackagings.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi)}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={setPkgParentId}
+                          placeholder={t('inventory.modal.selectParentPack')}
+                          options={activePackagings.map((p) => ({
+                            value: p.id,
+                            label: formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSymbol, locale, baseSymbolHi),
+                          }))}
+                        />
                       </div>
                     </div>
                   ) : (
@@ -2120,20 +2099,19 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                         <label className="block text-[10px] font-semibold text-stone-700 mb-0.5">
                           {t('inventory.modal.measureUnitLabel')}
                         </label>
-                        <select
+                        <SearchableSelect
+                          size="sm"
+                          searchable={false}
                           value={pkgDirectUnitSymbol || baseSymbol}
-                          onChange={(e) => {
-                            setPkgDirectUnitSymbol(e.target.value);
+                          onChange={(val) => {
+                            setPkgDirectUnitSymbol(val);
                             setPkgDensityInput('');
                           }}
-                          className="w-full rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs"
-                        >
-                          {directSizeUnitOptions.map((opt) => (
-                            <option key={opt.symbol} value={opt.symbol}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
+                          options={directSizeUnitOptions.map((opt) => ({
+                            value: opt.symbol,
+                            label: opt.label,
+                          }))}
+                        />
                       </div>
                     </div>
                   )}
@@ -2261,17 +2239,20 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                       }
                     }}
                   />
-                  <select
+                  <SearchableSelect
+                    size="sm"
+                    searchable={false}
+                    className="w-36 shrink-0"
                     value={newAliasType}
-                    onChange={(e) => setNewAliasType(e.target.value)}
-                    className="rounded-md border border-stone-300 bg-white p-1.5 text-stone-800 focus:outline-none focus:border-amber-500 text-xs shrink-0"
-                  >
-                    <option value="colloquial">{t('inventory.modal.aliasTypes.colloquial')}</option>
-                    <option value="hindi">{t('inventory.modal.aliasTypes.hindi')}</option>
-                    <option value="brand">{t('inventory.modal.aliasTypes.brand')}</option>
-                    <option value="transliteration">{t('inventory.modal.aliasTypes.transliteration')}</option>
-                    <option value="common">{t('inventory.modal.aliasTypes.common')}</option>
-                  </select>
+                    onChange={setNewAliasType}
+                    options={[
+                      { value: 'colloquial', label: t('inventory.modal.aliasTypes.colloquial') },
+                      { value: 'hindi', label: t('inventory.modal.aliasTypes.hindi') },
+                      { value: 'brand', label: t('inventory.modal.aliasTypes.brand') },
+                      { value: 'transliteration', label: t('inventory.modal.aliasTypes.transliteration') },
+                      { value: 'common', label: t('inventory.modal.aliasTypes.common') },
+                    ]}
+                  />
                   <Button
                     type="button"
                     variant="outline"
@@ -2301,46 +2282,43 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
               {inventoryClass === 'Food Raw Material' && (
                 <div>
                   <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.storage')}</label>
-                  <select
+                  <SearchableSelect
+                    searchable={false}
                     value={storageType}
-                    onChange={(e) => setStorageType(e.target.value)}
-                    className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                  >
-                    {STORAGE_TYPES.map((s) => (
-                      <option key={s} value={s}>
-                        {t(`inventory.modal.storageTypes.${s}`, { defaultValue: s })}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setStorageType}
+                    options={STORAGE_TYPES.map((s) => ({
+                      value: s,
+                      label: t(`inventory.modal.storageTypes.${s}`, { defaultValue: s }),
+                    }))}
+                  />
                 </div>
               )}
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.abcClassification')}</label>
-                <select
+                <SearchableSelect
+                  searchable={false}
                   value={abcClass}
-                  onChange={(e) => setAbcClass(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  <option value="routine_monitoring">{t('inventory.abc.routineMonitoring')}</option>
-                  <option value="frequent_monitoring">{t('inventory.abc.frequentMonitoring')}</option>
-                  <option value="high_control">{t('inventory.abc.highControl')}</option>
-                </select>
+                  onChange={setAbcClass}
+                  options={[
+                    { value: 'routine_monitoring', label: t('inventory.abc.routineMonitoring') },
+                    { value: 'frequent_monitoring', label: t('inventory.abc.frequentMonitoring') },
+                    { value: 'high_control', label: t('inventory.abc.highControl') },
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.replenishment')}</label>
-                <select
+                <SearchableSelect
+                  searchable={false}
                   value={replenishmentFrequency}
-                  onChange={(e) => setReplenishmentFrequency(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  {REPLENISHMENT_FREQUENCIES.map((r) => (
-                    <option key={r} value={r}>
-                      {t(`inventory.modal.replenishmentFrequencies.${r}`, { defaultValue: r })}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setReplenishmentFrequency}
+                  options={REPLENISHMENT_FREQUENCIES.map((r) => ({
+                    value: r,
+                    label: t(`inventory.modal.replenishmentFrequencies.${r}`, { defaultValue: r }),
+                  }))}
+                />
               </div>
 
               {(() => {

@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { isMandatoryInventoryLocation } from '@/lib/inventory/location-rules';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
@@ -464,17 +465,16 @@ export function LocationModal({ isOpen, onClose, departments = [], onUpdated }: 
                 <label className="block font-medium text-stone-700 mb-1">
                   {t('inventory.locations.type')} <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <SearchableSelect
                   value={locationType}
-                  onChange={(e) => setLocationType(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  {LOCATION_TYPES.map((lt) => (
-                    <option key={lt.value} value={lt.value}>
-                      {locale === 'hi' ? lt.labelHi : lt.labelEn}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setLocationType(String(val || ''))}
+                  searchable={false}
+                  aria-label={t('inventory.locations.type')}
+                  options={LOCATION_TYPES.map((lt) => ({
+                    value: lt.value,
+                    label: locale === 'hi' ? lt.labelHi : lt.labelEn,
+                  }))}
+                />
               </div>
 
               {/* Department */}
@@ -482,20 +482,19 @@ export function LocationModal({ isOpen, onClose, departments = [], onUpdated }: 
                 <label className="block font-medium text-stone-700 mb-1">
                   {t('inventory.locations.department')}
                 </label>
-                <select
+                <SearchableSelect
                   value={departmentId}
-                  onChange={(e) => setDepartmentId(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  <option value="">
-                    {locale === 'hi' ? '-- कोई नहीं / पूरे परिसर --' : '-- None / Facility Wide --'}
-                  </option>
-                  {departments.map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      {getLocalizedMasterName(dept, locale)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setDepartmentId(String(val || ''))}
+                  allowClear
+                  aria-label={t('inventory.locations.department')}
+                  options={[
+                    { value: '', label: locale === 'hi' ? '-- कोई नहीं / पूरे परिसर --' : '-- None / Facility Wide --' },
+                    ...departments.map((dept) => ({
+                      value: dept.id,
+                      label: getLocalizedMasterName(dept, locale),
+                    })),
+                  ]}
+                />
               </div>
 
               {/* Active Toggle */}
@@ -542,18 +541,21 @@ export function LocationModal({ isOpen, onClose, departments = [], onUpdated }: 
               </div>
 
               <div className="flex items-center gap-2">
-                <select
+                <SearchableSelect
                   value={selectedTypeFilter}
-                  onChange={(e) => setSelectedTypeFilter(e.target.value)}
-                  className="rounded-lg border border-stone-200 px-2.5 py-1.5 bg-white text-stone-700 text-xs focus:outline-none focus:border-amber-500"
-                >
-                  <option value="ALL">{locale === 'hi' ? 'सभी प्रकार' : 'All Types'}</option>
-                  {LOCATION_TYPES.map((lt) => (
-                    <option key={lt.value} value={lt.value}>
-                      {locale === 'hi' ? lt.labelHi : lt.labelEn}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setSelectedTypeFilter(String(val || 'ALL'))}
+                  searchable={false}
+                  size="sm"
+                  className="w-auto min-w-[140px]"
+                  aria-label={t('inventory.locations.type')}
+                  options={[
+                    { value: 'ALL', label: locale === 'hi' ? 'सभी प्रकार' : 'All Types' },
+                    ...LOCATION_TYPES.map((lt) => ({
+                      value: lt.value,
+                      label: locale === 'hi' ? lt.labelHi : lt.labelEn,
+                    })),
+                  ]}
+                />
 
                 <button
                   type="button"

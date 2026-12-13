@@ -5,6 +5,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { MODULE_CATEGORIES, LANDING_PAGE_OPTIONS, INITIAL_ROLE_DEFAULT_ROUTES, isRouteAuthorized } from '@/lib/rbac';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { 
   Shield, 
@@ -362,28 +363,23 @@ export function RolePermissionMatrix({ roles, onPermissionsUpdated }: RolePermis
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
                 <div>
-                  <select
+                  <SearchableSelect
                     value={currentLandingPage}
-                    onChange={(e) => handleLandingPageChange(e.target.value)}
-                    className="w-full text-xs rounded-lg border border-stone-300 bg-white px-3 py-2 text-stone-900 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  >
-                    <optgroup label={t('people.landingPage.authorizedGroup')}>
-                      {authorizedLandingOptions.map((opt) => (
-                        <option key={opt.route} value={opt.route}>
-                          {t(opt.labelKey)} ({opt.route})
-                        </option>
-                      ))}
-                    </optgroup>
-                    {unauthorizedLandingOptions.length > 0 && (
-                      <optgroup label={t('people.landingPage.unauthorizedGroup')}>
-                        {unauthorizedLandingOptions.map((opt) => (
-                          <option key={opt.route} value={opt.route}>
-                            ⚠️ {t(opt.labelKey)} ({opt.route})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
+                    onChange={(val) => handleLandingPageChange(String(val || ''))}
+                    aria-label={t('people.landingPage.authorizedGroup')}
+                    options={[
+                      ...authorizedLandingOptions.map((opt) => ({
+                        value: opt.route,
+                        label: `${t(opt.labelKey)} (${opt.route})`,
+                        subLabel: t('people.landingPage.authorizedGroup'),
+                      })),
+                      ...unauthorizedLandingOptions.map((opt) => ({
+                        value: opt.route,
+                        label: `⚠️ ${t(opt.labelKey)} (${opt.route})`,
+                        subLabel: t('people.landingPage.unauthorizedGroup'),
+                      })),
+                    ]}
+                  />
                 </div>
 
                 <div className="text-[11px]">

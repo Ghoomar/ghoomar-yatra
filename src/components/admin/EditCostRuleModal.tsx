@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { FinancialCostRule } from '@/lib/types/database';
 import { logAuditAction } from '@/lib/audit-logger';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import {
   X,
@@ -258,38 +259,41 @@ export function EditCostRuleModal({
               <label className="block font-semibold text-stone-700 mb-1">
                 Calculation Method
               </label>
-              <select
+              <SearchableSelect
                 value={calculationMethod}
-                onChange={(e) => {
-                  const newMethod = e.target.value as any;
-                  // If switching to percentage, suggest reasonable percentage if old val was huge
+                onChange={(val) => {
+                  const newMethod = val as any;
                   if (newMethod === 'percentage_of_revenue' && calculationMethod !== 'percentage_of_revenue') {
                     if (Number(rateInput) > 100) setRateInput('10');
                   }
                   setCalculationMethod(newMethod);
                 }}
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none text-xs bg-white"
-              >
-                <option value="fixed_monthly">Fixed Monthly Amount (₹)</option>
-                <option value="percentage_of_revenue">Percentage of Revenue (%)</option>
-                <option value="actual_variable">Actual Variable</option>
-                <option value="meter_based">Meter Based</option>
-                <option value="monthly_estimated">Monthly Estimated</option>
-              </select>
+                searchable={false}
+                aria-label="Calculation Method"
+                options={[
+                  { value: 'fixed_monthly', label: 'Fixed Monthly Amount (₹)' },
+                  { value: 'percentage_of_revenue', label: 'Percentage of Revenue (%)' },
+                  { value: 'actual_variable', label: 'Actual Variable' },
+                  { value: 'meter_based', label: 'Meter Based' },
+                  { value: 'monthly_estimated', label: 'Monthly Estimated' },
+                ]}
+              />
             </div>
 
             <div>
               <label className="block font-semibold text-stone-700 mb-1">
                 Cost Classification
               </label>
-              <select
+              <SearchableSelect
                 value={costClassification}
-                onChange={(e) => setCostClassification(e.target.value as 'Fixed' | 'Variable')}
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none text-xs bg-white"
-              >
-                <option value="Fixed">Fixed Cost (Overhead)</option>
-                <option value="Variable">Variable Cost (Activity Linked)</option>
-              </select>
+                onChange={(val) => setCostClassification(val as 'Fixed' | 'Variable')}
+                searchable={false}
+                aria-label="Cost Classification"
+                options={[
+                  { value: 'Fixed', label: 'Fixed Cost (Overhead)' },
+                  { value: 'Variable', label: 'Variable Cost (Activity Linked)' },
+                ]}
+              />
             </div>
           </div>
 

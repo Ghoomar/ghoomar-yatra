@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { DatePicker, formatDisplayDate } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { InventoryItemPicker } from './InventoryItemPicker';
 import { createClient } from '@/lib/supabase/client';
 import { getTodayBusinessDate, formatINR } from '@/lib/utils';
@@ -537,19 +538,48 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
       <section className={panel}><div className="grid gap-3 sm:grid-cols-3">
         <div><p className="mb-1 text-sm font-semibold">{tr('period')}</p><DatePicker value={date} onChange={v=>setDate(v)} clearable={false} /></div>
         <div><p className="mb-1 text-sm font-semibold">{tr('physicalDate')}</p><DatePicker value={measured} onChange={setMeasured} clearable={false} /></div>
-        <label className="text-sm font-semibold">{t('inventory.count.locationFilter')}<select value={location} onChange={e=>setLocation(e.target.value)} className={field}>
-          {catalogue?.locations.map(l=><option key={l.id} value={l.id}>{getLocalizedMasterName(l,locale)}</option>)}
-          <option value="">{locationName(null)}</option></select></label>
-        <label className="text-sm font-semibold">{t('inventory.count.classFilter')}<select value={itemClass} onChange={e=>setClass(e.target.value)} className={field}>
-          {classes.map(cls=><option key={cls} value={cls}>{className(cls)}</option>)}</select></label></div>
+        <div className="text-sm font-semibold">{t('inventory.count.locationFilter')}
+          <SearchableSelect
+            value={location}
+            onChange={setLocation}
+            options={[
+              ...(catalogue?.locations.map((l) => ({
+                value: l.id,
+                label: getLocalizedMasterName(l, locale),
+              })) ?? []),
+              { value: '', label: locationName(null) },
+            ]}
+          />
+        </div>
+        <div className="text-sm font-semibold">{t('inventory.count.classFilter')}
+          <SearchableSelect
+            value={itemClass}
+            onChange={setClass}
+            options={classes.map((cls) => ({
+              value: cls,
+              label: className(cls),
+            }))}
+          />
+        </div></div>
         {!location && catalogue && <p className="text-sm">{tr('consolidatedHint')}</p>}
         <Button variant="amber" size="lg" className="w-full sm:w-auto" disabled={!catalogue || busy} onClick={() => act('start',{date,measured,location:location || null,class:itemClass})}>{tr('start')}</Button>
       </section><Button variant="ghost" onClick={onPeriodic}>{tr('periodic')}</Button>
       {closed.length > 0 && <section className={panel}>
-        <label className="block font-semibold">{tr('history')}<select className={field} value={selectedCount}
-          onChange={e=>{setHistory(null); setHistoryError(false); setSelectedCount(e.target.value);}}>
-          <option value="">{tr('choosePeriod')}</option>{closed.map(c=><option key={c.id} value={c.id}>
-            {c.business_date.slice(0,7)} · {locationName(c.closing_location)} · {className(c.closing_class)}</option>)}</select></label>
+        <div className="block font-semibold space-y-1">{tr('history')}
+          <SearchableSelect
+            value={selectedCount}
+            onChange={(val) => {
+              setHistory(null);
+              setHistoryError(false);
+              setSelectedCount(val);
+            }}
+            placeholder={tr('choosePeriod')}
+            options={closed.map((c) => ({
+              value: c.id,
+              label: `${c.business_date.slice(0, 7)} · ${locationName(c.closing_location)} · ${className(c.closing_class)}`,
+            }))}
+          />
+        </div>
         {selectedCount && <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-stone-600">{tr('physicalDate')} · {closed.find(c=>c.id===selectedCount)?.closing_measured_on}</p>
           <div className="flex items-center gap-2">
@@ -933,21 +963,19 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                 />
               </label>
 
-              <label className="text-xs font-semibold text-stone-700">
-                {tr('unit')}
-                <select
+              <div className="text-xs font-semibold text-stone-700 space-y-1">
+                <span>{tr('unit')}</span>
+                <SearchableSelect
                   disabled={adminEditSaving}
                   value={adminEditUnitId}
-                  onChange={(e) => setAdminEditUnitId(e.target.value)}
-                  className={field + ' mt-1'}
-                >
-                  {adminEditUnits.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setAdminEditUnitId}
+                  searchable={false}
+                  options={adminEditUnits.map((u) => ({
+                    value: u.id,
+                    label: u.label,
+                  }))}
+                />
+              </div>
             </div>
 
             {(() => {
@@ -1017,7 +1045,19 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
               <p>{previous === undefined ? tr('notCounted') : tr('previous',{quantity:fmt(item.id,previous)})}</p>
               <div className="grid grid-cols-[1fr_minmax(6rem,40%)] gap-2">
                 <label>{editing ? tr('correctTotal') : tr('newQuantity')}<input ref={amount} disabled={busy} inputMode="decimal" autoComplete="off" value={quantity} onChange={e=>setQuantity(e.target.value)} className={field + ' text-xl font-semibold'} /></label>
-                <label>{t('inventory.closing.unit')}<select disabled={busy} value={unitId} onChange={e=>setUnitId(e.target.value)} className={field}>{units.map(u=><option key={u.id} value={u.id}>{u.label}</option>)}</select></label></div>
+                <div className="space-y-1">
+                  <span className="block text-sm font-medium text-stone-700">{t('inventory.closing.unit')}</span>
+                  <SearchableSelect
+                    disabled={busy}
+                    value={unitId}
+                    onChange={setUnitId}
+                    searchable={false}
+                    options={units.map((u) => ({
+                      value: u.id,
+                      label: u.label,
+                    }))}
+                  />
+                </div></div>
               {valid && choice && <p aria-live="polite">{tr('newTotal',{quantity:fmt(item.id,(editing?0:Number(previous || 0)) + Number(quantity)*choice.factor)})}</p>}
               <Button variant="amber" type="submit" disabled={!valid || busy}>{tr(editing?'replace':'add')}</Button>
               <Button type="button" variant="ghost" disabled={busy} onClick={clearEntry}>{t('common.cancel')}</Button>

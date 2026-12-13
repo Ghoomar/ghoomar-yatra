@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { MonthlyReportCalendar } from '@/components/sales/MonthlyReportCalendar';
 import { MultidayDiffReviewCard } from '@/components/sales/MultidayImportPanel';
+import { UnmappedStaffModal } from '@/components/people/UnmappedStaffModal';
 import { useModalKeyboard, getActiveOverlayCount } from '@/lib/keyboard/modal-stack';
 import { shouldHandleImportQueueKey } from '@/lib/keyboard/import-queue-keys';
 import { localizeErrorMessage } from '@/lib/i18n/error-message';
@@ -110,16 +111,14 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
 
   const [unmappedModal, setUnmappedModal] = useState<{
     isOpen: boolean;
+    itemId: string | null;
     fileName: string;
     unmapped: any[];
-  }>({ isOpen: false, fileName: '', unmapped: [] });
+  }>({ isOpen: false, itemId: null, fileName: '', unmapped: [] });
 
   const [batchToDelete, setBatchToDelete] = useState<SalesImportBatch | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  useModalKeyboard(unmappedModal.isOpen, () =>
-    setUnmappedModal({ isOpen: false, fileName: '', unmapped: [] })
-  );
   useModalKeyboard(Boolean(batchToDelete), () => {
     if (!deleting) setBatchToDelete(null);
   });
@@ -369,11 +368,18 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
           }
 
           if (res.status === 422 && data.error === 'UNMAPPED_EMPLOYEES') {
+            const unmappedList = data.unmapped || [];
             updateItem(item.id, {
               status: 'unmapped',
               statusBadgeText: t('finance.sales.import.queue.statuses.unmapped'),
-              unmappedEmployees: data.unmapped || [],
+              unmappedEmployees: unmappedList,
               detailText: data.message,
+            });
+            setUnmappedModal({
+              isOpen: true,
+              itemId: item.id,
+              fileName: item.file.name,
+              unmapped: unmappedList,
             });
             return false;
           }
@@ -560,10 +566,30 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
     }
   };
 
+  const handleRetryQueueItem = useCallback(
+    async (item: QueuedImportItem) => {
+      setIsProcessingQueue(true);
+      try {
+        const ok = await processSingleItem(item, 'fail');
+        if (ok) {
+          setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [] });
+          refreshAfterSuccess();
+        }
+      } finally {
+        setIsProcessingQueue(false);
+      }
+    },
+    [processSingleItem, refreshAfterSuccess]
+  );
+
   const activeDiffItem = queue.find((q) => q.id === activeDiffItemId && q.diffPreview);
 
   const handleApplyDiff = useCallback(
-    async (selectedNewKeys: string[], selectedChangedKeys: string[]) => {
+    async (
+      selectedNewKeys: string[],
+      selectedChangedKeys: string[],
+      options?: { confirmCoverageOnly?: boolean }
+    ) => {
       if (!activeDiffItem?.diffPreview) return;
       const preview = activeDiffItem.diffPreview;
       setApplyingDiff(true);
@@ -585,6 +611,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
             selectedChangedKeys,
             newRecords: preview.newRecords,
             changedRecords: preview.changedRecords,
+            confirmCoverageOnly: Boolean(options?.confirmCoverageOnly),
           }),
         });
         const data = await res.json();
@@ -595,6 +622,21 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
         const inserted = data.insertedCount ?? selectedNewKeys.length;
         const updated = data.updatedCount ?? selectedChangedKeys.length;
         const unchanged = data.unchangedCount ?? preview.summary.unchangedCount;
+        const summaryText = options?.confirmCoverageOnly
+          ? t('finance.sales.multidayImport.checkedSuccess', {
+              reportType: t(`finance.sales.multidayImport.types.${preview.reportType}`),
+              from: preview.dateFrom,
+              to: preview.dateTo,
+              unchanged,
+            })
+          : t('finance.sales.multidayImport.applySuccess', {
+              reportType: t(`finance.sales.multidayImport.types.${preview.reportType}`),
+              from: preview.dateFrom,
+              to: preview.dateTo,
+              inserted,
+              updated,
+              unchanged,
+            });
 
         updateItem(activeDiffItem.id, {
           status: 'applied',
@@ -602,26 +644,12 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
             inserted,
             updated,
           }),
-          detailText: t('finance.sales.multidayImport.applySuccess', {
-            reportType: t(`finance.sales.multidayImport.types.${preview.reportType}`),
-            from: preview.dateFrom,
-            to: preview.dateTo,
-            inserted,
-            updated,
-            unchanged,
-          }),
+          detailText: summaryText,
         });
 
         setBannerMessage({
           type: 'success',
-          text: t('finance.sales.multidayImport.applySuccess', {
-            reportType: t(`finance.sales.multidayImport.types.${preview.reportType}`),
-            from: preview.dateFrom,
-            to: preview.dateTo,
-            inserted,
-            updated,
-            unchanged,
-          }),
+          text: summaryText,
         });
 
         // Open next diff_ready file if any, otherwise close card
@@ -1049,16 +1077,18 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                         </div>
                       )}
 
-                      {/* Inline Unmapped Staff Button */}
+                      {/* Inline Unmapped Staff Actions */}
                       {item.status === 'unmapped' && item.unmappedEmployees && (
-                        <div className="flex justify-end">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
+                            disabled={isProcessingQueue}
                             onClick={() =>
                               setUnmappedModal({
                                 isOpen: true,
+                                itemId: item.id,
                                 fileName: item.file.name,
                                 unmapped: item.unmappedEmployees || [],
                               })
@@ -1068,6 +1098,16 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                             {t('finance.sales.import.queue.viewUnmapped', {
                               count: item.unmappedEmployees.length,
                             })}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isProcessingQueue}
+                            onClick={() => handleRetryQueueItem(item)}
+                            className="h-7 px-2.5 text-[11px] bg-amber-600 hover:bg-amber-700 text-white font-semibold gap-1"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${isProcessingQueue ? 'animate-spin' : ''}`} />
+                            <span>{t('finance.sales.import.queue.tryAgain')}</span>
                           </Button>
                         </div>
                       )}
@@ -1251,70 +1291,24 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
         </Card>
       )}
 
-      {/* Unmapped Employees Modal (when Attendance file in queue has unmapped IDs) */}
-      {unmappedModal.isOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-rose-200 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4 bg-rose-50">
-              <div className="flex items-center gap-2">
-                <AlertCircle className="h-5 w-5 text-rose-600" />
-                <h3 className="text-base font-bold text-rose-950">
-                  {t('attendance.import.unmappedTitle')}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUnmappedModal({ isOpen: false, fileName: '', unmapped: [] })}
-                aria-label={t('finance.sales.import.close')}
-                className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="p-6 space-y-4">
-              <p className="text-xs text-stone-700 leading-relaxed">
-                {t('attendance.import.unmappedDesc')}
-              </p>
-              <div className="max-h-60 overflow-y-auto border border-stone-200 rounded-lg">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="bg-stone-100 text-stone-600 font-semibold border-b border-stone-200">
-                      <th scope="col" className="py-2 px-3">{t('people.attendance.petpoojaIdCol')}</th>
-                      <th scope="col" className="py-2 px-3">{t('people.attendance.nameInFileCol')}</th>
-                      <th scope="col" className="py-2 px-3">{t('people.attendance.deptDesigCol')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {unmappedModal.unmapped.map((u, i) => (
-                      <tr key={i} className="hover:bg-rose-50/50">
-                        <td className="py-2 px-3 font-mono font-bold text-rose-700">#{u.petpoojaEmpId}</td>
-                        <td className="py-2 px-3 font-medium text-stone-900">{u.employeeName}</td>
-                        <td className="py-2 px-3 text-stone-500">
-                          {u.department} • {u.designation}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="flex items-center justify-end pt-2 border-t border-stone-100">
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => setUnmappedModal({ isOpen: false, fileName: '', unmapped: [] })}
-                  className="bg-stone-800 hover:bg-stone-900 text-white"
-                >
-                  {t('finance.sales.import.close')}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Unmapped Employees Quick-Add, Link & Retry Modal */}
+      <UnmappedStaffModal
+        isOpen={unmappedModal.isOpen}
+        onClose={() =>
+          setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [] })
+        }
+        fileName={unmappedModal.fileName}
+        unmapped={unmappedModal.unmapped}
+        retrying={isProcessingQueue}
+        onRetryImport={async () => {
+          const target = queue.find((q) => q.id === unmappedModal.itemId);
+          if (!target) {
+            setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [] });
+            return;
+          }
+          await handleRetryQueueItem(target);
+        }}
+      />
 
       {/* Delete Confirmation Modal */}
       {batchToDelete && (

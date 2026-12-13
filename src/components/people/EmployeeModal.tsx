@@ -3,6 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import {
+  resolveHierarchyForRole,
+  resolveHierarchyForTeam,
+  buildEnrichedRoleOptions,
+  type EmployeeModalPrefill,
+} from '@/lib/people/role-hierarchy';
 import { Department, Team, EmployeeRole, EmploymentStatus } from '@/lib/types/database';
 import {
   X,
@@ -35,6 +42,7 @@ interface EmployeeModalProps {
   isOpen: boolean;
   onClose: () => void;
   employee?: any | null;
+  prefill?: Partial<EmployeeModalPrefill> | null;
   onSaved?: (emp: any) => void;
   departments?: Department[];
   teams?: Team[];
@@ -60,6 +68,7 @@ export function EmployeeModal({
   isOpen,
   onClose,
   employee,
+  prefill,
   onSaved,
   departments: propDepartments,
   teams: propTeams,
@@ -67,7 +76,9 @@ export function EmployeeModal({
   shifts: propShifts,
 }: EmployeeModalProps) {
   const { t, locale } = useI18n();
+  const shortLocale = locale === 'hi' ? 'hi' : 'en';
   const isEdit = Boolean(employee?.id);
+  const lastAutoDesigRef = React.useRef<string>('');
 
   const [activeTab, setActiveTab] = useState<ModalTab>('personal');
 
@@ -231,8 +242,12 @@ export function EmployeeModal({
       setFingerprintAdded(Boolean(employee.fingerprint_added));
     } else {
       setEmployeeCode(`GY-EMP-${Date.now().toString().slice(-4)}`);
-      setPetpoojaEmpId('');
-      setName('');
+      setPetpoojaEmpId(
+        prefill?.petpooja_emp_id !== undefined && prefill?.petpooja_emp_id !== null
+          ? String(prefill.petpooja_emp_id)
+          : ''
+      );
+      setName(prefill?.name || '');
       setPhone('');
       setEmail('');
       setGender('');
@@ -241,10 +256,11 @@ export function EmployeeModal({
 
       setJoiningDate(getTodayBusinessDate());
       setLeavingDate('');
-      setDepartmentId('');
-      setTeamId('');
-      setRoleId('');
-      setDesignation('');
+      setDepartmentId(prefill?.department_id || '');
+      setTeamId(prefill?.team_id || '');
+      setRoleId(prefill?.role_id || '');
+      setDesignation(prefill?.designation || '');
+      lastAutoDesigRef.current = prefill?.designation || '';
       setEmploymentType('Full-Time');
       setEmploymentStatus('Active');
       setSalary(18000);
@@ -270,14 +286,59 @@ export function EmployeeModal({
       setPanUploaded(false);
       setFingerprintAdded(false);
     }
-  }, [isOpen, employee]);
+  }, [isOpen, employee, prefill]);
 
   const filteredTeams = teams.filter(
     (tm) => (tm.is_active || tm.id === teamId) && (!departmentId || tm.department_id === departmentId)
   );
-  const filteredRoles = roles.filter(
-    (r) => (r.is_active || r.id === roleId) && (!teamId || r.team_id === teamId)
-  );
+  const enrichedRoles = buildEnrichedRoleOptions(roles, teams, departments, shortLocale, {
+    departmentId: departmentId || undefined,
+    teamId: teamId || undefined,
+    selectedRoleId: roleId || undefined,
+  });
+
+  const handleDepartmentChange = (nextDeptId: string) => {
+    setDepartmentId(nextDeptId);
+    if (nextDeptId) {
+      if (teamId) {
+        const curTeam = teams.find((tm) => tm.id === teamId);
+        if (curTeam && curTeam.department_id !== nextDeptId) setTeamId('');
+      }
+      if (roleId) {
+        const curRoleH = resolveHierarchyForRole(roleId, roles, teams, departments);
+        if (curRoleH.departmentId !== nextDeptId) setRoleId('');
+      }
+    }
+  };
+
+  const handleTeamChange = (nextTeamId: string) => {
+    setTeamId(nextTeamId);
+    if (nextTeamId) {
+      const resolved = resolveHierarchyForTeam(nextTeamId, teams, departments);
+      if (resolved.departmentId) {
+        setDepartmentId(resolved.departmentId);
+      }
+      if (roleId) {
+        const curRole = roles.find((r) => r.id === roleId);
+        if (curRole && curRole.team_id !== nextTeamId) setRoleId('');
+      }
+    }
+  };
+
+  const handleRoleChange = (nextRoleId: string) => {
+    setRoleId(nextRoleId);
+    if (!nextRoleId) return;
+    const resolved = resolveHierarchyForRole(nextRoleId, roles, teams, departments);
+    if (resolved.teamId) setTeamId(resolved.teamId);
+    if (resolved.departmentId) setDepartmentId(resolved.departmentId);
+    if (resolved.role) {
+      const suggestedDesig = getLocalizedMasterName(resolved.role, shortLocale);
+      if (!designation.trim() || designation.trim() === lastAutoDesigRef.current) {
+        setDesignation(suggestedDesig);
+        lastAutoDesigRef.current = suggestedDesig;
+      }
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -364,17 +425,6 @@ export function EmployeeModal({
       setSaving(false);
     }
   };
-
-  useEffect(() => {
-    if (!isOpen || orgModalOpen) return;
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, orgModalOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -539,18 +589,18 @@ export function EmployeeModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-medium text-stone-700 mb-1">{t('people.modal.gender')}</label>
-                    <select
+                    <SearchableSelect
                       value={gender}
-                      onChange={(e) => setGender(e.target.value)}
-                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                    >
-                      <option value="">{t('people.modal.selectGender')}</option>
-                      {GENDERS.map((g) => (
-                        <option key={g} value={g}>
-                          {t(`people.modal.genders.${g}`)}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setGender(String(val || ''))}
+                      allowClear
+                      searchable={false}
+                      placeholder={t('people.modal.selectGender')}
+                      aria-label={t('people.modal.gender')}
+                      options={GENDERS.map((g) => ({
+                        value: g,
+                        label: t(`people.modal.genders.${g}`),
+                      }))}
+                    />
                   </div>
 
                   <div>
@@ -598,24 +648,19 @@ export function EmployeeModal({
                           {t('people.modal.quickAddDept')}
                         </button>
                       </div>
-                      <select
+                      <SearchableSelect
                         value={departmentId}
-                        onChange={(e) => {
-                          setDepartmentId(e.target.value);
-                          setTeamId('');
-                          setRoleId('');
-                        }}
-                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                      >
-                        <option value="">{t('people.modal.selectDepartment')}</option>
-                        {departments
+                        onChange={(val) => handleDepartmentChange(String(val || ''))}
+                        allowClear
+                        placeholder={t('people.modal.selectDepartment')}
+                        aria-label={t('people.modal.department')}
+                        options={departments
                           .filter((d) => d.is_active || d.id === departmentId)
-                          .map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {getLocalizedMasterName(d, locale)}
-                            </option>
-                          ))}
-                      </select>
+                          .map((d) => ({
+                            value: d.id,
+                            label: getLocalizedMasterName(d, locale),
+                          }))}
+                      />
                     </div>
 
                     <div>
@@ -632,21 +677,21 @@ export function EmployeeModal({
                           {t('people.modal.quickAddTeam')}
                         </button>
                       </div>
-                      <select
+                      <SearchableSelect
                         value={teamId}
-                        onChange={(e) => {
-                          setTeamId(e.target.value);
-                          setRoleId('');
-                        }}
-                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                      >
-                        <option value="">{t('people.modal.selectTeam')}</option>
-                        {filteredTeams.map((tItem) => (
-                          <option key={tItem.id} value={tItem.id}>
-                            {getLocalizedMasterName(tItem, locale)}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => handleTeamChange(String(val || ''))}
+                        allowClear
+                        placeholder={t('people.modal.selectTeam')}
+                        aria-label={t('people.modal.team')}
+                        options={filteredTeams.map((tItem) => {
+                          const parentDept = departments.find((d) => d.id === tItem.department_id);
+                          return {
+                            value: tItem.id,
+                            label: getLocalizedMasterName(tItem, locale),
+                            subLabel: !departmentId && parentDept ? getLocalizedMasterName(parentDept, locale) : undefined,
+                          };
+                        })}
+                      />
                     </div>
 
                     <div>
@@ -663,19 +708,20 @@ export function EmployeeModal({
                           {t('people.modal.quickAddRole')}
                         </button>
                       </div>
-                      <select
+                      <SearchableSelect
                         value={roleId}
-                        onChange={(e) => setRoleId(e.target.value)}
-                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                      >
-                        <option value="">{t('people.modal.selectRole')}</option>
-                        {filteredRoles.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {getLocalizedMasterName(r, locale)}
-                            {r.can_receive_store_issues ? t('people.modal.issueReceiver') : ''}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => handleRoleChange(String(val || ''))}
+                        allowClear
+                        searchable
+                        placeholder={t('people.modal.selectRole')}
+                        aria-label={t('people.modal.role')}
+                        options={enrichedRoles.map((r) => ({
+                          value: r.id,
+                          label: `${getLocalizedMasterName(r, locale)}${r.can_receive_store_issues ? t('people.modal.issueReceiver') : ''}`,
+                          subLabel: r.hierarchySubLabel,
+                          name_hi: r.name_hi,
+                        }))}
+                      />
                     </div>
                   </div>
                 </div>
@@ -697,32 +743,30 @@ export function EmployeeModal({
 
                     <div>
                       <label className="block font-medium text-stone-700 mb-1">{t('people.modal.employmentType')}</label>
-                      <select
+                      <SearchableSelect
                         value={employmentType}
-                        onChange={(e) => setEmploymentType(e.target.value)}
-                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                      >
-                        {EMPLOYMENT_TYPES.map((tp) => (
-                          <option key={tp} value={tp}>
-                            {t(`people.employees.employmentTypes.${tp}`)}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setEmploymentType(String(val || 'Full-Time'))}
+                        searchable={false}
+                        aria-label={t('people.modal.employmentType')}
+                        options={EMPLOYMENT_TYPES.map((tp) => ({
+                          value: tp,
+                          label: t(`people.employees.employmentTypes.${tp}`),
+                        }))}
+                      />
                     </div>
 
                     <div>
                       <label className="block font-medium text-stone-700 mb-1">{t('people.modal.employmentStatus')}</label>
-                      <select
+                      <SearchableSelect
                         value={employmentStatus}
-                        onChange={(e) => setEmploymentStatus(e.target.value as EmploymentStatus)}
-                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                      >
-                        {EMPLOYMENT_STATUSES.map((s) => (
-                          <option key={s} value={s}>
-                            {t(`people.employees.statuses.${s}`)}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setEmploymentStatus(val as EmploymentStatus)}
+                        searchable={false}
+                        aria-label={t('people.modal.employmentStatus')}
+                        options={EMPLOYMENT_STATUSES.map((s) => ({
+                          value: s,
+                          label: t(`people.employees.statuses.${s}`),
+                        }))}
+                      />
                     </div>
                   </div>
 
@@ -758,20 +802,20 @@ export function EmployeeModal({
 
                     <div>
                       <label className="block font-medium text-stone-700 mb-1">{t('people.modal.assignedShift')}</label>
-                      <select
+                      <SearchableSelect
                         value={assignedShiftId}
-                        onChange={(e) => setAssignedShiftId(e.target.value)}
-                        className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                      >
-                        <option value="">{t('people.modal.selectShift')}</option>
-                        {shifts
+                        onChange={(val) => setAssignedShiftId(String(val || ''))}
+                        allowClear
+                        placeholder={t('people.modal.selectShift')}
+                        aria-label={t('people.modal.assignedShift')}
+                        options={shifts
                           .filter((sh) => sh.is_active !== false || sh.id === assignedShiftId)
-                          .map((sh) => (
-                            <option key={sh.id} value={sh.id}>
-                              {getLocalizedMasterName(sh, locale)} ({sh.start_time.slice(0, 5)} – {sh.end_time.slice(0, 5)})
-                            </option>
-                          ))}
-                      </select>
+                          .map((sh) => ({
+                            value: sh.id,
+                            label: getLocalizedMasterName(sh, locale),
+                            subLabel: `${sh.start_time.slice(0, 5)} – ${sh.end_time.slice(0, 5)}`,
+                          }))}
+                      />
                     </div>
                   </div>
 

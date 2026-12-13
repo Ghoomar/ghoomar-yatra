@@ -8,6 +8,7 @@ import { Department, Team, EmployeeRole } from '@/lib/types/database';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import { X, Edit2, Power, AlertCircle, Network, Trash2 } from 'lucide-react';
@@ -560,19 +561,17 @@ export function OrgHierarchyModal({
                       {locale === 'hi' ? 'मूल विभाग' : 'Parent Department'}{' '}
                       <span className="text-rose-500">*</span>
                     </label>
-                    <select
+                    <SearchableSelect
                       required
                       value={teamDeptId}
-                      onChange={(e) => setTeamDeptId(e.target.value)}
-                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 bg-white focus:outline-none focus:border-amber-500"
-                    >
-                      <option value="">{locale === 'hi' ? 'विभाग चुनें...' : 'Select Department...'}</option>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {getLocalizedMasterName(d, locale)}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setTeamDeptId(String(val || ''))}
+                      placeholder={locale === 'hi' ? 'विभाग चुनें...' : 'Select Department...'}
+                      aria-label={locale === 'hi' ? 'मूल विभाग' : 'Parent Department'}
+                      options={departments.map((d) => ({
+                        value: d.id,
+                        label: getLocalizedMasterName(d, locale),
+                      }))}
+                    />
                   </div>
                   <BilingualNameInput
                     englishName={teamName}
@@ -711,22 +710,18 @@ export function OrgHierarchyModal({
                       {locale === 'hi' ? 'निर्धारित टीम' : 'Assigned Team'}{' '}
                       <span className="text-rose-500">*</span>
                     </label>
-                    <select
+                    <SearchableSelect
                       required
                       value={roleTeamId}
-                      onChange={(e) => setRoleTeamId(e.target.value)}
-                      className="w-full rounded-md border border-stone-300 p-2 text-stone-900 bg-white focus:outline-none focus:border-amber-500"
-                    >
-                      <option value="">{locale === 'hi' ? 'टीम चुनें...' : 'Select Team...'}</option>
-                      {teams.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {getLocalizedMasterName(t.department, locale)
-                            ? `${getLocalizedMasterName(t.department, locale)} • `
-                            : ''}
-                          {getLocalizedMasterName(t, locale)}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setRoleTeamId(String(val || ''))}
+                      placeholder={locale === 'hi' ? 'टीम चुनें...' : 'Select Team...'}
+                      aria-label={locale === 'hi' ? 'निर्धारित टीम' : 'Assigned Team'}
+                      options={teams.map((tm) => ({
+                        value: tm.id,
+                        label: getLocalizedMasterName(tm, locale),
+                        subLabel: getLocalizedMasterName(tm.department, locale) || undefined,
+                      }))}
+                    />
                   </div>
                   <BilingualNameInput
                     englishName={roleName}

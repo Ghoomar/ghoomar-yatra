@@ -5,6 +5,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -1097,28 +1098,31 @@ export default function StaffFinancialsPage() {
                 <label htmlFor="fifo-emp-select" className="block font-semibold text-stone-700 mb-1">
                   {t('people.financials.fifoModal.employee')}
                 </label>
-                <select
+                <SearchableSelect
                   id="fifo-emp-select"
                   required
+                  searchable
                   value={fifoEmployeeId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
+                  onChange={(val) => {
+                    const nextId = String(val || '');
                     setFifoEmployeeId(nextId);
                     loadEmployeeFifoPeriods(nextId);
                   }}
-                  className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-900 focus:border-amber-500 focus:outline-none"
-                >
-                  <option value="">{t('people.financials.fifoModal.selectEmployee')}</option>
-                  {employeeOptions.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name}
-                      {emp.petpooja_emp_id ? ` (#${emp.petpooja_emp_id})` : ''}
-                      {emp.employment_status !== 'Active'
-                        ? ` [${t(`people.employees.statuses.${emp.employment_status}` as any) || emp.employment_status}]`
-                        : ''}
-                    </option>
-                  ))}
-                </select>
+                  placeholder={t('people.financials.fifoModal.selectEmployee')}
+                  aria-label={t('people.financials.fifoModal.employee')}
+                  options={employeeOptions.map((emp) => ({
+                    value: emp.id,
+                    label: emp.name,
+                    subLabel: [
+                      emp.petpooja_emp_id ? `#${emp.petpooja_emp_id}` : '',
+                      emp.employment_status !== 'Active'
+                        ? t(`people.employees.statuses.${emp.employment_status}` as any) || emp.employment_status
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || undefined,
+                  }))}
+                />
               </div>
 
               {fifoEmployeeId && (
@@ -1181,33 +1185,37 @@ export default function StaffFinancialsPage() {
                   <label htmlFor="fifo-pay-type" className="block font-semibold text-stone-700 mb-1">
                     {t('people.financials.fifoModal.paymentType')}
                   </label>
-                  <select
+                  <SearchableSelect
                     id="fifo-pay-type"
                     value={payoutType}
-                    onChange={(e) => setPayoutType(e.target.value as SalaryPaymentType)}
-                    className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-stone-900 focus:border-amber-500 focus:outline-none"
-                  >
-                    <option value="Salary Payment">{t('people.paymentModal.types.Salary Payment')}</option>
-                    <option value="Advance Salary">{t('people.paymentModal.types.Advance Salary')}</option>
-                    <option value="Settlement">{t('people.paymentModal.types.Settlement')}</option>
-                  </select>
+                    onChange={(val) => setPayoutType(val as SalaryPaymentType)}
+                    searchable={false}
+                    aria-label={t('people.financials.fifoModal.paymentType')}
+                    options={[
+                      { value: 'Salary Payment', label: t('people.paymentModal.types.Salary Payment') },
+                      { value: 'Advance Salary', label: t('people.paymentModal.types.Advance Salary') },
+                      { value: 'Settlement', label: t('people.paymentModal.types.Settlement') },
+                    ]}
+                  />
                 </div>
 
                 <div>
                   <label htmlFor="fifo-pay-method" className="block font-semibold text-stone-700 mb-1">
                     {t('people.financials.fifoModal.paymentMethod')}
                   </label>
-                  <select
+                  <SearchableSelect
                     id="fifo-pay-method"
                     value={payoutMethod}
-                    onChange={(e) => setPayoutMethod(e.target.value as SalaryPaymentMethod)}
-                    className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-stone-900 focus:border-amber-500 focus:outline-none"
-                  >
-                    <option value="Bank Transfer">{t('people.paymentModal.methods.Bank Transfer')}</option>
-                    <option value="UPI">{t('people.paymentModal.methods.UPI')}</option>
-                    <option value="Cash">{t('people.paymentModal.methods.Cash')}</option>
-                    <option value="Cheque">{t('people.paymentModal.methods.Cheque')}</option>
-                  </select>
+                    onChange={(val) => setPayoutMethod(val as SalaryPaymentMethod)}
+                    searchable={false}
+                    aria-label={t('people.financials.fifoModal.paymentMethod')}
+                    options={[
+                      { value: 'Bank Transfer', label: t('people.paymentModal.methods.Bank Transfer') },
+                      { value: 'UPI', label: t('people.paymentModal.methods.UPI') },
+                      { value: 'Cash', label: t('people.paymentModal.methods.Cash') },
+                      { value: 'Cheque', label: t('people.paymentModal.methods.Cheque') },
+                    ]}
+                  />
                 </div>
               </div>
 

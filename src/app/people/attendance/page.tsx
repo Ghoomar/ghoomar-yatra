@@ -37,6 +37,7 @@ import {
   AttendanceRowForOverride,
 } from '@/components/people/AttendanceOverrideModal';
 import { ShiftConfigDrawer } from '@/components/people/ShiftConfigDrawer';
+import { UnmappedStaffModal } from '@/components/people/UnmappedStaffModal';
 import { useModalKeyboard, getActiveOverlayCount } from '@/lib/keyboard/modal-stack';
 import { shouldHandleImportQueueKey } from '@/lib/keyboard/import-queue-keys';
 import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
@@ -165,13 +166,11 @@ export default function BiometricAttendancePage() {
   // Modals
   const [unmappedModal, setUnmappedModal] = useState<{
     isOpen: boolean;
+    itemId: string | null;
+    fileName: string;
     unmapped: any[];
     message: string;
-  }>({ isOpen: false, unmapped: [], message: '' });
-
-  useModalKeyboard(unmappedModal.isOpen, () =>
-    setUnmappedModal({ isOpen: false, unmapped: [], message: '' })
-  );
+  }>({ isOpen: false, itemId: null, fileName: '', unmapped: [], message: '' });
 
   const loadAttendanceCatchUp = useCallback(async () => {
     try {
@@ -411,6 +410,8 @@ export default function BiometricAttendancePage() {
           });
           setUnmappedModal({
             isOpen: true,
+            itemId: item.id,
+            fileName: item.file.name,
             unmapped: data.unmapped || [],
             message: data.message,
           });
@@ -495,6 +496,28 @@ export default function BiometricAttendancePage() {
     businessDate,
     loadDailyAttendance,
   ]);
+
+  const handleRetryUnmappedItem = useCallback(
+    async (item: AttQueuedItem) => {
+      setUploading(true);
+      try {
+        const d = await executeQueueItem(item, 'fail');
+        if (d) {
+          setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [], message: '' });
+          loadAttendanceCatchUp();
+          if (showHistory) loadHistory();
+          if (d !== businessDate) {
+            setBusinessDate(d);
+          } else {
+            await loadDailyAttendance();
+          }
+        }
+      } finally {
+        setUploading(false);
+      }
+    },
+    [executeQueueItem, loadAttendanceCatchUp, showHistory, loadHistory, businessDate, loadDailyAttendance]
+  );
 
   const handleResolveAttConflict = async (
     item: AttQueuedItem,
@@ -1138,14 +1161,17 @@ export default function BiometricAttendancePage() {
                         )}
 
                         {item.status === 'unmapped' && item.unmapped && (
-                          <div className="flex justify-end">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             <Button
                               type="button"
                               variant="outline"
                               size="sm"
+                              disabled={uploading}
                               onClick={() =>
                                 setUnmappedModal({
                                   isOpen: true,
+                                  itemId: item.id,
+                                  fileName: item.file.name,
                                   unmapped: item.unmapped || [],
                                   message: item.detailText || '',
                                 })
@@ -1155,6 +1181,16 @@ export default function BiometricAttendancePage() {
                               {t('finance.sales.import.queue.viewUnmapped', {
                                 count: item.unmapped.length,
                               })}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={uploading}
+                              onClick={() => handleRetryUnmappedItem(item)}
+                              className="h-7 px-2.5 text-[11px] bg-amber-600 hover:bg-amber-700 text-white font-semibold gap-1"
+                            >
+                              <RefreshCw className={`h-3 w-3 ${uploading ? 'animate-spin' : ''}`} />
+                              <span>{t('attendance.import.tryAgainAction')}</span>
                             </Button>
                           </div>
                         )}
@@ -1986,73 +2022,24 @@ export default function BiometricAttendancePage() {
         </div>
       )}
 
-      {/* MODAL 2: Unmapped Employees Block Modal */}
-      {unmappedModal.isOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="unmapped-modal-title"
-        >
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-rose-200 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-stone-100 px-6 py-4 bg-rose-50">
-              <div className="flex items-center gap-2">
-                <AlertCircle className="h-5 w-5 text-rose-600" />
-                <h3 id="unmapped-modal-title" className="text-base font-bold text-rose-950">
-                  {t('attendance.import.unmappedTitle')}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUnmappedModal({ isOpen: false, unmapped: [], message: '' })}
-                aria-label={t('people.attendance.close')}
-                className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="p-6 space-y-4">
-              <p className="text-xs text-stone-700 leading-relaxed">
-                {t('attendance.import.unmappedDesc')}
-              </p>
-
-              <div className="max-h-60 overflow-y-auto border border-stone-200 rounded-lg">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="bg-stone-100 text-stone-600 font-semibold border-b border-stone-200">
-                      <th scope="col" className="py-2 px-3">{t('people.attendance.petpoojaIdCol')}</th>
-                      <th scope="col" className="py-2 px-3">{t('people.attendance.nameInFileCol')}</th>
-                      <th scope="col" className="py-2 px-3">{t('people.attendance.deptDesigCol')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {unmappedModal.unmapped.map((u, i) => (
-                      <tr key={i} className="hover:bg-rose-50/50">
-                        <td className="py-2 px-3 font-mono font-bold text-rose-700">#{u.petpoojaEmpId}</td>
-                        <td className="py-2 px-3 font-medium text-stone-900">{u.employeeName}</td>
-                        <td className="py-2 px-3 text-stone-500">
-                          {u.department} • {u.designation}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex items-center justify-end pt-3 border-t border-stone-100">
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => setUnmappedModal({ isOpen: false, unmapped: [], message: '' })}
-                  className="bg-stone-800 hover:bg-stone-900 text-white"
-                >
-                  {t('people.attendance.close')}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* MODAL 2: Unmapped Employees Quick-Add, Link & Retry Modal */}
+      <UnmappedStaffModal
+        isOpen={unmappedModal.isOpen}
+        onClose={() =>
+          setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [], message: '' })
+        }
+        fileName={unmappedModal.fileName}
+        unmapped={unmappedModal.unmapped}
+        retrying={uploading}
+        onRetryImport={async () => {
+          const target = attQueue.find((q) => q.id === unmappedModal.itemId);
+          if (!target) {
+            setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [], message: '' });
+            return;
+          }
+          await handleRetryUnmappedItem(target);
+        }}
+      />
 
       {/* Admin Attendance Override Modal */}
       <AttendanceOverrideModal

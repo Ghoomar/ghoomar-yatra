@@ -9,6 +9,7 @@ import { resolvePackagingTree } from '@/lib/inventory/purchase-units';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { Package, X, Check, AlertTriangle, Layers } from 'lucide-react';
 
 export interface BrandVariantModalProps {
@@ -328,18 +329,16 @@ export function BrandVariantModal({
                 </div>
 
                 <div>
-                  <select
+                  <SearchableSelect
                     value={selectedUnitType}
-                    onChange={(e) => setSelectedUnitType(e.target.value)}
+                    onChange={setSelectedUnitType}
                     disabled={isZeroStock}
-                    className="w-full p-2.5 rounded-lg border border-stone-300 font-semibold text-xs bg-white text-stone-800 focus:outline-none focus:border-amber-500"
-                  >
-                    {unitOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    searchable={false}
+                    options={unitOptions.map((opt) => ({
+                      value: opt.id,
+                      label: opt.label,
+                    }))}
+                  />
                 </div>
               </div>
 

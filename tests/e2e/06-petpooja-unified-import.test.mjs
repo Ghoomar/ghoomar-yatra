@@ -446,3 +446,145 @@ test('(f) Client-side instant file type auto-detection identifies all Petpooja &
     assert.equal(res.category, expectedCat);
   }
 });
+
+test('(g) Multi-day Audit Catch-Up computes gaps cleanly and honors zero-row coverage confirmation', () => {
+  const { computeMultidayAuditCatchUp } = loadTsModule('src/lib/sales/petpooja-completeness.ts');
+
+  const result = computeMultidayAuditCatchUp(
+    {
+      COMPLIMENTARY_ORDERS: '2026-11-28',
+      DISCOUNTED_ORDERS: '2026-11-27',
+      DUE_PAYMENTS: '2026-12-12', // zero-row coverage marked up to yesterday (today = 2026-12-13)
+      ORDER_PRINT_COUNTS: '2026-12-13', // even covering today -> up to date
+      ORDER_AUDIT_ITEMWISE: null,
+    },
+    '2026-12-13',
+    '2026-11-01'
+  );
+
+  const byKey = Object.fromEntries(result.map((r) => [r.key, r]));
+
+  assert.equal(byKey.COMPLIMENTARY_ORDERS.isUpToDate, false);
+  assert.equal(byKey.COMPLIMENTARY_ORDERS.earliestMissingDate, '2026-11-29');
+  assert.equal(byKey.COMPLIMENTARY_ORDERS.missingCount, 14); // Nov 29..30 (2) + Dec 1..12 (12) = 14
+
+  assert.equal(byKey.DISCOUNTED_ORDERS.isUpToDate, false);
+  assert.equal(byKey.DISCOUNTED_ORDERS.earliestMissingDate, '2026-11-28');
+  assert.equal(byKey.DISCOUNTED_ORDERS.missingCount, 15);
+
+  assert.equal(byKey.DUE_PAYMENTS.isUpToDate, true);
+  assert.equal(byKey.DUE_PAYMENTS.earliestMissingDate, null);
+  assert.equal(byKey.DUE_PAYMENTS.missingCount, 0);
+  assert.equal(byKey.DUE_PAYMENTS.upToDateThrough, '2026-12-12');
+
+  assert.equal(byKey.ORDER_PRINT_COUNTS.isUpToDate, true);
+  assert.equal(byKey.ORDER_PRINT_COUNTS.upToDateThrough, '2026-12-13');
+
+  assert.equal(byKey.ORDER_AUDIT_ITEMWISE.isUpToDate, false);
+  assert.equal(byKey.ORDER_AUDIT_ITEMWISE.earliestMissingDate, '2026-11-01');
+  assert.equal(byKey.ORDER_AUDIT_ITEMWISE.missingCount, 42); // Nov 1..30 (30) + Dec 1..12 (12)
+});
+
+test('(h) Employee role hierarchy auto-selects Team & Department and disambiguates duplicate role names', () => {
+  const {
+    resolveHierarchyForRole,
+    resolveHierarchyForTeam,
+    buildEnrichedRoleOptions,
+  } = loadTsModule('src/lib/people/role-hierarchy.ts');
+
+  const departments = [
+    { id: 'd-kit', name: 'Kitchen & Production', name_hi: 'रसोई और उत्पादन', is_active: true },
+    { id: 'd-foh', name: 'Front of House', name_hi: 'फ्रंट ऑफ़ हाउस', is_active: true },
+  ];
+  const teams = [
+    { id: 't-snacks', department_id: 'd-kit', name: 'Snacks & Chaat Section', name_hi: 'स्नैक्स व चाट सेक्शन', is_active: true },
+    { id: 't-cont', department_id: 'd-kit', name: 'Continental', name_hi: 'कॉन्टिनेंटल', is_active: true },
+    { id: 't-north', department_id: 'd-kit', name: 'North Indian Kitchen', name_hi: 'उत्तर भारतीय रसोई', is_active: true },
+    { id: 't-floor', department_id: 'd-foh', name: 'Floor Service', name_hi: 'फ्लोर सर्विस', is_active: true },
+  ];
+  const roles = [
+    { id: 'r-paan', team_id: 't-snacks', name: 'Paan & Barf Gola', name_hi: 'पान और बर्फ़ गोला', is_active: true },
+    { id: 'r-chef-cont', team_id: 't-cont', name: 'Chef', name_hi: 'शेफ', is_active: true },
+    { id: 'r-chef-north', team_id: 't-north', name: 'Chef', name_hi: 'शेफ', is_active: true },
+    { id: 'r-steward', team_id: 't-floor', name: 'Steward', name_hi: 'स्टूवर्ड', is_active: true },
+  ];
+
+  // Selecting Role resolves parent Team + Department immediately
+  const resolvedRole = resolveHierarchyForRole('r-paan', roles, teams, departments);
+  assert.equal(resolvedRole.teamId, 't-snacks');
+  assert.equal(resolvedRole.departmentId, 'd-kit');
+  assert.equal(resolvedRole.team?.name, 'Snacks & Chaat Section');
+  assert.equal(resolvedRole.department?.name, 'Kitchen & Production');
+
+  // Selecting Team resolves parent Department
+  const resolvedTeam = resolveHierarchyForTeam('t-floor', teams, departments);
+  assert.equal(resolvedTeam.departmentId, 'd-foh');
+
+  // Enriched role options carry Department · Team sub-labels to distinguish identical names
+  const allOptions = buildEnrichedRoleOptions(roles, teams, departments, 'en');
+  const chefCont = allOptions.find((o) => o.id === 'r-chef-cont');
+  const chefNorth = allOptions.find((o) => o.id === 'r-chef-north');
+  assert.equal(chefCont?.hierarchySubLabel, 'Kitchen & Production · Continental');
+  assert.equal(chefNorth?.hierarchySubLabel, 'Kitchen & Production · North Indian Kitchen');
+
+  // Filtering by Department hides non-matching roles
+  const kitOnly = buildEnrichedRoleOptions(roles, teams, departments, 'en', { departmentId: 'd-kit' });
+  assert.equal(kitOnly.length, 3);
+  assert.ok(!kitOnly.some((o) => o.id === 'r-steward'));
+});
+
+test('(i) Unmapped staff prefill normalizes names via Title Case, infers hierarchy, and tracks live resolution progress', () => {
+  const { buildUnmappedEmployeePrefill, resolveUnmappedProgress } = loadTsModule(
+    'src/lib/people/role-hierarchy.ts'
+  );
+
+  const departments = [
+    { id: 'd-kit', name: 'Kitchen & Production', is_active: true },
+  ];
+  const teams = [
+    { id: 't-snacks', department_id: 'd-kit', name: 'Snacks & Chaat Section', is_active: true },
+    { id: 't-north', department_id: 'd-kit', name: 'North Indian Kitchen', is_active: true },
+  ];
+  const roles = [
+    { id: 'r-paan', team_id: 't-snacks', name: 'Paan & Barf Gola', is_active: true },
+    { id: 'r-chef-north', team_id: 't-north', name: 'Chef', is_active: true },
+  ];
+
+  const prefill = buildUnmappedEmployeePrefill(
+    {
+      petpoojaEmpId: 42,
+      employeeName: 'mahandar singh',
+      department: 'Snacks',
+      designation: 'Paan & Barf Gola',
+    },
+    roles,
+    teams,
+    departments
+  );
+
+  assert.equal(prefill.name, 'Mahandar Singh');
+  assert.equal(prefill.petpooja_emp_id, 42);
+  assert.equal(prefill.role_id, 'r-paan');
+  assert.equal(prefill.team_id, 't-snacks');
+  assert.equal(prefill.department_id, 'd-kit');
+
+  const unmapped = [
+    { petpoojaEmpId: 42, employeeName: 'mahandar singh' },
+    { petpoojaEmpId: 43, employeeName: 'raju kumar' },
+  ];
+
+  const partial = resolveUnmappedProgress(unmapped, {
+    42: { employeeId: 'e-42', employeeName: 'Mahandar Singh', petpoojaEmpId: 42, mode: 'added' },
+  });
+  assert.equal(partial.resolvedCount, 1);
+  assert.equal(partial.pendingCount, 1);
+  assert.equal(partial.allResolved, false);
+
+  const full = resolveUnmappedProgress(unmapped, {
+    42: { employeeId: 'e-42', employeeName: 'Mahandar Singh', petpoojaEmpId: 42, mode: 'added' },
+    43: { employeeId: 'e-43', employeeName: 'Raju Kumar', petpoojaEmpId: 43, mode: 'linked' },
+  });
+  assert.equal(full.resolvedCount, 2);
+  assert.equal(full.pendingCount, 0);
+  assert.equal(full.allResolved, true);
+});

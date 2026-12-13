@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { EmployeeSalarySummaryRow, SalaryPaymentMethod, SalaryPaymentType } from '@/lib/types/database';
 import { Banknote, X, AlertCircle, CheckCircle, Info } from 'lucide-react';
@@ -229,31 +230,35 @@ export function SalaryPaymentModal({
                 <label className="block text-xs font-semibold text-stone-700 mb-1">
                   {t('people.paymentModal.paymentType')}
                 </label>
-                <select
+                <SearchableSelect
                   value={paymentType}
-                  onChange={(e) => setPaymentType(e.target.value as SalaryPaymentType)}
-                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                >
-                  <option value="Salary Payment">{t('people.paymentModal.types.Salary Payment')}</option>
-                  <option value="Advance Salary">{t('people.paymentModal.types.Advance Salary')}</option>
-                  <option value="Settlement">{t('people.paymentModal.types.Settlement')}</option>
-                </select>
+                  onChange={(val) => setPaymentType(val as SalaryPaymentType)}
+                  searchable={false}
+                  aria-label={t('people.paymentModal.paymentType')}
+                  options={[
+                    { value: 'Salary Payment', label: t('people.paymentModal.types.Salary Payment') },
+                    { value: 'Advance Salary', label: t('people.paymentModal.types.Advance Salary') },
+                    { value: 'Settlement', label: t('people.paymentModal.types.Settlement') },
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-stone-700 mb-1">
                   {t('people.paymentModal.paymentMethod')}
                 </label>
-                <select
+                <SearchableSelect
                   value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value as SalaryPaymentMethod)}
-                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                >
-                  <option value="Bank Transfer">{t('people.paymentModal.methods.Bank Transfer')}</option>
-                  <option value="UPI">{t('people.paymentModal.methods.UPI')}</option>
-                  <option value="Cash">{t('people.paymentModal.methods.Cash')}</option>
-                  <option value="Cheque">{t('people.paymentModal.methods.Cheque')}</option>
-                </select>
+                  onChange={(val) => setPaymentMethod(val as SalaryPaymentMethod)}
+                  searchable={false}
+                  aria-label={t('people.paymentModal.paymentMethod')}
+                  options={[
+                    { value: 'Bank Transfer', label: t('people.paymentModal.methods.Bank Transfer') },
+                    { value: 'UPI', label: t('people.paymentModal.methods.UPI') },
+                    { value: 'Cash', label: t('people.paymentModal.methods.Cash') },
+                    { value: 'Cheque', label: t('people.paymentModal.methods.Cheque') },
+                  ]}
+                />
               </div>
             </div>
 

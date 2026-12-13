@@ -12,6 +12,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
@@ -810,18 +811,19 @@ function InventoryContent() {
                 <span className="font-bold text-stone-700 flex items-center gap-1.5 shrink-0">
                   <MapPin className="h-4 w-4 text-amber-600" /> {t('inventory.stock.locationLabel')}
                 </span>
-                <select
+                <SearchableSelect
+                  size="sm"
+                  className="w-56"
                   value={selectedLocationId}
-                  onChange={(e) => setSelectedLocationId(e.target.value)}
-                  className="font-semibold text-xs rounded-lg border border-stone-300 py-1.5 px-3 bg-stone-50 text-stone-900 focus:outline-none focus:border-amber-500 focus:bg-white"
-                >
-                  <option value="ALL">🏢 {t('inventory.stock.allLocations')}</option>
-                  {locations.map((loc) => (
-                    <option key={loc.id} value={loc.id}>
-                      📍 {getLocalizedMasterName(loc, locale)} ({loc.code})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedLocationId}
+                  options={[
+                    { value: 'ALL', label: `🏢 ${t('inventory.stock.allLocations')}` },
+                    ...locations.map((loc) => ({
+                      value: loc.id,
+                      label: `📍 ${getLocalizedMasterName(loc, locale)} (${loc.code})`,
+                    })),
+                  ]}
+                />
 
                 {selectedLocationId !== 'ALL' && (
                   <label className="flex items-center gap-1.5 text-stone-600 text-[11px] ml-2 cursor-pointer">
@@ -876,19 +878,20 @@ function InventoryContent() {
 
                 <div className="h-5 w-px bg-stone-300 mx-1 shrink-0 hidden sm:block" />
 
-                <select
+                <SearchableSelect
+                  size="sm"
+                  className="w-52"
                   value={filterClassification}
-                  onChange={(e) => setFilterClassification(e.target.value)}
+                  onChange={setFilterClassification}
                   aria-label={t('inventory.modal.classification')}
-                  className="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs font-semibold text-stone-700 focus:outline-none focus:border-amber-500"
-                >
-                  <option value="ALL">{t('inventory.modal.classification')}: {t('common.all')}</option>
-                  {(['Dairy', 'Mandi', 'Grocery', 'Housekeeping', 'Mineral Water', 'Gas', 'Koyla', 'Other'] as const).map((ac) => (
-                    <option key={ac} value={ac}>
-                      {t(`inventory.modal.classifications.${ac}`)}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: 'ALL', label: `${t('inventory.modal.classification')}: ${t('common.all')}` },
+                    ...(['Dairy', 'Mandi', 'Grocery', 'Housekeeping', 'Mineral Water', 'Gas', 'Koyla', 'Other'] as const).map((ac) => ({
+                      value: ac,
+                      label: t(`inventory.modal.classifications.${ac}`),
+                    })),
+                  ]}
+                />
 
                 <div className="h-5 w-px bg-stone-300 mx-1 shrink-0 hidden sm:block" />
 
@@ -951,9 +954,19 @@ function InventoryContent() {
               ) : (
                 <div>
                   <div className="mb-2 flex justify-end gap-2 text-xs">
-                    <select value={stockSort.field} aria-label={t('purchases.discovery.sort')} className="rounded border p-1"
-                      onChange={e=>stockSort.change(e.target.value)}><option value="">{t('purchases.discovery.sort')}</option>
-                      {stockColumns.map(k=><option key={k} value={k}>{stockLabel(k)}</option>)}</select>
+                    <SearchableSelect
+                      size="xs"
+                      searchable={false}
+                      className="w-40"
+                      value={stockSort.field}
+                      aria-label={t('purchases.discovery.sort')}
+                      onChange={stockSort.change}
+                      placeholder={t('purchases.discovery.sort')}
+                      options={[
+                        { value: '', label: t('purchases.discovery.sort') },
+                        ...stockColumns.map((k) => ({ value: k, label: stockLabel(k) })),
+                      ]}
+                    />
                     {stockSort.field && <button onClick={()=>stockSort.change(stockSort.field)} aria-label={t('purchases.discovery.sort')}>{stockSort.ascending?'↑':'↓'}</button>}
                   </div>
                   <table className="block w-full text-left text-sm md:table">
@@ -1153,35 +1166,35 @@ function InventoryContent() {
               {/* Location Filter */}
               <div className="flex items-center gap-1.5">
                 <span className="text-stone-500 font-medium shrink-0">{t('inventory.stock.locationLabel')}</span>
-                <select
+                <SearchableSelect
+                  size="sm"
                   value={movementLocationFilter}
-                  onChange={(e) => setMovementLocationFilter(e.target.value)}
-                  className="w-full rounded-lg border border-stone-200 py-1.5 px-2.5 text-xs text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  <option value="ALL">{t('inventory.stock.allLocations')}</option>
-                  {locations.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name} ({l.code})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setMovementLocationFilter}
+                  options={[
+                    { value: 'ALL', label: t('inventory.stock.allLocations') },
+                    ...locations.map((l) => ({
+                      value: l.id,
+                      label: `${l.name} (${l.code})`,
+                    })),
+                  ]}
+                />
               </div>
 
               {/* Item Filter Dropdown */}
               <div className="flex items-center gap-1.5">
                 <span className="text-stone-500 font-medium shrink-0">{t('inventory.stock.itemLabel')}</span>
-                <select
+                <SearchableSelect
+                  size="sm"
                   value={movementItemFilter}
-                  onChange={(e) => setMovementItemFilter(e.target.value)}
-                  className="w-full rounded-lg border border-stone-200 py-1.5 px-2.5 text-xs text-stone-900 focus:outline-none focus:border-amber-500 bg-white truncate"
-                >
-                  <option value="ALL">{t('inventory.stock.allItems')}</option>
-                  {items.map((i) => (
-                    <option key={i.item_id} value={i.item_id}>
-                      {i.name} ({i.item_code})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setMovementItemFilter}
+                  options={[
+                    { value: 'ALL', label: t('inventory.stock.allItems') },
+                    ...items.map((i) => ({
+                      value: i.item_id,
+                      label: `${i.name} (${i.item_code})`,
+                    })),
+                  ]}
+                />
               </div>
 
               {/* Search Bar */}

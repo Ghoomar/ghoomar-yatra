@@ -8,6 +8,7 @@ import { RoleName } from '@/lib/types/database';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 import { useI18n } from '@/lib/i18n/context';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 
 interface HeaderProps {
   currentRole: RoleName;
@@ -170,18 +171,20 @@ export function Header({
           <ShieldCheck className="h-4 w-4 text-stone-500 hidden sm:inline shrink-0" />
           <span className="text-stone-500 text-[11px] hidden sm:inline shrink-0">{t('navigation.header.roleLabel')}</span>
           {isAdminUser ? (
-            <select
+            <SearchableSelect
               value={currentRole}
-              onChange={(e) => onRoleChange(e.target.value as RoleName)}
-              className="bg-transparent font-semibold text-stone-800 focus:outline-none cursor-pointer text-xs py-1 max-w-[85px] sm:max-w-none truncate"
+              onChange={(val) => onRoleChange(val as RoleName)}
+              searchable={false}
+              size="xs"
+              align="right"
+              className="w-auto"
+              triggerClassName="border-0 bg-transparent shadow-none px-1 py-0.5 min-h-[28px] sm:min-h-[26px] font-semibold text-stone-800 max-w-[95px] sm:max-w-[175px]"
               aria-label="Current Role Perspective"
-            >
-              {roles.map((r) => (
-                <option key={r} value={r}>
-                  {t(`navigation.roles.${r}`)} {r !== 'Admin' ? t('navigation.header.preview') : ''}
-                </option>
-              ))}
-            </select>
+              options={roles.map((r) => ({
+                value: r,
+                label: `${t(`navigation.roles.${r}`)}${r !== 'Admin' ? ` ${t('navigation.header.preview')}` : ''}`,
+              }))}
+            />
           ) : (
             <span className="font-bold text-stone-800 text-xs py-1 px-1 truncate">
               {t(`navigation.roles.${currentRole}`)}

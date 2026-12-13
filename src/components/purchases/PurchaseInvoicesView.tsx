@@ -11,6 +11,7 @@ import { getSearchableItemText, normalizeSearchTokens } from '@/lib/inventory/se
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { purchasePeriod } from '@/lib/date/purchase-period';
 import { DatePicker, formatDisplayDate } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useTableSort, SortHeader } from '@/components/ui/TableSort';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
@@ -171,9 +172,24 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
           <Search aria-hidden="true" size={16}/><input className="w-full bg-transparent py-2 text-sm outline-none" type="search"
           value={input} aria-label={t('purchases.discovery.search')} placeholder={t('purchases.discovery.search')} onChange={e=>changeInput(e.target.value)}/></label>
         <DatePicker value={period?.[0] || ''} onChange={changeInput} clearable placeholder={t('purchases.invoices.table.date')}/>
-        <select className="rounded-lg border border-stone-200 px-2 text-xs" value={status} aria-label={t('purchases.invoices.allStatuses')} onChange={e=>{setStatus(e.target.value);setPage(0);}}>
-          <option value="">{t('purchases.invoices.allStatuses')}</option>{['unpaid','partial','settled','cancelled'].map(s=><option key={s} value={s}>{t(`purchases.bills.${s==='cancelled'?'cancelledBadge':s}`)}</option>)}
-        </select>
+        <SearchableSelect
+          value={status}
+          onChange={(val) => {
+            setStatus(String(val || ''));
+            setPage(0);
+          }}
+          searchable={false}
+          size="sm"
+          className="w-auto min-w-[135px]"
+          aria-label={t('purchases.invoices.allStatuses')}
+          options={[
+            { value: '', label: t('purchases.invoices.allStatuses') },
+            ...['unpaid', 'partial', 'settled', 'cancelled'].map((s) => ({
+              value: s,
+              label: t(`purchases.bills.${s === 'cancelled' ? 'cancelledBadge' : s}`),
+            })),
+          ]}
+        />
         <button
           type="button"
           onClick={() => { setAnomaliesOnly((v) => !v); setPage(0); }}
@@ -254,9 +270,21 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     </section>}
     <section aria-busy={busy} className="rounded-xl border border-stone-200 bg-white p-3 md:p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">{t('purchases.tabs.invoices')} <small>({busy ? '…' : count})</small></h3>
-        <select className="rounded border p-1 text-xs" aria-label={t('purchases.discovery.sort')} value={sort.field} onChange={e=>sort.change(e.target.value)}>
-          {[...shownColumns,['invoice_number','billNo']].map(([key,label])=><option key={key} value={key}>{labelFor(label)}</option>)}</select>
-        <button className="rounded border px-2" aria-label={t('purchases.discovery.sort')} onClick={()=>sort.change(sort.field)}>{sort.ascending?'↑':'↓'}</button>
+        <div className="flex items-center gap-1.5">
+          <SearchableSelect
+            value={sort.field}
+            onChange={(val) => sort.change(String(val || ''))}
+            searchable={false}
+            size="xs"
+            className="w-auto min-w-[130px]"
+            aria-label={t('purchases.discovery.sort')}
+            options={[...shownColumns, ['invoice_number', 'billNo']].map(([key, label]) => ({
+              value: key,
+              label: labelFor(label),
+            }))}
+          />
+          <button className="rounded border px-2 py-1 text-xs min-h-[34px] sm:min-h-[28px]" aria-label={t('purchases.discovery.sort')} onClick={()=>sort.change(sort.field)}>{sort.ascending?'↑':'↓'}</button>
+        </div>
       </div>
       {!busy && error ? <p role="alert">{t('purchases.bills.errLoad')}</p> : <table className="block w-full text-left text-xs xl:table">
         <thead className="hidden bg-stone-50 text-stone-500 xl:table-header-group"><tr>

@@ -8,6 +8,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { calculatePhysicalCountVariance } from '@/lib/inventory-engine';
@@ -552,36 +553,38 @@ function PeriodicStockCount() {
         <div className="flex items-center gap-2">
           <MapPin className="h-4 w-4 text-stone-400 shrink-0" />
           <span className="font-semibold text-stone-700 whitespace-nowrap">{t('inventory.count.locationFilter')}</span>
-          <select
+          <SearchableSelect
+            size="sm"
             value={selectedLocationId}
-            onChange={(e) => setSelectedLocationId(e.target.value)}
-            className="w-full rounded-md border border-stone-300 p-1.5 text-stone-900 bg-white font-medium focus:outline-none"
-          >
-            <option value="ALL">{t('inventory.count.allLocations')}</option>
-            {locations.map((loc) => (
-              <option key={loc.id} value={loc.id}>
-                {getLocalizedMasterName(loc, locale)} ({loc.location_type})
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedLocationId}
+            options={[
+              { value: 'ALL', label: t('inventory.count.allLocations') },
+              ...locations.map((loc) => ({
+                value: loc.id,
+                label: `${getLocalizedMasterName(loc, locale)} (${loc.location_type})`,
+              })),
+            ]}
+          />
         </div>
 
         {/* Class Filter */}
         <div className="flex items-center gap-2">
           <Filter className="h-4 w-4 text-stone-400 shrink-0" />
           <span className="font-semibold text-stone-700 whitespace-nowrap">{t('inventory.count.classFilter')}</span>
-          <select
+          <SearchableSelect
+            size="sm"
+            searchable={false}
             value={selectedClass}
-            onChange={(e) => setSelectedClass(e.target.value)}
-            className="w-full rounded-md border border-stone-300 p-1.5 text-stone-900 bg-white focus:outline-none"
-          >
-            <option value="CONSUMABLES">{t('inventory.count.consumablesOnly')}</option>
-            <option value="Food Raw Material">{t('inventory.classes.Food Raw Material')}</option>
-            <option value="Non-Food Consumable">{t('inventory.classes.Non-Food Consumable')}</option>
-            <option value="All">{t('inventory.count.allClasses')}</option>
-            <option value="Physical Asset">{t('inventory.classes.Physical Asset')}</option>
-            <option value="Uniform">{t('inventory.classes.Uniform')}</option>
-          </select>
+            onChange={setSelectedClass}
+            options={[
+              { value: 'CONSUMABLES', label: t('inventory.count.consumablesOnly') },
+              { value: 'Food Raw Material', label: t('inventory.classes.Food Raw Material') },
+              { value: 'Non-Food Consumable', label: t('inventory.classes.Non-Food Consumable') },
+              { value: 'All', label: t('inventory.count.allClasses') },
+              { value: 'Physical Asset', label: t('inventory.classes.Physical Asset') },
+              { value: 'Uniform', label: t('inventory.classes.Uniform') },
+            ]}
+          />
         </div>
 
         {/* Search */}

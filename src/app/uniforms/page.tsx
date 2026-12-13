@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { logAuditAction } from '@/lib/audit-logger';
@@ -495,45 +496,47 @@ export default function UniformsPage() {
             <form onSubmit={handleIssueUniform} className="space-y-3">
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('operations.uniforms.employeeLabel')} <span className="text-red-500">*</span></label>
-                <select
+                <SearchableSelect
                   value={selectedEmpId}
-                  onChange={(e) => setSelectedEmpId(e.target.value)}
+                  onChange={(val) => setSelectedEmpId(String(val || ''))}
                   required
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none"
-                >
-                  <option value="">{t('operations.uniforms.selectStaffPlaceholder')}</option>
-                  {employees.map((e) => (
-                    <option key={e.id} value={e.id}>{e.name} ({e.employee_code}) - {getEmployeeRoleName(e, locale)}</option>
-                  ))}
-                </select>
+                  placeholder={t('operations.uniforms.selectStaffPlaceholder')}
+                  aria-label={t('operations.uniforms.employeeLabel')}
+                  options={employees.map((e) => ({
+                    value: e.id,
+                    label: e.name,
+                    subLabel: `${e.employee_code} · ${getEmployeeRoleName(e, locale)}`,
+                    employee_code: e.employee_code,
+                  }))}
+                />
               </div>
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('operations.uniforms.itemLabel')} <span className="text-red-500">*</span></label>
-                <select
+                <SearchableSelect
                   value={selectedUniformId}
-                  onChange={(e) => setSelectedUniformId(e.target.value)}
+                  onChange={(val) => setSelectedUniformId(String(val || ''))}
                   required
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none"
-                >
-                  <option value="">{t('operations.uniforms.selectItemPlaceholder')}</option>
-                  {uniforms
+                  placeholder={t('operations.uniforms.selectItemPlaceholder')}
+                  aria-label={t('operations.uniforms.itemLabel')}
+                  options={uniforms
                     .filter((u) => u.is_active !== false && Number(u.current_stock) > 0)
                     .map((u) => {
                       const itemName = getLocalizedMasterName(u, locale);
                       const unitSym = getLocalizedMasterSymbol(u.unit, locale) || t('operations.uniforms.pcs');
-                      return (
-                        <option key={u.id} value={u.id}>
-                          {t('operations.uniforms.stockAvailableOption', {
-                            code: u.item_code,
-                            name: itemName,
-                            stock: u.current_stock,
-                            unit: unitSym,
-                          })}
-                        </option>
-                      );
+                      return {
+                        value: u.id,
+                        label: t('operations.uniforms.stockAvailableOption', {
+                          code: u.item_code,
+                          name: itemName,
+                          stock: u.current_stock,
+                          unit: unitSym,
+                        }),
+                        item_code: u.item_code,
+                        name_hi: u.name_hi,
+                      };
                     })}
-                </select>
+                />
               </div>
 
               <div>

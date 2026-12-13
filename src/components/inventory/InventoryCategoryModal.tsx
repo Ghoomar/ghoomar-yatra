@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { logAuditAction } from '@/lib/audit-logger';
 import { useI18n } from '@/lib/i18n/context';
@@ -262,17 +263,15 @@ export function InventoryCategoryModal({
 
               <div>
                 <label className="block text-stone-700 font-medium mb-1">{t('inventory.categories.class')}</label>
-                <select
+                <SearchableSelect
                   value={inventoryClass}
-                  onChange={(e) => setInventoryClass(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 bg-white focus:outline-none focus:border-amber-500"
-                >
-                  {INVENTORY_CLASSES.map((cls) => (
-                    <option key={cls} value={cls}>
-                      {t(`inventory.stock.classes.${cls}`, { defaultValue: cls })}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setInventoryClass}
+                  searchable={false}
+                  options={INVENTORY_CLASSES.map((cls) => ({
+                    value: cls,
+                    label: t(`inventory.stock.classes.${cls}`, { defaultValue: cls }),
+                  }))}
+                />
               </div>
 
               <div className="flex items-center sm:pt-5">

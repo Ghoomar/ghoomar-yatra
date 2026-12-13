@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { Sparkles, RefreshCw, CheckCircle, AlertCircle, HeartHandshake } from 'lucide-react';
@@ -171,30 +172,32 @@ export default function TipsPage() {
             <form onSubmit={handleAddTip} className="space-y-3 text-xs">
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('people.tips.staffMember')}</label>
-                <select
+                <SearchableSelect
                   value={employeeId}
-                  onChange={(e) => setEmployeeId(e.target.value)}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none"
-                >
-                  <option value="">{t('people.tips.sharedPool')}</option>
-                  {employees.map((e) => (
-                    <option key={e.id} value={e.id}>{e.name}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setEmployeeId(String(val || ''))}
+                  allowClear
+                  placeholder={t('people.tips.sharedPool')}
+                  aria-label={t('people.tips.staffMember')}
+                  options={[
+                    { value: '', label: t('people.tips.sharedPool') },
+                    ...employees.map((e) => ({ value: e.id, label: e.name })),
+                  ]}
+                />
               </div>
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('people.tips.department')}</label>
-                <select
+                <SearchableSelect
                   value={departmentId}
-                  onChange={(e) => setDepartmentId(e.target.value)}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none"
-                >
-                  <option value="">{t('people.tips.selectDepartment')}</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>{getLocalizedMasterName(d, locale)}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setDepartmentId(String(val || ''))}
+                  allowClear
+                  placeholder={t('people.tips.selectDepartment')}
+                  aria-label={t('people.tips.department')}
+                  options={[
+                    { value: '', label: t('people.tips.selectDepartment') },
+                    ...departments.map((d) => ({ value: d.id, label: getLocalizedMasterName(d, locale) })),
+                  ]}
+                />
               </div>
 
               <div>

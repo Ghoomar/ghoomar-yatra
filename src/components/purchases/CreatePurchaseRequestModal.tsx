@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { formatINR, formatNumber, getTodayBusinessDate } from '@/lib/utils';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
@@ -629,28 +630,29 @@ export function CreatePurchaseRequestModal({
                       {t('purchases.createRequest.unitMode')}
                     </label>
                     {availablePackagings.length > 0 ? (
-                      <select
+                      <SearchableSelect
                         value={usePack ? (selectedPackUnit?.id || '') : 'base'}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === 'base') {
+                        onChange={(val) => {
+                          const v = String(val || 'base');
+                          if (v === 'base') {
                             setUsePack(false);
                             setSelectedPackUnit(null);
                           } else {
-                            const found = availablePackagings.find((p: any) => p.id === val);
+                            const found = availablePackagings.find((p: any) => p.id === v);
                             setUsePack(true);
                             setSelectedPackUnit(found);
                           }
                         }}
-                        className="w-full rounded-lg border border-stone-300 p-2 text-xs text-stone-900 bg-white"
-                      >
-                        <option value="base">{selectedItem.unit_symbol} (Base)</option>
-                        {availablePackagings.map((pkg: any) => (
-                          <option key={pkg.id} value={pkg.id}>
-                            {pkg.pack_unit_name} ({pkg.pack_size_in_base_units} {selectedItem.unit_symbol})
-                          </option>
-                        ))}
-                      </select>
+                        searchable={false}
+                        aria-label={t('purchases.createRequest.unitMode')}
+                        options={[
+                          { value: 'base', label: `${selectedItem.unit_symbol} (Base)` },
+                          ...availablePackagings.map((pkg: any) => ({
+                            value: pkg.id,
+                            label: `${pkg.pack_unit_name} (${pkg.pack_size_in_base_units} ${selectedItem.unit_symbol})`,
+                          })),
+                        ]}
+                      />
                     ) : (
                       <div className="p-2 border border-stone-200 rounded-lg bg-stone-50 font-bold text-stone-800">
                         {selectedItem.unit_symbol}
@@ -676,18 +678,20 @@ export function CreatePurchaseRequestModal({
                     <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                       {t('purchases.createRequest.preferredVendor')}
                     </label>
-                    <select
+                    <SearchableSelect
                       value={selectedVendorId}
-                      onChange={(e) => setSelectedVendorId(e.target.value)}
-                      className="w-full rounded-lg border border-stone-300 p-2 text-xs text-stone-900 bg-white"
-                    >
-                      <option value="">{t('purchases.createRequest.selectVendorPlaceholder')}</option>
-                      {vendors.map((v: any) => (
-                        <option key={v.vendor_id || v.id} value={v.vendor_id || v.id}>
-                          {getLocalizedMasterName(v, locale) || v.vendor_name || v.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setSelectedVendorId(String(val || ''))}
+                      allowClear
+                      placeholder={t('purchases.createRequest.selectVendorPlaceholder')}
+                      aria-label={t('purchases.createRequest.preferredVendor')}
+                      options={[
+                        { value: '', label: t('purchases.createRequest.selectVendorPlaceholder') },
+                        ...vendors.map((v: any) => ({
+                          value: v.vendor_id || v.id,
+                          label: getLocalizedMasterName(v, locale) || v.vendor_name || v.name,
+                        })),
+                      ]}
+                    />
                   </div>
                 </div>
 

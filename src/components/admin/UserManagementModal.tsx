@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { X, UserPlus, Edit2, Shield, AlertCircle, Eye, EyeOff, KeyRound, Sparkles } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { sanitizePhoneInput, isValidIndianPhone } from '@/lib/validation/phone';
@@ -246,19 +247,18 @@ export function UserManagementModal({
 
           <div>
             <label className="block text-stone-700 font-medium mb-1">Assigned Operational Role *</label>
-            <select
+            <SearchableSelect
               value={roleId}
-              onChange={(e) => setRoleId(e.target.value)}
+              onChange={(val) => setRoleId(String(val || ''))}
               required
-              className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 bg-white focus:outline-none focus:border-amber-500"
-            >
-              <option value="">Select Role...</option>
-              {roles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name} — {r.description}
-                </option>
-              ))}
-            </select>
+              placeholder="Select Role..."
+              aria-label="Assigned Operational Role"
+              options={roles.map((r) => ({
+                value: r.id,
+                label: r.name,
+                subLabel: r.description || undefined,
+              }))}
+            />
           </div>
 
           {/* Password Field */}

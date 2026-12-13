@@ -63,6 +63,7 @@ export async function POST(request: NextRequest) {
       selectedChangedKeys: Array.isArray(body.selectedChangedKeys) ? body.selectedChangedKeys : [],
       newRecords,
       changedRecords,
+      confirmCoverageOnly: Boolean(body.confirmCoverageOnly),
     };
 
     const admin = createAdminClient();

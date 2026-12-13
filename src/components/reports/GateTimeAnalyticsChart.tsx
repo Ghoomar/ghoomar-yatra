@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n/context";
 import type { GateAnalyticsResponse } from "@/app/api/operations/gate/analytics/route";
 import { ErrorMessage, useRemoteJson } from "@/components/marketing/shared";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/Card";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { formatNumber } from "@/lib/utils";
@@ -105,29 +106,33 @@ export function GateTimeAnalyticsChart({
           </div>
 
           <div className="flex items-center gap-1 text-xs">
-            <select
+            <SearchableSelect
               value={nightStart}
-              onChange={(e) => setNightStart(Number(e.target.value))}
-              className="h-8 px-2 rounded-lg border border-stone-300 bg-white font-mono text-xs font-bold text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
-            >
-              {Array.from({ length: 24 }, (_, h) => (
-                <option value={h} key={h}>
-                  {String(h).padStart(2, "0")}:00
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setNightStart(Number(val))}
+              searchable={false}
+              size="xs"
+              className="w-auto min-w-[78px]"
+              triggerClassName="font-mono font-bold text-stone-800"
+              aria-label="Night Start Hour"
+              options={Array.from({ length: 24 }, (_, h) => ({
+                value: h,
+                label: `${String(h).padStart(2, "0")}:00`,
+              }))}
+            />
             <span className="text-stone-400 font-bold">−</span>
-            <select
+            <SearchableSelect
               value={nightEnd}
-              onChange={(e) => setNightEnd(Number(e.target.value))}
-              className="h-8 px-2 rounded-lg border border-stone-300 bg-white font-mono text-xs font-bold text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
-            >
-              {Array.from({ length: 24 }, (_, h) => (
-                <option value={h} key={h}>
-                  {String(h).padStart(2, "0")}:00
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setNightEnd(Number(val))}
+              searchable={false}
+              size="xs"
+              className="w-auto min-w-[78px]"
+              triggerClassName="font-mono font-bold text-stone-800"
+              aria-label="Night End Hour"
+              options={Array.from({ length: 24 }, (_, h) => ({
+                value: h,
+                label: `${String(h).padStart(2, "0")}:00`,
+              }))}
+            />
           </div>
         </div>
       </CardHeader>

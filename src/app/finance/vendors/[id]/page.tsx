@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { Vendor, VendorLedgerEntry } from '@/lib/types/database';
@@ -1650,28 +1651,26 @@ export default function VendorDetailPage({
                 <label className="block font-medium text-stone-700 mb-1">
                   {t('purchases.bills.items')} <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <SearchableSelect
                   required
+                  size="sm"
                   value={selectedItemId}
-                  onChange={(e) => {
-                    setSelectedItemId(e.target.value);
-                    const selected = allItems.find((i) => i.id === e.target.value);
+                  onChange={(val) => {
+                    setSelectedItemId(val);
+                    const selected = allItems.find((i) => i.id === val);
                     if (selected) {
                       setCustomRate(Number(selected.current_weighted_average_cost) || 0);
                     }
                   }}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 text-xs focus:outline-none focus:border-amber-500"
-                >
-                  <option value="">{t('purchases.vendors.detail.selectCatalogItem')}</option>
-                  {allItems.map((i) => {
+                  placeholder={t('purchases.vendors.detail.selectCatalogItem')}
+                  options={allItems.map((i) => {
                     const isAlreadyLinked = vendorItems.some((vi) => vi.inventory_item_id === i.id);
-                    return (
-                      <option key={i.id} value={i.id}>
-                        {i.name_hi && locale === 'hi' ? i.name_hi : i.name} ({i.item_code}){isAlreadyLinked ? (locale === 'hi' ? ' — [पहले से लिंक है]' : ' — [Already Linked]') : ''}
-                      </option>
-                    );
+                    return {
+                      value: i.id,
+                      label: `${i.name_hi && locale === 'hi' ? i.name_hi : i.name} (${i.item_code})${isAlreadyLinked ? (locale === 'hi' ? ' — [पहले से लिंक है]' : ' — [Already Linked]') : ''}`,
+                    };
                   })}
-                </select>
+                />
               </div>
 
               <div>

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canViewCosting } from '@/lib/rbac';
@@ -532,16 +533,19 @@ function RecipesContent() {
 
         <div className="flex items-center gap-2">
           <Filter className="h-4 w-4 text-stone-400" />
-          <select
+          <SearchableSelect
+            size="sm"
+            searchable={false}
+            className="w-48"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-[#E7E2D8] rounded-lg text-sm text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 cursor-pointer"
-          >
-            <option value="ALL">{locale === 'hi' ? 'सभी स्थितियां' : 'All Statuses'}</option>
-            <option value="COSTED_ELIGIBLE">{t('sops.statuses.COSTED_ELIGIBLE')}</option>
-            <option value="UNCOSTED">{t('sops.statuses.UNCOSTED')}</option>
-            <option value="COSTING_INCOMPLETE">{t('sops.statuses.COSTING_INCOMPLETE')}</option>
-          </select>
+            onChange={setStatusFilter}
+            options={[
+              { value: 'ALL', label: locale === 'hi' ? 'सभी स्थितियां' : 'All Statuses' },
+              { value: 'COSTED_ELIGIBLE', label: t('sops.statuses.COSTED_ELIGIBLE') },
+              { value: 'UNCOSTED', label: t('sops.statuses.UNCOSTED') },
+              { value: 'COSTING_INCOMPLETE', label: t('sops.statuses.COSTING_INCOMPLETE') },
+            ]}
+          />
         </div>
       </div>
 
@@ -856,14 +860,15 @@ function RecipesContent() {
                 <label className="block text-xs font-semibold text-stone-700 mb-1">
                   Category *
                 </label>
-                <select
+                <SearchableSelect
+                  searchable={false}
                   value={newForm.category}
-                  onChange={(e) => setNewForm({ ...newForm, category: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#E7E2D8] rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 cursor-pointer"
-                >
-                  <option value="PREPARATION">{t('sops.recipes.preparations')}</option>
-                  <option value="FINAL_DISH">{t('sops.recipes.finalDishes')}</option>
-                </select>
+                  onChange={(val) => setNewForm({ ...newForm, category: val })}
+                  options={[
+                    { value: 'PREPARATION', label: t('sops.recipes.preparations') },
+                    { value: 'FINAL_DISH', label: t('sops.recipes.finalDishes') },
+                  ]}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -884,17 +889,15 @@ function RecipesContent() {
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
                     {t('sops.recipes.yieldUnit')}
                   </label>
-                  <select
+                  <SearchableSelect
+                    searchable={false}
                     value={newForm.batch_yield_unit}
-                    onChange={(e) => setNewForm({ ...newForm, batch_yield_unit: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#E7E2D8] rounded-lg text-sm text-stone-900 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 cursor-pointer"
-                  >
-                    {['kg', 'g', 'pcs'].map((u) => (
-                      <option key={u} value={u}>
-                        {u === 'kg' ? (locale === 'hi' ? 'kg (किलोग्राम)' : 'kg (Kilograms)') : u === 'g' ? (locale === 'hi' ? 'g (ग्राम)' : 'g (Grams)') : (locale === 'hi' ? 'pcs (पीस)' : 'pcs (Pieces)')}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setNewForm({ ...newForm, batch_yield_unit: val })}
+                    options={['kg', 'g', 'pcs'].map((u) => ({
+                      value: u,
+                      label: u === 'kg' ? (locale === 'hi' ? 'kg (किलोग्राम)' : 'kg (Kilograms)') : u === 'g' ? (locale === 'hi' ? 'g (ग्राम)' : 'g (Grams)') : (locale === 'hi' ? 'pcs (पीस)' : 'pcs (Pieces)'),
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -917,18 +920,13 @@ function RecipesContent() {
                     <label className="block text-xs font-semibold text-stone-700 mb-1">
                       {t('sops.recipes.portionUnit')}
                     </label>
-                    <select
+                    <SearchableSelect
+                      searchable={false}
                       value={newForm.portion_size_unit}
-                      onChange={(e) => setNewForm({ ...newForm, portion_size_unit: e.target.value })}
-                      className="w-full px-3 py-2 border border-[#E7E2D8] rounded-lg text-sm text-stone-900 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 cursor-pointer"
-                    >
-                      <option value="">{t('sops.recipes.selectUnit')}</option>
-                      {getCompatibleUnitOptions('g', centralUnits, undefined, locale).map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setNewForm({ ...newForm, portion_size_unit: val })}
+                      placeholder={t('sops.recipes.selectUnit')}
+                      options={getCompatibleUnitOptions('g', centralUnits, undefined, locale)}
+                    />
                   </div>
                 </div>
               )}

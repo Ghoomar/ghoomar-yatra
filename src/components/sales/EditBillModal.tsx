@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Save, RotateCcw, ShieldAlert, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { sanitizePhoneInput, isValidIndianPhone } from '@/lib/validation/phone';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
@@ -246,31 +247,37 @@ export function EditBillModal({ isOpen, onClose, bill, onSaved }: EditBillModalP
               <label className="block text-xs font-medium text-stone-300 mb-1">
                 {t('finance.sales.editBill.statusLabel')}
               </label>
-              <select
+              <SearchableSelect
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
-              >
-                <option value="Success">Success</option>
-                <option value="Complimentary">Complimentary</option>
-                <option value="Cancelled">Cancelled</option>
-              </select>
+                onChange={(val) => setStatus(String(val || 'Success'))}
+                searchable={false}
+                aria-label={t('finance.sales.editBill.statusLabel')}
+                triggerClassName="border-stone-700 bg-stone-950 text-white"
+                options={[
+                  { value: 'Success', label: 'Success' },
+                  { value: 'Complimentary', label: 'Complimentary' },
+                  { value: 'Cancelled', label: 'Cancelled' },
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-xs font-medium text-stone-300 mb-1">
                 {t('finance.sales.editBill.orderTypeLabel')}
               </label>
-              <select
+              <SearchableSelect
                 value={orderType}
-                onChange={(e) => setOrderType(e.target.value)}
-                className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none"
-              >
-                <option value="Dine In">Dine In</option>
-                <option value="Pick Up">Pick Up</option>
-                <option value="Delivery(Parcel)">Delivery(Parcel)</option>
-                <option value="LANCHO">LANCHO</option>
-              </select>
+                onChange={(val) => setOrderType(String(val || 'Dine In'))}
+                searchable={false}
+                aria-label={t('finance.sales.editBill.orderTypeLabel')}
+                triggerClassName="border-stone-700 bg-stone-950 text-white"
+                options={[
+                  { value: 'Dine In', label: 'Dine In' },
+                  { value: 'Pick Up', label: 'Pick Up' },
+                  { value: 'Delivery(Parcel)', label: 'Delivery(Parcel)' },
+                  { value: 'LANCHO', label: 'LANCHO' },
+                ]}
+              />
             </div>
 
             <div>

@@ -68,6 +68,7 @@ export interface MultidayApplyInput {
   selectedChangedKeys: string[];
   newRecords: PreviewNewRecord[];
   changedRecords: PreviewChangedRecord[];
+  confirmCoverageOnly?: boolean;
 }
 
 export interface MultidayApplyResult {
@@ -76,6 +77,7 @@ export interface MultidayApplyResult {
   insertedCount: number;
   updatedCount: number;
   unchangedCount: number;
+  coveredThroughDate?: string;
 }
 
 const TABLE_BY_REPORT_TYPE: Record<MultidayReportType, string> = {
@@ -537,6 +539,49 @@ function buildInsertPayload(
   }
 }
 
+export async function upsertMultidayCoverage(
+  supabase: SupabaseClient,
+  reportType: MultidayReportType,
+  dateTo: string,
+  batchId: string | null,
+  userId: string
+): Promise<string> {
+  const cleanDateTo = String(dateTo || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDateTo)) {
+    return cleanDateTo;
+  }
+
+  const { data: existing } = await supabase
+    .from('sales_multiday_coverage')
+    .select('covered_through_date')
+    .eq('report_type', reportType)
+    .maybeSingle();
+
+  const existingDate = existing?.covered_through_date
+    ? String(existing.covered_through_date).slice(0, 10)
+    : null;
+  const effectiveCovered =
+    existingDate && existingDate > cleanDateTo ? existingDate : cleanDateTo;
+
+  const { error } = await supabase
+    .from('sales_multiday_coverage')
+    .upsert(
+      {
+        report_type: reportType,
+        covered_through_date: effectiveCovered,
+        last_batch_id: batchId,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'report_type' }
+    );
+
+  if (error) {
+    throw new Error(`Failed updating multi-day coverage for ${reportType}: ${error.message}`);
+  }
+  return effectiveCovered;
+}
+
 export async function applyMultidayDiff(
   supabase: SupabaseClient,
   userId: string,
@@ -657,12 +702,21 @@ export async function applyMultidayDiff(
       }
     }
 
+    const coveredThroughDate = await upsertMultidayCoverage(
+      supabase,
+      reportType,
+      dateTo,
+      batch.id,
+      userId
+    );
+
     return {
       success: true,
       batch,
       insertedCount: toInsert.length,
       updatedCount: toUpdate.length,
       unchangedCount,
+      coveredThroughDate,
     };
   } catch (err) {
     // Compensating atomic rollback on partial failure

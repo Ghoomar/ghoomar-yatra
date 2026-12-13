@@ -13,6 +13,7 @@ import {
 } from "@/lib/marketing/domain";
 import { sanitizePhoneInput, isValidIndianPhone } from "@/lib/validation/phone";
 import { useModalKeyboard } from "@/lib/keyboard/modal-stack";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
   marketingRead,
   useMarketingMutation,
@@ -744,22 +745,21 @@ export function TaxiArrivalModal({
                     <label className="block text-[11px] font-semibold text-stone-500">
                       {t("marketing.alreadyCounted")}
                     </label>
-                    <select
+                    <SearchableSelect
                       value={selectedManualEvent}
-                      onChange={(e) => setSelectedManualEvent(e.target.value)}
-                      className="w-full h-10 px-3 text-xs rounded-lg border border-stone-300 bg-white text-stone-800"
-                    >
-                      <option value="">{t("marketing.newCount")}</option>
-                      {manualEvents.map((ev) => (
-                        <option key={ev.id} value={ev.id}>
-                          {new Date(ev.timestamp).toLocaleTimeString(
+                      onChange={(val) => setSelectedManualEvent(String(val || ""))}
+                      aria-label={t("marketing.alreadyCounted")}
+                      options={[
+                        { value: "", label: t("marketing.newCount") },
+                        ...manualEvents.map((ev) => ({
+                          value: ev.id,
+                          label: `${new Date(ev.timestamp).toLocaleTimeString(
                             locale === "hi" ? "hi-IN" : "en-IN",
                             { timeZone: "Asia/Kolkata" }
-                          )}{" "}
-                          · {ev.vehicle_prefix || "Car"}
-                        </option>
-                      ))}
-                    </select>
+                          )} · ${ev.vehicle_prefix || "Car"}`,
+                        })),
+                      ]}
+                    />
                   </div>
                 )}
               </div>

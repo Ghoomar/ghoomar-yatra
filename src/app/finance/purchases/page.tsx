@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { Vendor, VendorOutstandingSummary } from '@/lib/types/database';
 import { VendorModal } from '@/components/vendors/VendorModal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { VendorCategoryModal } from '@/components/vendors/VendorCategoryModal';
 import { VendorsView } from '@/components/purchases/VendorsView';
 import { PurchaseInvoicesView, PurchaseInvoiceRecord } from '@/components/purchases/PurchaseInvoicesView';
@@ -1198,22 +1199,20 @@ function PurchasesContent() {
             <form onSubmit={handleRecordPayment} className="space-y-3">
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('purchases.bills.vendor')}</label>
-                <select
+                <SearchableSelect
                   value={paymentVendorId}
-                  onChange={(e) => setPaymentVendorId(e.target.value)}
+                  onChange={(val) => setPaymentVendorId(String(val || ''))}
                   required
+                  placeholder={t('purchases.bills.selectVendor')}
                   aria-label={t('purchases.bills.vendor')}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none"
-                >
-                  <option value="">{t('purchases.bills.selectVendor')}</option>
-                  {vendors
+                  options={vendors
                     .filter((v) => v.is_active !== false)
-                    .map((v) => (
-                      <option key={v.vendor_id} value={v.vendor_id}>
-                        {v.vendor_name} ({t('purchases.bills.due')}: {formatINR(Number(v.outstanding_balance))})
-                      </option>
-                    ))}
-                </select>
+                    .map((v) => ({
+                      value: v.vendor_id,
+                      label: v.vendor_name,
+                      subLabel: `${t('purchases.bills.due')}: ${formatINR(Number(v.outstanding_balance))}`,
+                    }))}
+                />
               </div>
 
               <div>
@@ -1231,19 +1230,18 @@ function PurchasesContent() {
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('purchases.bills.paymentMethod')}</label>
-                <select
+                <SearchableSelect
                   value={paymentMethodId}
-                  onChange={(e) => setPaymentMethodId(e.target.value)}
+                  onChange={(val) => setPaymentMethodId(String(val || ''))}
+                  allowClear
+                  searchable={false}
+                  placeholder={t('purchases.bills.selectMethod')}
                   aria-label={t('purchases.bills.paymentMethod')}
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none"
-                >
-                  <option value="">{t('purchases.bills.selectMethod')}</option>
-                  {paymentMethods.map((pm) => (
-                    <option key={pm.id} value={pm.id}>
-                      {getLocalizedMasterName(pm, locale) || pm.name}
-                    </option>
-                  ))}
-                </select>
+                  options={paymentMethods.map((pm) => ({
+                    value: pm.id,
+                    label: getLocalizedMasterName(pm, locale) || pm.name,
+                  }))}
+                />
               </div>
 
               <div>

@@ -59,6 +59,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      coverageConfirmable:
+        preview.summary.newCount === 0 && preview.summary.changedCount === 0,
       ...preview,
     });
   } catch (err: any) {

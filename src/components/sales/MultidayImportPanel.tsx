@@ -44,7 +44,11 @@ function formatDiffVal(val: unknown): string {
 export interface MultidayDiffReviewCardProps {
   preview: MultidayDiffPreview;
   applying: boolean;
-  onApply: (selectedNewKeys: string[], selectedChangedKeys: string[]) => Promise<void> | void;
+  onApply: (
+    selectedNewKeys: string[],
+    selectedChangedKeys: string[],
+    options?: { confirmCoverageOnly?: boolean }
+  ) => Promise<void> | void;
   onDismiss?: () => void;
   showEnterHint?: boolean;
   applyTriggerRef?: React.MutableRefObject<(() => void) | null>;
@@ -90,18 +94,24 @@ export function MultidayDiffReviewCard({
   };
 
   const totalSelected = selectedNewKeys.size + selectedChangedKeys.size;
+  const isZeroDiffRange =
+    preview.summary.newCount === 0 && preview.summary.changedCount === 0;
+  const canConfirmCoverage = totalSelected === 0 && isZeroDiffRange;
 
   useEffect(() => {
     if (!applyTriggerRef) return;
     applyTriggerRef.current = () => {
-      if (!applying && totalSelected > 0) {
+      if (applying) return;
+      if (totalSelected > 0) {
         onApply(Array.from(selectedNewKeys), Array.from(selectedChangedKeys));
+      } else if (canConfirmCoverage) {
+        onApply([], [], { confirmCoverageOnly: true });
       }
     };
     return () => {
       applyTriggerRef.current = null;
     };
-  }, [applyTriggerRef, applying, totalSelected, selectedNewKeys, selectedChangedKeys, onApply]);
+  }, [applyTriggerRef, applying, totalSelected, canConfirmCoverage, selectedNewKeys, selectedChangedKeys, onApply]);
   const getReportTypeLabel = (rt: MultidayReportType) =>
     t(`finance.sales.multidayImport.types.${rt}`);
 
@@ -312,6 +322,15 @@ export function MultidayDiffReviewCard({
         )}
       </div>
 
+      {isZeroDiffRange && (
+        <div className="px-3 py-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 font-medium">
+          {t('finance.sales.multidayImport.zeroDiffNotice', {
+            from: preview.dateFrom,
+            to: preview.dateTo,
+          })}
+        </div>
+      )}
+
       {/* Apply Action Bar */}
       <div className="flex items-center justify-end gap-2 pt-1">
         {onDismiss && (
@@ -328,8 +347,12 @@ export function MultidayDiffReviewCard({
         <Button
           type="button"
           size="sm"
-          onClick={() => onApply(Array.from(selectedNewKeys), Array.from(selectedChangedKeys))}
-          disabled={applying || totalSelected === 0}
+          onClick={() =>
+            canConfirmCoverage
+              ? onApply([], [], { confirmCoverageOnly: true })
+              : onApply(Array.from(selectedNewKeys), Array.from(selectedChangedKeys))
+          }
+          disabled={applying || (totalSelected === 0 && !canConfirmCoverage)}
           data-import-upload-cta="true"
           className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold gap-2"
         >
@@ -337,6 +360,15 @@ export function MultidayDiffReviewCard({
             <>
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
               <span>{t('finance.sales.multidayImport.applying')}</span>
+            </>
+          ) : canConfirmCoverage ? (
+            <>
+              <span>{t('finance.sales.multidayImport.markCheckedAction')}</span>
+              {showEnterHint && (
+                <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-900/50 border border-emerald-500/40 text-[10px] font-mono text-emerald-50">
+                  {t('finance.sales.import.queue.enterHint')}
+                </kbd>
+              )}
             </>
           ) : (
             <>

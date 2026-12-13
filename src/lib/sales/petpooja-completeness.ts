@@ -476,6 +476,98 @@ export function computeMonthlyCalendarKpis(
   };
 }
 
+export const MULTIDAY_AUDIT_REPORTS = [
+  'COMPLIMENTARY_ORDERS',
+  'DISCOUNTED_ORDERS',
+  'DUE_PAYMENTS',
+  'ORDER_PRINT_COUNTS',
+  'ORDER_AUDIT_ITEMWISE',
+] as const;
+
+export type MultidayAuditReportKey = (typeof MULTIDAY_AUDIT_REPORTS)[number];
+
+export interface MultidayAuditConfigItem {
+  key: MultidayAuditReportKey;
+  labelKey: string;
+}
+
+export const MULTIDAY_AUDIT_REPORT_CONFIG: readonly MultidayAuditConfigItem[] = [
+  { key: 'COMPLIMENTARY_ORDERS', labelKey: 'auditShortPills.complimentary' },
+  { key: 'DISCOUNTED_ORDERS', labelKey: 'auditShortPills.discounted' },
+  { key: 'DUE_PAYMENTS', labelKey: 'auditShortPills.duePayments' },
+  { key: 'ORDER_PRINT_COUNTS', labelKey: 'auditShortPills.printCounts' },
+  { key: 'ORDER_AUDIT_ITEMWISE', labelKey: 'auditShortPills.itemAudit' },
+] as const;
+
+export interface MultidayAuditCatchUpStatus {
+  key: MultidayAuditReportKey;
+  labelKey: string;
+  coveredThroughDate: string | null;
+  earliestMissingDate: string | null;
+  missingCount: number;
+  upToDateThrough: string | null;
+  isUpToDate: boolean;
+}
+
+function diffIsoDaysInclusiveUtc(startIso: string, endIso: string): number {
+  if (startIso > endIso) return 0;
+  const t1 = Date.parse(`${startIso}T00:00:00Z`);
+  const t2 = Date.parse(`${endIso}T00:00:00Z`);
+  return Math.floor((t2 - t1) / 86400000) + 1;
+}
+
+/**
+ * Computes Catch-Up Start From Date & pending day count for the 5 Multi-Day Audit Reports
+ * using persisted covered_through_date values compared through yesterday (todayStr - 1).
+ * Quiet zero-row date ranges marked covered advance covered_through_date without false gaps.
+ */
+export function computeMultidayAuditCatchUp(
+  coveredThroughByType: Partial<Record<MultidayAuditReportKey, string | null | undefined>>,
+  todayStr: string = getTodayBusinessDate(),
+  fallbackStartDate?: string | null
+): MultidayAuditCatchUpStatus[] {
+  const yesterday = shiftIsoDateUtc(todayStr, -1);
+  const defaultStart =
+    fallbackStartDate && /^\d{4}-\d{2}-\d{2}$/.test(fallbackStartDate) && fallbackStartDate <= yesterday
+      ? fallbackStartDate
+      : `${yesterday.slice(0, 7)}-01`;
+
+  return MULTIDAY_AUDIT_REPORT_CONFIG.map((cfg) => {
+    const rawCovered = coveredThroughByType[cfg.key];
+    const coveredThroughDate =
+      rawCovered && /^\d{4}-\d{2}-\d{2}$/.test(String(rawCovered).slice(0, 10))
+        ? String(rawCovered).slice(0, 10)
+        : null;
+
+    if (coveredThroughDate && coveredThroughDate >= yesterday) {
+      return {
+        key: cfg.key,
+        labelKey: cfg.labelKey,
+        coveredThroughDate,
+        earliestMissingDate: null,
+        missingCount: 0,
+        upToDateThrough: coveredThroughDate,
+        isUpToDate: true,
+      };
+    }
+
+    const earliestMissingDate = coveredThroughDate
+      ? shiftIsoDateUtc(coveredThroughDate, 1)
+      : defaultStart;
+    const missingCount = diffIsoDaysInclusiveUtc(earliestMissingDate, yesterday);
+
+    return {
+      key: cfg.key,
+      labelKey: cfg.labelKey,
+      coveredThroughDate,
+      earliestMissingDate: missingCount > 0 ? earliestMissingDate : null,
+      missingCount,
+      upToDateThrough: null,
+      isUpToDate: missingCount === 0,
+    };
+  });
+}
+
 export function partitionDatesByExisting(
   targetDates: readonly string[],
   existingDates: Iterable<string>

@@ -7,6 +7,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canViewCosting } from '@/lib/rbac';
@@ -728,18 +729,14 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
                                 <label className="block text-[11px] font-semibold text-stone-700 mb-1">
                                   {t('sops.variantEditor.servingUnit')} *
                                 </label>
-                                <select
-                                  value={editForm.serving_unit}
-                                  onChange={(e) => setEditForm({ ...editForm, serving_unit: e.target.value })}
-                                  className="w-full px-3 py-1.5 border border-[#E7E2D8] rounded text-sm bg-white cursor-pointer"
+                                <SearchableSelect
+                                  size="sm"
                                   required
-                                >
-                                  {getCompatibleUnitOptions(v.recipe?.portion_size_unit || v.recipe?.batch_yield_unit || 'g', centralUnits, undefined, locale).map((opt) => (
-                                    <option key={opt.value} value={opt.value}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
+                                  searchable={false}
+                                  value={editForm.serving_unit}
+                                  onChange={(val) => setEditForm({ ...editForm, serving_unit: val })}
+                                  options={getCompatibleUnitOptions(v.recipe?.portion_size_unit || v.recipe?.batch_yield_unit || 'g', centralUnits, undefined, locale)}
+                                />
                               </div>
                             </div>
                           )}
@@ -803,14 +800,16 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
                             <label className="block text-xs font-semibold text-stone-700 mb-1">
                               {t('sops.variantEditor.defaultChannel')}
                             </label>
-                            <select
+                            <SearchableSelect
+                              size="sm"
+                              searchable={false}
                               value={editForm.default_service_channel}
-                              onChange={(e) => setEditForm({ ...editForm, default_service_channel: e.target.value })}
-                              className="w-full px-3 py-1.5 border border-[#E7E2D8] rounded text-sm bg-white cursor-pointer"
-                            >
-                              <option value="DINE_IN">Dine In</option>
-                              <option value="TAKEAWAY">Takeaway</option>
-                            </select>
+                              onChange={(val) => setEditForm({ ...editForm, default_service_channel: val })}
+                              options={[
+                                { value: 'DINE_IN', label: 'Dine In' },
+                                { value: 'TAKEAWAY', label: 'Takeaway' },
+                              ]}
+                            />
                           </div>
 
                           <div className="flex items-center pt-5">

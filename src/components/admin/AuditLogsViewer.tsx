@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { createClient } from '@/lib/supabase/client';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { RefreshCw, History, Filter, ChevronDown, ChevronRight, User } from 'lucide-react';
 
 interface AuditLogEntry {
@@ -139,36 +140,39 @@ export function AuditLogsViewer() {
           <div className="flex items-center gap-1.5 text-xs text-stone-600 font-medium">
             <Filter className="h-3.5 w-3.5 text-stone-400" />
             <span>Action:</span>
-            <select
+            <SearchableSelect
               value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
-              className="rounded-md border border-stone-300 p-1 text-xs bg-white text-stone-800"
-            >
-              <option value="ALL">All Actions</option>
-              <option value="CREATE">CREATE</option>
-              <option value="UPDATE">UPDATE</option>
-              <option value="DELETE">DELETE</option>
-              <option value="STATUS_CHANGE">STATUS_CHANGE</option>
-              <option value="DAY_LOCK">DAY_LOCK</option>
-              <option value="DAY_REOPEN">DAY_REOPEN</option>
-              <option value="SALARY_PAYOUT">SALARY_PAYOUT</option>
-            </select>
+              onChange={(val) => setActionFilter(String(val || 'ALL'))}
+              searchable={false}
+              size="xs"
+              className="w-auto min-w-[140px]"
+              aria-label="Action Filter"
+              options={[
+                { value: 'ALL', label: 'All Actions' },
+                { value: 'CREATE', label: 'CREATE' },
+                { value: 'UPDATE', label: 'UPDATE' },
+                { value: 'DELETE', label: 'DELETE' },
+                { value: 'STATUS_CHANGE', label: 'STATUS_CHANGE' },
+                { value: 'DAY_LOCK', label: 'DAY_LOCK' },
+                { value: 'DAY_REOPEN', label: 'DAY_REOPEN' },
+                { value: 'SALARY_PAYOUT', label: 'SALARY_PAYOUT' },
+              ]}
+            />
           </div>
 
           <div className="flex items-center gap-1.5 text-xs text-stone-600 font-medium ml-2">
             <span>Entity:</span>
-            <select
+            <SearchableSelect
               value={entityFilter}
-              onChange={(e) => setEntityFilter(e.target.value)}
-              className="rounded-md border border-stone-300 p-1 text-xs bg-white text-stone-800"
-            >
-              <option value="ALL">All Entities</option>
-              {availableEntities.map((ent) => (
-                <option key={ent} value={ent}>
-                  {ent}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setEntityFilter(String(val || 'ALL'))}
+              size="xs"
+              className="w-auto min-w-[150px]"
+              aria-label="Entity Filter"
+              options={[
+                { value: 'ALL', label: 'All Entities' },
+                ...availableEntities.map((ent) => ({ value: ent, label: ent })),
+              ]}
+            />
           </div>
         </div>
       </CardHeader>

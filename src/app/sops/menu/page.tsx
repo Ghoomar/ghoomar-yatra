@@ -7,6 +7,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import { useAppRole } from '@/components/layout/AppShell';
@@ -729,31 +730,32 @@ function MenuMasterContent() {
 
             <div className="flex items-center gap-2">
               <Filter className="h-4 w-4 text-stone-400" />
-              <select
+              <SearchableSelect
+                size="sm"
+                className="w-52"
                 value={parentCatFilter}
-                onChange={(e) => setParentCatFilter(e.target.value)}
-                className="px-3 py-2 bg-white border border-[#E7E2D8] rounded-lg text-sm text-stone-700 focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">{locale === 'hi' ? 'सभी मूल श्रेणियां' : 'All Parent Categories'}</option>
-                {parentCategories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={setParentCatFilter}
+                options={[
+                  { value: 'ALL', label: locale === 'hi' ? 'सभी मूल श्रेणियां' : 'All Parent Categories' },
+                  ...parentCategories.map((c) => ({ value: c, label: c })),
+                ]}
+              />
 
-              <select
+              <SearchableSelect
+                size="sm"
+                searchable={false}
+                className="w-44"
                 value={quadrantFilter}
-                onChange={(e) => setQuadrantFilter(e.target.value)}
-                className="px-3 py-2 bg-white border border-[#E7E2D8] rounded-lg text-sm text-stone-700 focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">{locale === 'hi' ? 'सभी क्वाड्रंट' : 'All BCG Quadrants'}</option>
-                <option value="STAR">Star</option>
-                <option value="PLOWHORSE">Plowhorse</option>
-                <option value="PUZZLE">Puzzle</option>
-                <option value="DOG">Dog</option>
-                <option value="UNCOSTED">Uncosted</option>
-              </select>
+                onChange={setQuadrantFilter}
+                options={[
+                  { value: 'ALL', label: locale === 'hi' ? 'सभी क्वाड्रंट' : 'All BCG Quadrants' },
+                  { value: 'STAR', label: 'Star' },
+                  { value: 'PLOWHORSE', label: 'Plowhorse' },
+                  { value: 'PUZZLE', label: 'Puzzle' },
+                  { value: 'DOG', label: 'Dog' },
+                  { value: 'UNCOSTED', label: 'Uncosted' },
+                ]}
+              />
             </div>
           </div>
 

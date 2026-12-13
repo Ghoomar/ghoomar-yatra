@@ -1236,18 +1236,17 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                 <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                   {t('sops.recipes.yieldUnit')}
                 </label>
-                <select
+                <SearchableSelect
+                  size="sm"
+                  searchable={false}
                   value={editForm.batch_yield_unit}
-                  onChange={(e) => setEditForm({ ...editForm, batch_yield_unit: e.target.value })}
-                  className="w-full px-2.5 py-1.5 border border-[#E7E2D8] rounded text-sm bg-white cursor-pointer"
-                >
-                  <option value="">{t('sops.recipes.selectUnit')}</option>
-                  {['kg', 'g', 'pcs'].map((u) => (
-                    <option key={u} value={u}>
-                      {u === 'kg' ? (locale === 'hi' ? 'kg (किलोग्राम)' : 'kg (Kilograms)') : u === 'g' ? (locale === 'hi' ? 'g (ग्राम)' : 'g (Grams)') : (locale === 'hi' ? 'pcs (पीस)' : 'pcs (Pieces)')}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setEditForm({ ...editForm, batch_yield_unit: val })}
+                  placeholder={t('sops.recipes.selectUnit')}
+                  options={['kg', 'g', 'pcs'].map((u) => ({
+                    value: u,
+                    label: u === 'kg' ? (locale === 'hi' ? 'kg (किलोग्राम)' : 'kg (Kilograms)') : u === 'g' ? (locale === 'hi' ? 'g (ग्राम)' : 'g (Grams)') : (locale === 'hi' ? 'pcs (पीस)' : 'pcs (Pieces)'),
+                  }))}
+                />
               </div>
               {editForm.category !== 'PREPARATION' && (
                 <>
@@ -1267,18 +1266,14 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                     <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                       {t('sops.recipes.portionUnit')}
                     </label>
-                    <select
+                    <SearchableSelect
+                      size="sm"
+                      searchable={false}
                       value={editForm.portion_size_unit}
-                      onChange={(e) => setEditForm({ ...editForm, portion_size_unit: e.target.value })}
-                      className="w-full px-2.5 py-1.5 border border-[#E7E2D8] rounded text-sm bg-white cursor-pointer"
-                    >
-                      <option value="">{t('sops.recipes.selectUnit')}</option>
-                      {getCompatibleUnitOptions('g', centralUnits, undefined, locale).map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setEditForm({ ...editForm, portion_size_unit: val })}
+                      placeholder={t('sops.recipes.selectUnit')}
+                      options={getCompatibleUnitOptions('g', centralUnits, undefined, locale)}
+                    />
                   </div>
                 </>
               )}
@@ -1556,17 +1551,13 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
 
                         {/* Unit Select Dropdown */}
                         <div className="w-28 shrink-0">
-                          <select
+                          <SearchableSelect
+                            size="xs"
+                            searchable={false}
                             value={row.unit}
-                            onChange={(e) => handleUpdateIngredient(idx, { unit: e.target.value })}
-                            className="w-full px-2 py-1.5 border border-[#E7E2D8] rounded-lg text-xs bg-white text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500 cursor-pointer"
-                          >
-                            {unitOptions.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
+                            onChange={(val) => handleUpdateIngredient(idx, { unit: val })}
+                            options={unitOptions}
+                          />
                         </div>
 
                         {/* Notes Input */}
@@ -2105,25 +2096,22 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                     <label className="block text-[11px] font-semibold text-stone-700 mb-1">
                       Ingredient Group
                     </label>
-                    <select
+                    <SearchableSelect
+                      size="xs"
                       value={newConvGroupId}
-                      onChange={(e) => {
-                        const gId = e.target.value;
+                      onChange={(gId) => {
                         setNewConvGroupId(gId);
                         const g = foodGroups.find((fg) => fg.id === gId);
                         if (g?.base_unit?.symbol) {
                           setNewConvToUnit(g.base_unit.symbol);
                         }
                       }}
-                      className="w-full px-2.5 py-1.5 border border-[#E7E2D8] rounded text-xs bg-white text-stone-900 cursor-pointer"
-                    >
-                      <option value="">Select ingredient group...</option>
-                      {foodGroups.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name} ({g.base_unit?.symbol || 'g'})
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="Select ingredient group..."
+                      options={foodGroups.map((g) => ({
+                        value: g.id,
+                        label: `${g.name} (${g.base_unit?.symbol || 'g'})`,
+                      }))}
+                    />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>

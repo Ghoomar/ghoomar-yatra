@@ -10,6 +10,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { formatINR, formatNumber } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
@@ -549,19 +550,22 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                     </Button>
                   )}
                 </div>
-                <select
+                <SearchableSelect
+                  size="xs"
+                  searchable={false}
+                  className="w-40"
                   value={movementFilter}
-                  onChange={(e) => setMovementFilter(e.target.value)}
-                  className="text-xs bg-white border border-stone-200 rounded px-2 py-1 focus:outline-none"
+                  onChange={setMovementFilter}
                   aria-label="Filter movement type"
-                >
-                  <option value="ALL">{t('inventory.detail.allTypes')}</option>
-                  <option value="purchase">{t('inventory.detail.purchase')}</option>
-                  <option value="issue">{t('inventory.detail.issue')}</option>
-                  <option value="transfer">{t('inventory.detail.transfer')}</option>
-                  <option value="count_adjustment">{t('inventory.detail.audit')}</option>
-                  <option value="wastage">{t('inventory.detail.wastage')}</option>
-                </select>
+                  options={[
+                    { value: 'ALL', label: t('inventory.detail.allTypes') },
+                    { value: 'purchase', label: t('inventory.detail.purchase') },
+                    { value: 'issue', label: t('inventory.detail.issue') },
+                    { value: 'transfer', label: t('inventory.detail.transfer') },
+                    { value: 'count_adjustment', label: t('inventory.detail.audit') },
+                    { value: 'wastage', label: t('inventory.detail.wastage') },
+                  ]}
+                />
               </div>
             </div>
           </CardHeader>

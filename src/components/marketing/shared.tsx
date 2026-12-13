@@ -1,6 +1,7 @@
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
   MARKETING_CLIENT_VERSION,
   type MarketingConfig,
@@ -215,6 +216,13 @@ export function ActionForm({
   const { mutate, busy, error } = useMarketingMutation();
   const [done, setDone] = useState(false);
   const [validationError, setValidationError] = useState("");
+  const [selectValues, setSelectValues] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const f of fields) {
+      if (f.options) initial[f.name] = f.value || "";
+    }
+    return initial;
+  });
   return (
     <form
       className="space-y-3 rounded-xl border p-4"
@@ -247,19 +255,20 @@ export function ActionForm({
         {fields.map((field) => (
           <Field key={field.name} label={t(`marketing.fields.${field.name}`)}>
             {field.options ? (
-              <select
+              <SearchableSelect
                 name={field.name}
-                defaultValue={field.value || ""}
+                value={selectValues[field.name] ?? field.value ?? ""}
+                onChange={(val) =>
+                  setSelectValues((prev) => ({ ...prev, [field.name]: String(val || "") }))
+                }
                 required={field.required ?? true}
-                className={inputClass}
-              >
-                <option value="">{t("marketing.select")}</option>
-                {field.options.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+                placeholder={t("marketing.select")}
+                aria-label={t(`marketing.fields.${field.name}`)}
+                options={[
+                  { value: "", label: t("marketing.select") },
+                  ...field.options.map((o) => ({ value: o.value, label: o.label })),
+                ]}
+              />
             ) : field.name === "phone" ? (
               <input
                 name={field.name}

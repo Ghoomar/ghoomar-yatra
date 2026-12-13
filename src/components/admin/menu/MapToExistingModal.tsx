@@ -5,6 +5,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { normalizeItemName } from '@/lib/petpooja/matcher';
 import { Link2, AlertCircle, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
 interface MapToExistingModalProps {
@@ -246,19 +247,18 @@ export function MapToExistingModal({
               className="w-full rounded-xl border border-stone-200 px-3 py-1.5 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/50"
             />
 
-            {/* Select element */}
-            <select
+            <SearchableSelect
               value={selectedTargetId}
-              onChange={(e) => setSelectedTargetId(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none bg-white font-medium text-stone-900"
-              size={5}
-            >
-              {filteredCanonical.map((item) => (
-                <option key={item.id} value={item.id} className="py-1 px-2 cursor-pointer">
-                  {item.name} {item.name_hi ? `(${item.name_hi})` : ''} — [{item.parent_category} / {item.category}]
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setSelectedTargetId(String(val || ''))}
+              searchable
+              aria-label="Canonical Menu Item"
+              options={filteredCanonical.map((item) => ({
+                value: item.id,
+                label: `${item.name}${item.name_hi ? ` (${item.name_hi})` : ''}`,
+                subLabel: `${item.parent_category} / ${item.category}`,
+                name_hi: item.name_hi,
+              }))}
+            />
           </div>
 
           {/* Selected Preview Box */}

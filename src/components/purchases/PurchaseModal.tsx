@@ -35,6 +35,7 @@ import {
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 import { VendorOutstandingSummary } from '@/lib/types/database';
@@ -1497,21 +1498,19 @@ export function PurchaseModal({
                   <Plus className="h-3 w-3" /> {t('purchases.bills.quickAddVendor')}
                 </button>
               </div>
-              <select
-                value={selectedVendorId}
-                onChange={(e) => setSelectedVendorId(e.target.value)}
+              <SearchableSelect
+                size="sm"
                 required
-                className="w-full rounded-md border border-stone-300 p-2 text-stone-900 text-xs focus:outline-none focus:border-amber-500 bg-white"
-              >
-                <option value="">{t('purchases.bills.selectVendor')}</option>
-                {vendors
+                value={selectedVendorId}
+                onChange={setSelectedVendorId}
+                placeholder={t('purchases.bills.selectVendor')}
+                options={vendors
                   .filter((v) => v.is_active !== false)
-                  .map((v) => (
-                    <option key={v.vendor_id} value={v.vendor_id}>
-                      {v.vendor_name} {v.contact_person && v.contact_person !== v.vendor_name ? `(${v.contact_person})` : ''}
-                    </option>
-                  ))}
-              </select>
+                  .map((v) => ({
+                    value: v.vendor_id,
+                    label: `${v.vendor_name}${v.contact_person && v.contact_person !== v.vendor_name ? ` (${v.contact_person})` : ''}`,
+                  }))}
+              />
             </div>
 
             <div className="grid grid-cols-2 sm:col-span-2 gap-2.5">
@@ -2262,19 +2261,17 @@ export function PurchaseModal({
                 <label className="block font-semibold text-stone-700 mb-1">
                   {t('purchases.bills.unit')} <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <SearchableSelect
+                  size="sm"
                   required
                   value={newItemUnitId}
-                  onChange={(e) => setNewItemUnitId(e.target.value)}
-                  className="w-full rounded border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500 bg-white"
-                >
-                  <option value="">{t('purchases.bills.selectUnit')}</option>
-                  {units.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {getLocalizedMasterSymbol(u, locale) || u.symbol} ({getLocalizedMasterName(u, locale) || u.name})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setNewItemUnitId}
+                  placeholder={t('purchases.bills.selectUnit')}
+                  options={units.map((u) => ({
+                    value: u.id,
+                    label: `${getLocalizedMasterSymbol(u, locale) || u.symbol} (${getLocalizedMasterName(u, locale) || u.name})`,
+                  }))}
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t">
@@ -2593,18 +2590,17 @@ export function PurchaseModal({
                           <label className="block font-semibold text-stone-700 mb-1">
                             {t('inventory.modal.parentPackUnit')}
                           </label>
-                          <select
+                          <SearchableSelect
+                            size="sm"
+                            searchable={false}
                             value={pkgParentId}
-                            onChange={(e) => setPkgParentId(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 p-2 text-xs bg-white"
-                          >
-                            <option value="">{t('inventory.modal.selectParentPack')}</option>
-                            {activePacksForNest.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSym, locale, activeLine?.base_unit_symbol)}
-                              </option>
-                            ))}
-                          </select>
+                            onChange={setPkgParentId}
+                            placeholder={t('inventory.modal.selectParentPack')}
+                            options={activePacksForNest.map((p) => ({
+                              value: p.id,
+                              label: formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSym, locale, activeLine?.base_unit_symbol),
+                            }))}
+                          />
                         </div>
                       </div>
                     ) : (
@@ -2628,20 +2624,19 @@ export function PurchaseModal({
                             <label className="block font-semibold text-stone-700 mb-1">
                               {t('inventory.modal.measureUnitLabel')}
                             </label>
-                            <select
+                            <SearchableSelect
+                              size="sm"
+                              searchable={false}
                               value={pkgDirectUnit || baseSym}
-                              onChange={(e) => {
-                                setPkgDirectUnit(e.target.value);
+                              onChange={(val) => {
+                                setPkgDirectUnit(val);
                                 setPkgDensityInput('');
                               }}
-                              className="w-full rounded-lg border border-stone-300 p-2 text-xs bg-white"
-                            >
-                              {directMeasureOpts.map((opt) => (
-                                <option key={opt.symbol} value={opt.symbol}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
+                              options={directMeasureOpts.map((opt) => ({
+                                value: opt.symbol,
+                                label: opt.label,
+                              }))}
+                            />
                           </div>
                         </div>
 

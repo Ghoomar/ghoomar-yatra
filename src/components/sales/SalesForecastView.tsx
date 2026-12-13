@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { DayForecastResult, GradedSnapshotRecord, EventType, GroupProfile } from '@/lib/forecasting/types';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
@@ -653,16 +654,18 @@ export function SalesForecastView() {
                 <label className="block text-stone-700 font-medium mb-1">
                   {t('finance.sales.dayMode') || 'Day Mode'}
                 </label>
-                <select
+                <SearchableSelect
                   value={formDayMode}
-                  onChange={(e) => setFormDayMode(e.target.value as any)}
-                  className="w-full px-3 py-2 border border-stone-300 rounded-lg text-xs"
-                >
-                  <option value="normal">{t('finance.sales.modeNormal') || 'Normal Operations'}</option>
-                  <option value="special_event">{t('finance.sales.modeSpecialEvent') || 'Special Event / Festival'}</option>
-                  <option value="group_booking">{t('finance.sales.modeGroupBooking') || 'Large Group Booking'}</option>
-                  <option value="hybrid_event_and_group">{t('finance.sales.modeHybrid') || 'Hybrid (Event + Group)'}</option>
-                </select>
+                  onChange={(val) => setFormDayMode(val as any)}
+                  searchable={false}
+                  aria-label={t('finance.sales.dayMode') || 'Day Mode'}
+                  options={[
+                    { value: 'normal', label: t('finance.sales.modeNormal') || 'Normal Operations' },
+                    { value: 'special_event', label: t('finance.sales.modeSpecialEvent') || 'Special Event / Festival' },
+                    { value: 'group_booking', label: t('finance.sales.modeGroupBooking') || 'Large Group Booking' },
+                    { value: 'hybrid_event_and_group', label: t('finance.sales.modeHybrid') || 'Hybrid (Event + Group)' },
+                  ]}
+                />
               </div>
 
               {(formDayMode === 'special_event' || formDayMode === 'hybrid_event_and_group') && (
@@ -670,18 +673,20 @@ export function SalesForecastView() {
                   <label className="block text-stone-700 font-medium mb-1">
                     {t('finance.sales.eventType') || 'Event Type'}
                   </label>
-                  <select
+                  <SearchableSelect
                     value={formEventTypeId}
-                    onChange={(e) => setFormEventTypeId(e.target.value)}
-                    className="w-full px-3 py-2 border border-stone-300 rounded-lg text-xs"
-                  >
-                    <option value="">{t('finance.sales.selectEventType') || '-- Select Event --'}</option>
-                    {eventTypes.map((ev) => (
-                      <option key={ev.id} value={ev.id}>
-                        {ev.name} ({ev.learned_revenue_multiplier}x Rev)
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setFormEventTypeId(String(val || ''))}
+                    allowClear
+                    placeholder={t('finance.sales.selectEventType') || '-- Select Event --'}
+                    aria-label={t('finance.sales.eventType') || 'Event Type'}
+                    options={[
+                      { value: '', label: t('finance.sales.selectEventType') || '-- Select Event --' },
+                      ...eventTypes.map((ev) => ({
+                        value: ev.id,
+                        label: `${ev.name} (${ev.learned_revenue_multiplier}x Rev)`,
+                      })),
+                    ]}
+                  />
                 </div>
               )}
 
@@ -705,16 +710,18 @@ export function SalesForecastView() {
                     <label className="block text-stone-700 font-medium mb-1">
                       {t('finance.sales.groupType') || 'Group Category'}
                     </label>
-                    <select
+                    <SearchableSelect
                       value={formGroupType}
-                      onChange={(e) => setFormGroupType(e.target.value)}
-                      className="w-full px-3 py-2 border border-stone-300 rounded-lg text-xs"
-                    >
-                      <option value="school_group">School Picnic (₹240 APC)</option>
-                      <option value="standard_group">Tour / Social Group (₹280 APC)</option>
-                      <option value="corporate">Corporate / Banquet (₹850 APC)</option>
-                      <option value="tour_bus">Tour Bus (₹260 APC)</option>
-                    </select>
+                      onChange={(val) => setFormGroupType(String(val || 'standard_group'))}
+                      searchable={false}
+                      aria-label={t('finance.sales.groupType') || 'Group Category'}
+                      options={[
+                        { value: 'school_group', label: 'School Picnic (₹240 APC)' },
+                        { value: 'standard_group', label: 'Tour / Social Group (₹280 APC)' },
+                        { value: 'corporate', label: 'Corporate / Banquet (₹850 APC)' },
+                        { value: 'tour_bus', label: 'Tour Bus (₹260 APC)' },
+                      ]}
+                    />
                   </div>
                 </div>
               )}

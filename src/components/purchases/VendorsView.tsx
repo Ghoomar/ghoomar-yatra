@@ -8,6 +8,7 @@ import { handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { formatINR } from '@/lib/utils';
 import { VendorOutstandingSummary } from '@/lib/types/database';
 import {
@@ -178,47 +179,55 @@ export function VendorsView({
             {/* Filter Dropdowns */}
             <div className="flex flex-wrap items-center gap-2">
               {/* Status Filter */}
-              <select
+              <SearchableSelect
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as any)}
+                onChange={(val) => setStatusFilter(val as any)}
+                searchable={false}
+                size="sm"
+                className="w-auto min-w-[120px]"
                 aria-label={t('purchases.vendors.filter.status')}
-                className="text-xs rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
-              >
-                <option value="all">{t('purchases.vendors.filter.all')}</option>
-                <option value="active">{t('purchases.vendors.filter.active')}</option>
-                <option value="inactive">{t('purchases.vendors.filter.inactive')}</option>
-              </select>
+                options={[
+                  { value: 'all', label: t('purchases.vendors.filter.all') },
+                  { value: 'active', label: t('purchases.vendors.filter.active') },
+                  { value: 'inactive', label: t('purchases.vendors.filter.inactive') },
+                ]}
+              />
 
               {/* Category Filter */}
-              <select
+              <SearchableSelect
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(val) => setCategoryFilter(String(val || 'all'))}
+                size="sm"
+                className="w-auto min-w-[145px]"
                 aria-label={t('purchases.vendors.filter.category')}
-                className="text-xs rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500 max-w-[150px] truncate"
-              >
-                <option value="all">{t('purchases.vendors.allCategories')}</option>
-                {allCategories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {getCategoryDisplay(cat)}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: 'all', label: t('purchases.vendors.allCategories') },
+                  ...allCategories.map((cat) => ({
+                    value: cat,
+                    label: getCategoryDisplay(cat),
+                  })),
+                ]}
+              />
 
               {/* Item Supplied Filter */}
               {catalogItems.length > 0 && (
-                <select
+                <SearchableSelect
                   value={itemFilter}
-                  onChange={(e) => setItemFilter(e.target.value)}
+                  onChange={(val) => setItemFilter(String(val || 'all'))}
+                  size="sm"
+                  className="w-auto min-w-[170px]"
                   aria-label={t('purchases.vendors.filter.item')}
-                  className="text-xs rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500 max-w-[170px] truncate"
-                >
-                  <option value="all">{locale === 'hi' ? 'सभी सप्लाइड सामान' : 'All Supplied Items'}</option>
-                  {catalogItems.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name_hi && locale === 'hi' ? item.name_hi : item.name} ({item.item_code})
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: 'all', label: locale === 'hi' ? 'सभी सप्लाइड सामान' : 'All Supplied Items' },
+                    ...catalogItems.map((item) => ({
+                      value: item.id,
+                      label: item.name_hi && locale === 'hi' ? item.name_hi : item.name,
+                      subLabel: item.item_code,
+                      item_code: item.item_code,
+                      name_hi: item.name_hi,
+                    })),
+                  ]}
+                />
               )}
 
               {/* Reset button */}

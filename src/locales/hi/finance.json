@@ -59,7 +59,9 @@
       "recordsCount": "{count} रिकॉर्ड्स",
       "catchUp": {
         "title": "किस तारीख से अपलोड करें (कैच-अप)",
-        "subtitle": "कल तक हर दैनिक रिपोर्ट की सबसे पुरानी बाकी तारीख",
+        "subtitle": "कल तक हर रिपोर्ट की सबसे पुरानी बाकी तारीख",
+        "dailyRowTitle": "दैनिक रिपोर्ट (5)",
+        "auditRowTitle": "मल्टी-डे ऑडिट रिपोर्ट (5)",
         "fromDate": "{date} से",
         "daysCount": "{count} दिन",
         "daySingle": "1 दिन",
@@ -69,6 +71,13 @@
         "throughDate": "{date} तक",
         "throughDateCap": "{date} तक",
         "jumpHint": "कैलेंडर में {date} पर जाने के लिए क्लिक करें"
+      },
+      "auditShortPills": {
+        "complimentary": "कॉम्प्लिमेंट्री",
+        "discounted": "डिस्काउंटेड",
+        "duePayments": "बकाया भुगतान",
+        "printCounts": "प्रिंट काउंट",
+        "itemAudit": "आइटम ऑडिट"
       },
       "queue": {
         "title": "अपलोड क्यू ({count})",
@@ -104,6 +113,7 @@
         "overwriteSingle": "ओवरराइट करें और बदलें",
         "skipFile": "छोड़ें",
         "viewDiff": "डिफ देखें",
+        "tryAgain": "पुनः प्रयास करें",
         "viewUnmapped": "अपरिचित स्टाफ देखें ({count})",
         "detectedTypes": {
           "ATTENDANCE_MASTER": "बायोमेट्रिक हाजिरी",
@@ -500,6 +510,9 @@
       "noNewRecords": "कोई नया रिकॉर्ड नहीं मिला।",
       "noChangedRecords": "कोई बदला हुआ रिकॉर्ड नहीं मिला।",
       "applyAction": "चयनित लागू करें ({count})",
+      "markCheckedAction": "अवधि जाँची गई / अपडेटेड मार्क करें",
+      "zeroDiffNotice": "{from} – {to} के लिए कोई नया या बदला रिकॉर्ड नहीं मिला। इस अवधि को अपडेटेड मार्क करने के लिए पुष्टि करें।",
+      "checkedSuccess": "{reportType} ({from} – {to}) अपडेटेड मार्क की गई ({unchanged} अपरिवर्तित)।",
       "applying": "बदलाव सेव हो रहे हैं...",
       "applySuccess": "{reportType} ({from} – {to}) लागू: {inserted} जोड़े गए, {updated} अपडेट हुए, {unchanged} अपरिवर्तित छोड़े गए।",
       "previewFailed": "मल्टी-डे रिपोर्ट प्रीव्यू विफल रहा।",

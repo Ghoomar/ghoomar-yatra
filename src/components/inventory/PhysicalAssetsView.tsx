@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { AssetDetailModal } from '@/components/inventory/AssetDetailModal';
@@ -263,18 +264,18 @@ export function PhysicalAssetsView() {
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <MapPin className="h-4 w-4 text-stone-400 shrink-0" />
           <span className="font-medium text-stone-700 whitespace-nowrap">{t('inventory.assets.location')}</span>
-          <select
+          <SearchableSelect
+            className="w-full sm:w-64"
             value={selectedLocationId}
-            onChange={(e) => setSelectedLocationId(e.target.value)}
-            className="w-full sm:w-64 rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none bg-white font-medium"
-          >
-            <option value="ALL">{t('inventory.assets.allLocations')}</option>
-            {locations.map((loc) => (
-              <option key={loc.id} value={loc.id}>
-                {getLocalizedMasterName(loc, locale)}
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedLocationId}
+            options={[
+              { value: 'ALL', label: t('inventory.assets.allLocations') },
+              ...locations.map((loc) => ({
+                value: loc.id,
+                label: getLocalizedMasterName(loc, locale),
+              })),
+            ]}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">

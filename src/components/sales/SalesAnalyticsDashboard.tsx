@@ -5,6 +5,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { formatINR, getTodayBusinessDate, formatDisplayDate } from '@/lib/utils';
 import { SalesAnalyticsResponse } from '@/lib/types/sales';
 import { useI18n } from '@/lib/i18n/context';
@@ -433,19 +434,21 @@ export function SalesAnalyticsDashboard({
 
             {/* Mode-Specific Date Inputs */}
             {filterMode === 'month' ? (
-              <div className="flex items-center bg-[#FAF8F5] border border-stone-200 rounded-lg px-2 py-1 shadow-2xs">
-                <Calendar className="h-3.5 w-3.5 text-stone-500 mr-1.5" />
-                <select
+              <div className="flex items-center bg-[#FAF8F5] border border-stone-200 rounded-lg px-2 py-0.5 shadow-2xs">
+                <Calendar className="h-3.5 w-3.5 text-stone-500 mr-1 shrink-0" />
+                <SearchableSelect
                   value={selectedMonth}
-                  onChange={(e) => handleMonthChange(e.target.value)}
-                  className="text-xs font-semibold text-stone-800 bg-transparent border-0 focus:outline-none cursor-pointer"
-                >
-                  {monthOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => handleMonthChange(String(val || ''))}
+                  searchable={false}
+                  size="xs"
+                  className="w-auto min-w-[120px]"
+                  triggerClassName="border-0 bg-transparent shadow-none px-1 py-0.5 min-h-[28px] sm:min-h-[26px] font-semibold text-stone-800"
+                  aria-label="Month Filter"
+                  options={monthOptions.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                />
               </div>
             ) : (
               <div className="flex items-center gap-1.5 text-xs">
@@ -662,89 +665,94 @@ export function SalesAnalyticsDashboard({
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-xs">
             {/* Parent Category Filter */}
-            <select
+            <SearchableSelect
               value={parentCategory}
-              onChange={(e) => {
-                setParentCategory(e.target.value);
+              onChange={(val) => {
+                setParentCategory(String(val || ''));
                 setBillsPage(1);
               }}
-              className="rounded-lg border border-stone-200 px-2 py-1.5 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/50"
-            >
-              <option value="">{t('finance.sales.analytics.filters.allParents')}</option>
-              {data.activeFilterOptions.parentCategories.map((p) => (
-                <option key={p} value={p}>
-                  {getLocalizedParentCategory(p)}
-                </option>
-              ))}
-            </select>
+              size="sm"
+              aria-label={t('finance.sales.analytics.filters.allParents')}
+              options={[
+                { value: '', label: t('finance.sales.analytics.filters.allParents') },
+                ...data.activeFilterOptions.parentCategories.map((p) => ({
+                  value: p,
+                  label: getLocalizedParentCategory(p),
+                })),
+              ]}
+            />
 
             {/* Subcategory Filter */}
-            <select
+            <SearchableSelect
               value={category}
-              onChange={(e) => {
-                setCategory(e.target.value);
+              onChange={(val) => {
+                setCategory(String(val || ''));
                 setBillsPage(1);
               }}
-              className="rounded-lg border border-stone-200 px-2 py-1.5 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/50"
-            >
-              <option value="">{t('finance.sales.analytics.filters.allCategories')}</option>
-              {data.activeFilterOptions.categories.map((c) => (
-                <option key={c} value={c}>
-                  {getLocalizedCategory(c)}
-                </option>
-              ))}
-            </select>
+              size="sm"
+              aria-label={t('finance.sales.analytics.filters.allCategories')}
+              options={[
+                { value: '', label: t('finance.sales.analytics.filters.allCategories') },
+                ...data.activeFilterOptions.categories.map((c) => ({
+                  value: c,
+                  label: getLocalizedCategory(c),
+                })),
+              ]}
+            />
 
             {/* Captain Filter */}
-            <select
+            <SearchableSelect
               value={captain}
-              onChange={(e) => {
-                setCaptain(e.target.value);
+              onChange={(val) => {
+                setCaptain(String(val || ''));
                 setBillsPage(1);
               }}
-              className="rounded-lg border border-stone-200 px-2 py-1.5 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/50"
-            >
-              <option value="">{t('finance.sales.analytics.filters.allCaptains')}</option>
-              {data.activeFilterOptions.captains.map((cap) => (
-                <option key={cap} value={cap}>
-                  {cap}
-                </option>
-              ))}
-            </select>
+              size="sm"
+              aria-label={t('finance.sales.analytics.filters.allCaptains')}
+              options={[
+                { value: '', label: t('finance.sales.analytics.filters.allCaptains') },
+                ...data.activeFilterOptions.captains.map((cap) => ({
+                  value: cap,
+                  label: cap,
+                })),
+              ]}
+            />
 
             {/* Payment Type Filter */}
-            <select
+            <SearchableSelect
               value={paymentType}
-              onChange={(e) => {
-                setPaymentType(e.target.value);
+              onChange={(val) => {
+                setPaymentType(String(val || ''));
                 setBillsPage(1);
               }}
-              className="rounded-lg border border-stone-200 px-2 py-1.5 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/50"
-            >
-              <option value="">{t('finance.sales.analytics.filters.allPayments')}</option>
-              {data.activeFilterOptions.paymentTypes.map((pm) => (
-                <option key={pm} value={pm}>
-                  {getLocalizedPaymentMode(pm)}
-                </option>
-              ))}
-            </select>
+              size="sm"
+              aria-label={t('finance.sales.analytics.filters.allPayments')}
+              options={[
+                { value: '', label: t('finance.sales.analytics.filters.allPayments') },
+                ...data.activeFilterOptions.paymentTypes.map((pm) => ({
+                  value: pm,
+                  label: getLocalizedPaymentMode(pm),
+                })),
+              ]}
+            />
 
             {/* Order Type Filter */}
-            <select
+            <SearchableSelect
               value={orderType}
-              onChange={(e) => {
-                setOrderType(e.target.value);
+              onChange={(val) => {
+                setOrderType(String(val || ''));
                 setBillsPage(1);
               }}
-              className="rounded-lg border border-stone-200 px-2 py-1.5 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/50"
-            >
-              <option value="">{t('finance.sales.analytics.filters.allOrderTypes')}</option>
-              {data.activeFilterOptions.orderTypes.map((ot) => (
-                <option key={ot} value={ot}>
-                  {getLocalizedOrderType(ot)}
-                </option>
-              ))}
-            </select>
+              size="sm"
+              aria-label={t('finance.sales.analytics.filters.allOrderTypes')}
+              options={[
+                { value: '', label: t('finance.sales.analytics.filters.allOrderTypes') },
+                ...data.activeFilterOptions.orderTypes.map((ot) => ({
+                  value: ot,
+                  label: getLocalizedOrderType(ot),
+                })),
+              ]}
+            />
 
             {/* Item Name Search */}
             <div className="relative">
@@ -1413,18 +1421,22 @@ export function SalesAnalyticsDashboard({
                         totalCount: billsTotalCount,
                       })}
                     </span>
-                    <select
+                    <SearchableSelect
                       value={billsPageSize}
-                      onChange={(e) => {
-                        setBillsPageSize(Number(e.target.value));
+                      onChange={(val) => {
+                        setBillsPageSize(Number(val || 25));
                         setBillsPage(1);
                       }}
-                      className="text-xs bg-stone-50 border border-stone-200 rounded-md px-2 py-1 text-stone-700 focus:outline-none"
-                    >
-                      <option value={25}>{t('finance.sales.analytics.pagination.perPage', { count: 25 })}</option>
-                      <option value={50}>{t('finance.sales.analytics.pagination.perPage', { count: 50 })}</option>
-                      <option value={100}>{t('finance.sales.analytics.pagination.perPage', { count: 100 })}</option>
-                    </select>
+                      searchable={false}
+                      size="xs"
+                      className="w-auto min-w-[105px]"
+                      aria-label="Bills per page"
+                      options={[
+                        { value: 25, label: t('finance.sales.analytics.pagination.perPage', { count: 25 }) },
+                        { value: 50, label: t('finance.sales.analytics.pagination.perPage', { count: 50 }) },
+                        { value: 100, label: t('finance.sales.analytics.pagination.perPage', { count: 100 }) },
+                      ]}
+                    />
                   </div>
 
                   <div className="flex items-center gap-1.5">

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { Badge } from '@/components/ui/Badge';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
@@ -238,19 +239,17 @@ export default function ExpensesPage() {
                 <label className="block font-medium text-stone-700 mb-1">
                   {t('finance.expenses.category')}
                 </label>
-                <select
+                <SearchableSelect
                   value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
+                  onChange={(val) => setCategoryId(String(val || ''))}
                   required
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
-                >
-                  <option value="">{t('finance.expenses.selectCategory')}</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {getLocalizedMasterName(c, locale)}
-                    </option>
-                  ))}
-                </select>
+                  placeholder={t('finance.expenses.selectCategory')}
+                  aria-label={t('finance.expenses.category')}
+                  options={categories.map((c) => ({
+                    value: c.id,
+                    label: getLocalizedMasterName(c, locale),
+                  }))}
+                />
               </div>
 
               <div>
@@ -287,16 +286,18 @@ export default function ExpensesPage() {
                   <label className="block font-medium text-stone-700 mb-1">
                     {t('finance.expenses.paidVia')}
                   </label>
-                  <select
+                  <SearchableSelect
                     value={paymentMethodId}
-                    onChange={(e) => setPaymentMethodId(e.target.value)}
-                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none"
-                  >
-                    <option value="">{t('finance.expenses.select')}</option>
-                    {paymentMethods.map((pm) => (
-                      <option key={pm.id} value={pm.id}>{pm.name}</option>
-                    ))}
-                  </select>
+                    onChange={(val) => setPaymentMethodId(String(val || ''))}
+                    allowClear
+                    searchable={false}
+                    placeholder={t('finance.expenses.select')}
+                    aria-label={t('finance.expenses.paidVia')}
+                    options={paymentMethods.map((pm) => ({
+                      value: pm.id,
+                      label: pm.name,
+                    }))}
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-stone-700 mb-1">
@@ -316,19 +317,18 @@ export default function ExpensesPage() {
                 <label className="block font-medium text-stone-700 mb-1">
                   {t('finance.expenses.approvedBy')}
                 </label>
-                <select
+                <SearchableSelect
                   value={approvedById}
-                  onChange={(e) => setApprovedById(e.target.value)}
+                  onChange={(val) => setApprovedById(String(val || ''))}
                   required
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 bg-white focus:outline-none focus:border-amber-500"
-                >
-                  <option value="">{t('finance.expenses.selectApprover')}</option>
-                  {approvers.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.full_name} ({getLocalizedMasterName(a.role, locale) || (locale === 'hi' ? 'स्टाफ' : 'Staff')})
-                    </option>
-                  ))}
-                </select>
+                  placeholder={t('finance.expenses.selectApprover')}
+                  aria-label={t('finance.expenses.approvedBy')}
+                  options={approvers.map((a) => ({
+                    value: a.id,
+                    label: a.full_name,
+                    subLabel: getLocalizedMasterName(a.role, locale) || (locale === 'hi' ? 'स्टाफ' : 'Staff'),
+                  }))}
+                />
               </div>
 
               <Button type="submit" variant="amber" disabled={saving} className="w-full mt-2">

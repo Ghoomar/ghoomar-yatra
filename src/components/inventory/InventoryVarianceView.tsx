@@ -17,6 +17,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { VarianceReport } from '@/lib/inventory/variance';
 import type { CancelledKotLeakageSummary } from '@/components/sales/CrossReportInsightsPanel';
 import { formatINR } from '@/lib/utils';
@@ -384,16 +385,19 @@ export function InventoryVarianceView() {
               </div>
 
               <div className="flex items-center gap-2">
-                <select
+                <SearchableSelect
+                  size="sm"
+                  searchable={false}
+                  className="w-44"
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as any)}
-                  className="px-3 py-1.5 border border-stone-300 rounded-lg text-xs"
-                >
-                  <option value="all">{t('inventory.variance.filterAll', { count: items.length })}</option>
-                  <option value="unfavorable">{t('inventory.variance.filterUnfavorable', { count: report.unfavorable_count })}</option>
-                  <option value="favorable">{t('inventory.variance.filterFavorable', { count: report.favorable_count })}</option>
-                  <option value="aligned">{t('inventory.variance.filterAligned', { count: report.aligned_count })}</option>
-                </select>
+                  onChange={(val) => setStatusFilter(val as any)}
+                  options={[
+                    { value: 'all', label: t('inventory.variance.filterAll', { count: items.length }) },
+                    { value: 'unfavorable', label: t('inventory.variance.filterUnfavorable', { count: report.unfavorable_count }) },
+                    { value: 'favorable', label: t('inventory.variance.filterFavorable', { count: report.favorable_count }) },
+                    { value: 'aligned', label: t('inventory.variance.filterAligned', { count: report.aligned_count }) },
+                  ]}
+                />
               </div>
             </div>
 

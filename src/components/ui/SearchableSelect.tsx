@@ -30,16 +30,36 @@ export interface SearchableSelectProps<T = any> {
   onClear?: () => void;
   name?: string;
   id?: string;
+  'aria-label'?: string;
+  title?: string;
   isOptionDisabled?: (option: T) => boolean;
   onAddNew?: (searchTerm: string) => void;
+  /**
+   * Controls whether the search input renders inside the dropdown popover:
+   * - 'auto' (default): renders search bar when options.length >= searchThreshold (default 6)
+   * - true: always renders search bar
+   * - false: never renders search bar (compact menu for tiny 2–5 option lists)
+   */
+  searchable?: boolean | 'auto';
+  searchThreshold?: number;
+  size?: 'xs' | 'sm' | 'md';
+  align?: 'left' | 'right';
+}
+
+interface PopoverStyleState {
+  top?: number;
+  bottom?: number;
+  left: number;
+  width: number;
+  maxHeight: number;
 }
 
 export function SearchableSelect<T = any>({
   options = [],
   value,
   onChange,
-  labelKey = 'name' as keyof T,
-  valueKey = 'id' as keyof T,
+  labelKey,
+  valueKey,
   secondaryLabelKey,
   getSearchableText,
   placeholder,
@@ -49,15 +69,21 @@ export function SearchableSelect<T = any>({
   required = false,
   className = '',
   triggerClassName = '',
-  maxVisibleOptions = 50,
+  maxVisibleOptions = 80,
   renderOption,
   renderSelected,
   allowClear = false,
   onClear,
   name,
   id,
+  'aria-label': ariaLabel,
+  title,
   isOptionDisabled,
   onAddNew,
+  searchable = 'auto',
+  searchThreshold = 6,
+  size = 'md',
+  align = 'left',
 }: SearchableSelectProps<T>) {
   const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
@@ -66,8 +92,11 @@ export function SearchableSelect<T = any>({
   const [isMobile, setIsMobile] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const [popoverStyle, setPopoverStyle] = useState<PopoverStyleState | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -98,32 +127,48 @@ export function SearchableSelect<T = any>({
     };
   }, [isOpen, isMobile]);
 
-  // Helper to extract value
+  const showSearchInput = useMemo(() => {
+    if (searchable === true) return true;
+    if (searchable === false) return false;
+    return options.length >= searchThreshold;
+  }, [searchable, options.length, searchThreshold]);
+
+  // Helper to extract value (supports explicit valueKey or smart {id}/{value} objects)
   const getOptValue = useCallback(
     (opt: T): any => {
-      if (!opt) return undefined;
+      if (opt === null || opt === undefined) return undefined;
+      if (typeof opt !== 'object') return opt;
       if (typeof valueKey === 'function') return valueKey(opt);
-      return (opt as any)[valueKey];
+      if (valueKey) return (opt as any)[valueKey];
+      if ('id' in (opt as any)) return (opt as any).id;
+      if ('value' in (opt as any)) return (opt as any).value;
+      return undefined;
     },
     [valueKey]
   );
 
-  // Helper to extract primary label
+  // Helper to extract primary label (supports explicit labelKey or smart {name}/{label} objects)
   const getOptLabel = useCallback(
     (opt: T): string => {
-      if (!opt) return '';
+      if (opt === null || opt === undefined) return '';
+      if (typeof opt !== 'object') return String(opt);
       if (typeof labelKey === 'function') return labelKey(opt);
-      return String((opt as any)[labelKey] || '');
+      if (labelKey) return String((opt as any)[labelKey] ?? '');
+      if ('name' in (opt as any)) return String((opt as any).name ?? '');
+      if ('label' in (opt as any)) return String((opt as any).label ?? '');
+      return '';
     },
     [labelKey]
   );
 
-  // Helper to extract secondary label
+  // Helper to extract secondary label (supports explicit secondaryLabelKey or subLabel)
   const getOptSecondary = useCallback(
     (opt: T): string | undefined => {
-      if (!opt || !secondaryLabelKey) return undefined;
+      if (!opt || typeof opt !== 'object') return undefined;
       if (typeof secondaryLabelKey === 'function') return secondaryLabelKey(opt);
-      return (opt as any)[secondaryLabelKey];
+      if (secondaryLabelKey) return (opt as any)[secondaryLabelKey];
+      if ('subLabel' in (opt as any)) return (opt as any).subLabel;
+      return undefined;
     },
     [secondaryLabelKey]
   );
@@ -133,8 +178,9 @@ export function SearchableSelect<T = any>({
     return options.find((opt) => getOptValue(opt) === value) || null;
   }, [options, value, getOptValue]);
 
-  // Multi-token search filtering with family alias normalization and substring matching
+  // Multi-token search filtering
   const filteredOptions = useMemo(() => {
+    if (!showSearchInput) return options;
     const trimmed = query.trim();
     if (!trimmed) return options;
 
@@ -142,55 +188,112 @@ export function SearchableSelect<T = any>({
     if (tokens.length === 0) return options;
 
     return options.filter((opt) => {
-      let searchable = '';
+      let searchableText = '';
       if (getSearchableText) {
-        searchable = getSearchableText(opt);
+        searchableText = getSearchableText(opt);
       } else {
         const primary = getOptLabel(opt);
         const secondary = getOptSecondary(opt) || '';
-        const rawCode = (opt as any).item_code || (opt as any).code || (opt as any).employee_code || '';
-        const rawNameHi = (opt as any).name_hi || '';
-        const rawSearchFamily = (opt as any).search_family || '';
-        searchable = buildSearchableText({
+        const rawCode = (opt as any)?.item_code || (opt as any)?.code || (opt as any)?.employee_code || '';
+        const rawNameHi = (opt as any)?.name_hi || '';
+        const rawSearchFamily = (opt as any)?.search_family || '';
+        searchableText = buildSearchableText({
           name: `${primary} ${secondary}`.trim(),
           name_hi: rawNameHi,
           item_code: rawCode,
           search_family: rawSearchFamily,
         });
       }
-      const lowerSearchable = searchable.toLowerCase();
+      const lowerSearchable = searchableText.toLowerCase();
       return tokens.every((token) => lowerSearchable.includes(token));
     });
-  }, [options, query, getSearchableText, getOptLabel, getOptSecondary]);
+  }, [options, showSearchInput, query, getSearchableText, getOptLabel, getOptSecondary]);
 
-  // Sliced options for DOM performance
   const visibleOptions = useMemo(() => {
     return filteredOptions.slice(0, maxVisibleOptions);
   }, [filteredOptions, maxVisibleOptions]);
 
-  // Reset highlight on query change or open
-  useEffect(() => {
-    setHighlightedIndex(0);
-  }, [query, isOpen]);
+  // Compute desktop portal coordinates with viewport collision detection
+  const updatePopoverPosition = useCallback(() => {
+    if (!triggerRef.current || typeof window === 'undefined') return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const spaceAbove = rect.top - 8;
+    const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
 
-  // Autofocus input when opened
+    const desiredWidth = Math.min(Math.max(rect.width, 200), window.innerWidth - 16);
+    let left = align === 'right' ? rect.right - desiredWidth : rect.left;
+    left = Math.max(8, Math.min(left, window.innerWidth - desiredWidth - 8));
+
+    const availableHeight = openUpward ? spaceAbove : spaceBelow;
+    const maxHeight = Math.max(140, Math.min(340, availableHeight));
+
+    setPopoverStyle({
+      left,
+      width: desiredWidth,
+      maxHeight,
+      ...(openUpward
+        ? { bottom: window.innerHeight - rect.top + 4 }
+        : { top: rect.bottom + 4 }),
+    });
+  }, [align]);
+
+  useEffect(() => {
+    if (!isOpen || isMobile) {
+      setPopoverStyle(null);
+      return;
+    }
+    updatePopoverPosition();
+
+    const handleScrollOrResize = (e: Event) => {
+      if (e.type === 'scroll' && popoverRef.current && popoverRef.current.contains(e.target as Node)) {
+        return;
+      }
+      updatePopoverPosition();
+    };
+
+    window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    return () => {
+      window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+    };
+  }, [isOpen, isMobile, updatePopoverPosition]);
+
+  // Reset highlight on query change or open (pre-highlight selected option when opening without query)
+  useEffect(() => {
+    if (isOpen && !query.trim()) {
+      const selIdx = visibleOptions.findIndex((o) => getOptValue(o) === value);
+      setHighlightedIndex(selIdx >= 0 ? selIdx : 0);
+    } else {
+      setHighlightedIndex(0);
+    }
+  }, [query, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Autofocus search input or listbox when opened
   useEffect(() => {
     if (isOpen) {
-      // Small timeout ensures modal DOM is rendered
       const timer = setTimeout(() => {
-        inputRef.current?.focus();
-      }, 50);
+        if (showSearchInput) {
+          inputRef.current?.focus();
+        } else {
+          listRef.current?.focus({ preventScroll: true });
+        }
+      }, 30);
       return () => clearTimeout(timer);
     } else {
       setQuery('');
     }
-  }, [isOpen]);
+  }, [isOpen, showSearchInput]);
 
   // Close desktop popover on outside click
   useEffect(() => {
     if (!isOpen || isMobile) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inContainer = containerRef.current?.contains(target);
+      const inPopover = popoverRef.current?.contains(target);
+      if (!inContainer && !inPopover) {
         setIsOpen(false);
       }
     };
@@ -209,11 +312,18 @@ export function SearchableSelect<T = any>({
     }
   }, [isOpen, isMobile]);
 
+  const closeAndReturnFocus = useCallback(() => {
+    setIsOpen(false);
+    window.requestAnimationFrame(() => {
+      triggerRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
   const handleSelect = (opt: T) => {
     if (isOptionDisabled && isOptionDisabled(opt)) return;
     const optVal = getOptValue(opt);
     onChange(optVal, opt);
-    setIsOpen(false);
+    closeAndReturnFocus();
   };
 
   const handleClear = (e: React.MouseEvent) => {
@@ -223,7 +333,15 @@ export function SearchableSelect<T = any>({
   };
 
   // Register open dropdown/sheet in global LIFO Escape stack so Esc closes ONLY this dropdown
-  useModalKeyboard(isOpen, () => setIsOpen(false));
+  useModalKeyboard(isOpen, closeAndReturnFocus);
+
+  const scrollHighlightedIntoView = (index: number) => {
+    if (!listRef.current || index < 0) return;
+    const element = listRef.current.querySelector<HTMLElement>(`[data-kbd-index="${index}"]`);
+    if (element) {
+      element.scrollIntoView({ block: 'nearest' });
+    }
+  };
 
   // Keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -241,6 +359,11 @@ export function SearchableSelect<T = any>({
       e.preventDefault();
       e.stopPropagation();
       e.nativeEvent?.stopPropagation?.();
+      closeAndReturnFocus();
+      return;
+    }
+
+    if (e.key === 'Tab') {
       setIsOpen(false);
       return;
     }
@@ -275,17 +398,16 @@ export function SearchableSelect<T = any>({
     }
   };
 
-  const scrollHighlightedIntoView = (index: number) => {
-    if (!listRef.current || index < 0) return;
-    const element = listRef.current.querySelector<HTMLElement>(`[data-kbd-index="${index}"]`);
-    if (element) {
-      element.scrollIntoView({ block: 'nearest' });
-    }
-  };
-
   const effectivePlaceholder = placeholder || t('common.labels.select');
   const effectiveSearchPlaceholder = searchPlaceholder || t('common.labels.searchPlaceholder');
   const effectiveEmptyMessage = emptyMessage || t('common.labels.noResultsFound');
+
+  const sizeClass =
+    size === 'xs'
+      ? 'min-h-[38px] sm:min-h-[28px] px-2.5 py-1 text-[11px]'
+      : size === 'sm'
+      ? 'min-h-[42px] sm:min-h-[34px] px-2.5 py-1.5 text-xs'
+      : 'min-h-[44px] sm:min-h-[36px] px-3 py-2 text-xs';
 
   // Trigger content
   const triggerDisplay = selectedOption ? (
@@ -306,46 +428,53 @@ export function SearchableSelect<T = any>({
   );
 
   // Render options list content
-  const renderListContent = () => (
+  const renderListContent = (listMaxHeightPx?: number) => (
     <>
-      {/* Search Input Bar */}
-      <div className="p-2 border-b border-stone-200 bg-stone-50/80 sticky top-0 z-10">
-        <div className="relative flex items-center">
-          <Search className="h-4 w-4 text-stone-400 absolute left-2.5 pointer-events-none" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={effectiveSearchPlaceholder}
-            className="w-full bg-white pl-8 pr-7 py-1.5 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-stone-900 placeholder:text-stone-400"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              className="absolute right-2 p-0.5 text-stone-400 hover:text-stone-700"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+      {showSearchInput && (
+        <div className="p-2 border-b border-stone-200 bg-stone-50/80 sticky top-0 z-10 shrink-0">
+          <div className="relative flex items-center">
+            <Search className="h-4 w-4 text-stone-400 absolute left-2.5 pointer-events-none" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={effectiveSearchPlaceholder}
+              className="w-full bg-white pl-8 pr-7 py-1.5 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-stone-900 placeholder:text-stone-400"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="absolute right-2 p-0.5 text-stone-400 hover:text-stone-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {filteredOptions.length > maxVisibleOptions && (
+            <div className="text-[10px] text-stone-500 mt-1 px-1">
+              {t('common.labels.showingResults', {
+                count: visibleOptions.length,
+                total: filteredOptions.length,
+              })}
+            </div>
           )}
         </div>
-        {filteredOptions.length > maxVisibleOptions && (
-          <div className="text-[10px] text-stone-500 mt-1 px-1">
-            {t('common.labels.showingResults', {
-              count: visibleOptions.length,
-              total: filteredOptions.length,
-            })}
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Options Scrollable Container */}
       <div
         ref={listRef}
+        tabIndex={showSearchInput ? undefined : -1}
         role="listbox"
-        className="flex-1 overflow-y-auto overscroll-contain p-1 divide-y divide-stone-100 max-h-[300px] sm:max-h-[320px]"
+        style={
+          listMaxHeightPx
+            ? { maxHeight: `${Math.max(120, listMaxHeightPx - (showSearchInput ? 52 : 8))}px` }
+            : undefined
+        }
+        className="flex-1 overflow-y-auto overscroll-contain p-1 divide-y divide-stone-100 max-h-[300px] sm:max-h-[320px] focus:outline-none"
       >
         {visibleOptions.length === 0 ? (
           <div className="py-6 px-4 text-center text-xs text-stone-400 space-y-2">
@@ -373,7 +502,7 @@ export function SearchableSelect<T = any>({
 
             return (
               <div
-                key={getOptValue(opt) ?? idx}
+                key={String(getOptValue(opt) ?? idx)}
                 data-kbd-index={idx}
                 role="option"
                 aria-selected={isSelected}
@@ -416,37 +545,43 @@ export function SearchableSelect<T = any>({
       className={`relative w-full ${className}`}
       onKeyDown={handleKeyDown}
     >
-      {/* Hidden input for HTML form validation */}
-      {required && (
+      {/* Hidden inputs for FormData submission & HTML form validation */}
+      {required ? (
         <input
           tabIndex={-1}
           autoComplete="off"
-          value={value || ''}
+          value={value ?? ''}
           onChange={() => {}}
           required={required}
           name={name}
-          id={id}
           className="sr-only"
         />
-      )}
+      ) : name ? (
+        <input type="hidden" name={name} value={value ?? ''} />
+      ) : null}
 
       {/* Trigger Button */}
       <button
+        ref={triggerRef}
+        id={id}
         type="button"
         disabled={disabled}
+        title={title}
+        aria-label={ariaLabel}
         onClick={() => !disabled && setIsOpen(!isOpen)}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         className={`
-          w-full flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-lg border bg-white text-left transition-all
-          focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500
-          ${disabled ? 'bg-stone-100 border-stone-200 cursor-not-allowed text-stone-400' : 'border-stone-300 hover:border-stone-400 shadow-2xs'}
+          w-full flex items-center justify-between gap-2 rounded-lg border bg-white text-left transition-all touch-manipulation
+          focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500
+          ${sizeClass}
+          ${disabled ? 'bg-stone-100 border-stone-200 cursor-not-allowed text-stone-400' : 'border-stone-300 hover:border-stone-400 shadow-2xs cursor-pointer'}
           ${triggerClassName}
         `}
       >
         <div className="flex-1 min-w-0 overflow-hidden">{triggerDisplay}</div>
         <div className="flex items-center gap-1 shrink-0 text-stone-400">
-          {allowClear && selectedOption && !disabled && (
+          {allowClear && selectedOption && value !== '' && !disabled && (
             <span
               role="button"
               tabIndex={0}
@@ -463,36 +598,49 @@ export function SearchableSelect<T = any>({
         </div>
       </button>
 
-      {/* DESKTOP POPOVER (Anchored Dropdown) */}
-      {isOpen && !isMobile && (
-        <div
-          data-testid="searchable-select-desktop-popover"
-          className="absolute z-50 mt-1 w-full min-w-[240px] rounded-xl border border-stone-200 bg-white shadow-xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-100"
-        >
-          {renderListContent()}
-        </div>
-      )}
+      {/* DESKTOP PORTALED POPOVER (Viewport collision-safe inside scrolling modals/tables) */}
+      {isOpen && !isMobile && mounted && popoverStyle && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            data-testid="searchable-select-desktop-popover"
+            onKeyDown={handleKeyDown}
+            style={{
+              position: 'fixed',
+              left: `${popoverStyle.left}px`,
+              width: `${popoverStyle.width}px`,
+              maxHeight: `${popoverStyle.maxHeight}px`,
+              ...(popoverStyle.top !== undefined ? { top: `${popoverStyle.top}px` } : {}),
+              ...(popoverStyle.bottom !== undefined ? { bottom: `${popoverStyle.bottom}px` } : {}),
+            }}
+            className="z-[70] rounded-xl border border-stone-200 bg-white shadow-xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-100"
+          >
+            {renderListContent(popoverStyle.maxHeight)}
+          </div>,
+          document.body
+        )}
 
       {/* MOBILE BOTTOM-SHEET MODAL (React Portal) */}
       {isOpen && isMobile && mounted && typeof document !== 'undefined' &&
         createPortal(
           <div
             data-testid="searchable-select-mobile-portal"
-            className="fixed inset-0 z-50 flex flex-col justify-end bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
+            className="fixed inset-0 z-[70] flex flex-col justify-end bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setIsOpen(false);
+              if (e.target === e.currentTarget) closeAndReturnFocus();
             }}
           >
             <div
               style={viewportHeight ? { maxHeight: `${Math.min(viewportHeight * 0.85, 600)}px` } : undefined}
+              onKeyDown={handleKeyDown}
               className="w-full max-h-[85dvh] rounded-t-2xl bg-white shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200"
             >
               {/* Mobile Header */}
               <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200">
-                <span className="font-bold text-sm text-stone-900">{effectivePlaceholder}</span>
+                <span className="font-bold text-sm text-stone-900">{ariaLabel || effectivePlaceholder}</span>
                 <button
                   type="button"
-                  onClick={() => setIsOpen(false)}
+                  onClick={closeAndReturnFocus}
                   className="p-1 rounded-full text-stone-400 hover:text-stone-700 hover:bg-stone-100"
                   aria-label={t('common.actions.close')}
                 >

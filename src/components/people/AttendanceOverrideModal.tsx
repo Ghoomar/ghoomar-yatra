@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { localizeErrorMessage } from '@/lib/i18n/error-message';
@@ -251,20 +252,18 @@ function AttendanceOverrideModalInner({
               <label htmlFor="override-status" className="block font-semibold text-stone-700 mb-1">
                 {t('people.attendance.overrideModal.status')}
               </label>
-              <select
+              <SearchableSelect
                 id="override-status"
                 name="status"
-                autoFocus
+                searchable={false}
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-900 focus:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/30"
-              >
-                {OVERRIDE_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {t(`people.attendance.overrideModal.statuses.${st}`)}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setStatus(String(val || 'FD'))}
+                aria-label={t('people.attendance.overrideModal.status')}
+                options={OVERRIDE_STATUSES.map((st) => ({
+                  value: st,
+                  label: t(`people.attendance.overrideModal.statuses.${st}`),
+                }))}
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

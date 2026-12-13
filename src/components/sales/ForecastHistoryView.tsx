@@ -22,6 +22,7 @@ import {
   Edit2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { GradedSnapshotRecord } from '@/lib/forecasting/types';
 import { BillIndicators } from '@/lib/types/sales';
 import { EditBillModal, EditableBillData } from './EditBillModal';
@@ -508,18 +509,22 @@ export function ForecastHistoryView() {
                       />
                     </div>
 
-                    <select
+                    <SearchableSelect
                       value={billFilter}
-                      onChange={(e) => setBillFilter(e.target.value as any)}
-                      className="px-2.5 py-1 border border-stone-300 rounded-lg text-xs"
-                    >
-                      <option value="all">{t('finance.sales.allClasses') || 'All Classes'}</option>
-                      <option value="large_group">{t('finance.sales.largeGroups') || 'Large Groups'}</option>
-                      <option value="high_value_anomaly">{t('finance.sales.highValue') || 'High Value'}</option>
-                      <option value="data_anomaly">{t('finance.sales.markAnomaly') || 'Anomalies'}</option>
-                      <option value="normal">{t('finance.sales.normal') || 'Normal'}</option>
-                      <option value="cancelled">{t('finance.sales.cancelled') || 'Cancelled'}</option>
-                    </select>
+                      onChange={(val) => setBillFilter(val as any)}
+                      searchable={false}
+                      size="sm"
+                      className="w-auto min-w-[140px]"
+                      aria-label={t('finance.sales.allClasses') || 'All Classes'}
+                      options={[
+                        { value: 'all', label: t('finance.sales.allClasses') || 'All Classes' },
+                        { value: 'large_group', label: t('finance.sales.largeGroups') || 'Large Groups' },
+                        { value: 'high_value_anomaly', label: t('finance.sales.highValue') || 'High Value' },
+                        { value: 'data_anomaly', label: t('finance.sales.markAnomaly') || 'Anomalies' },
+                        { value: 'normal', label: t('finance.sales.normal') || 'Normal' },
+                        { value: 'cancelled', label: t('finance.sales.cancelled') || 'Cancelled' },
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -601,21 +606,23 @@ export function ForecastHistoryView() {
                               <td className="py-2 px-3 text-center">
                                 <div className="inline-flex items-center gap-1.5 justify-center">
                                   {b.bill_class !== 'cancelled' && (
-                                    <select
-                                      value={b.bill_class}
-                                      disabled={reclassifyingId === b.sales_order_id}
-                                      onClick={(e) => e.stopPropagation()}
-                                      onChange={(e) => {
-                                        e.stopPropagation();
-                                        handleReclassify(b.sales_order_id, e.target.value);
-                                      }}
-                                      className="px-2 py-0.5 border border-stone-200 rounded text-[11px] bg-white hover:border-amber-400 font-medium cursor-pointer"
-                                    >
-                                      <option value="normal">{t('finance.sales.classOptionNormal')}</option>
-                                      <option value="large_group">{t('finance.sales.classOptionGroup')}</option>
-                                      <option value="high_value_anomaly">{t('finance.sales.classOptionHighValue')}</option>
-                                      <option value="data_anomaly">{t('finance.sales.classOptionAnomaly')}</option>
-                                    </select>
+                                    <div onClick={(e) => e.stopPropagation()}>
+                                      <SearchableSelect
+                                        value={b.bill_class}
+                                        disabled={reclassifyingId === b.sales_order_id}
+                                        onChange={(val) => handleReclassify(b.sales_order_id, String(val || 'normal'))}
+                                        searchable={false}
+                                        size="xs"
+                                        className="w-auto min-w-[120px]"
+                                        aria-label="Bill Classification"
+                                        options={[
+                                          { value: 'normal', label: t('finance.sales.classOptionNormal') },
+                                          { value: 'large_group', label: t('finance.sales.classOptionGroup') },
+                                          { value: 'high_value_anomaly', label: t('finance.sales.classOptionHighValue') },
+                                          { value: 'data_anomaly', label: t('finance.sales.classOptionAnomaly') },
+                                        ]}
+                                      />
+                                    </div>
                                   )}
                                   {isAdmin && b.order && (
                                     <button

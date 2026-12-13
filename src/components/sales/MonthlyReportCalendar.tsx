@@ -27,6 +27,7 @@ import {
   UNIFIED_DAILY_REPORT_CONFIG,
   UnifiedDailyReportType,
   CatchUpReportStatus,
+  MultidayAuditCatchUpStatus,
   evaluateUnifiedDailyReportStatus,
   computeMonthlyCalendarKpis,
   formatShortCalendarDate,
@@ -76,6 +77,7 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
   const [salesBatches, setSalesBatches] = useState<SalesImportBatch[]>([]);
   const [attendanceBatches, setAttendanceBatches] = useState<any[]>([]);
   const [catchUp, setCatchUp] = useState<CatchUpReportStatus[]>([]);
+  const [multidayCatchUp, setMultidayCatchUp] = useState<MultidayAuditCatchUpStatus[]>([]);
   const [highlightedDate, setHighlightedDate] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedDay, setSelectedDay] = useState<DayCalendarData | null>(null);
@@ -95,6 +97,7 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
         setSalesBatches(data.monthSalesBatches || []);
         setAttendanceBatches(data.monthAttendanceBatches || []);
         setCatchUp(data.catchUp || []);
+        setMultidayCatchUp(data.multidayCatchUp || []);
         if (data.today) setTodayStr(data.today);
       }
     } catch (err) {
@@ -376,9 +379,9 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
       </CardHeader>
 
       <CardContent className="p-3 sm:p-4 space-y-3">
-        {/* 2b. Start From Date (Catch-Up 5-Card Grid) */}
-        {catchUp.length > 0 && (
-          <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 sm:p-3 space-y-2.5">
+        {/* 2b. Start From Date (Catch-Up 2-Row Grid: 5 Daily + 5 Multi-Day Audit Reports) */}
+        {(catchUp.length > 0 || multidayCatchUp.length > 0) && (
+          <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 sm:p-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5 text-xs font-bold text-stone-800">
                 <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
@@ -389,84 +392,177 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
               </span>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-              {catchUp.map((item, idx) => {
-                const pillLabel = t(`finance.sales.import.${item.pillLabelKey}`);
-                const shortLocale = locale === 'hi' ? 'hi' : 'en';
-                const isLastOddMobileCard = catchUp.length % 2 === 1 && idx === catchUp.length - 1;
-                const colSpanClass = isLastOddMobileCard ? 'col-span-2 md:col-span-1' : '';
+            {/* Row 1: 5 Daily Reports */}
+            {catchUp.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                  {t('finance.sales.import.catchUp.dailyRowTitle')}
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                  {catchUp.map((item, idx) => {
+                    const pillLabel = t(`finance.sales.import.${item.pillLabelKey}`);
+                    const shortLocale = locale === 'hi' ? 'hi' : 'en';
+                    const isLastOddMobileCard = catchUp.length % 2 === 1 && idx === catchUp.length - 1;
+                    const colSpanClass = isLastOddMobileCard ? 'col-span-2 md:col-span-1' : '';
 
-                if (item.isUpToDate) {
-                  const throughLabel = formatShortCalendarDate(item.upToDateThrough, shortLocale);
-                  return (
-                    <div
-                      key={item.key}
-                      className={`${colSpanClass} rounded-xl bg-emerald-50/90 border border-emerald-200/90 px-3 py-2 flex flex-col justify-between gap-0.5 text-left`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-bold text-emerald-950 uppercase tracking-wide">
-                          {pillLabel}
-                        </span>
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      </div>
-                      <div className="text-sm font-black text-emerald-800 leading-tight">
-                        {t('finance.sales.import.catchUp.upToDate')}
-                      </div>
-                      <div className="text-[11px] text-emerald-700/90 truncate">
-                        {throughLabel
-                          ? t('finance.sales.import.catchUp.throughDateCap', { date: throughLabel })
-                          : '\u00A0'}
-                      </div>
-                    </div>
-                  );
-                }
-
-                const startLabel = formatShortCalendarDate(item.earliestMissingDate, shortLocale);
-                const countLabel =
-                  item.missingCount === 1
-                    ? t('finance.sales.import.catchUp.daySingle')
-                    : t('finance.sales.import.catchUp.daysCount', { count: item.missingCount });
-                const isHighlightedCard = highlightedDate === item.earliestMissingDate;
-
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => item.earliestMissingDate && handleJumpToDate(item.earliestMissingDate)}
-                    title={
-                      startLabel
-                        ? t('finance.sales.import.catchUp.jumpHint', { date: startLabel })
-                        : undefined
+                    if (item.isUpToDate) {
+                      const throughLabel = formatShortCalendarDate(item.upToDateThrough, shortLocale);
+                      return (
+                        <div
+                          key={item.key}
+                          className={`${colSpanClass} rounded-xl bg-emerald-50/90 border border-emerald-200/90 px-3 py-2 flex flex-col justify-between gap-0.5 text-left`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-bold text-emerald-950 uppercase tracking-wide">
+                              {pillLabel}
+                            </span>
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                          </div>
+                          <div className="text-sm font-black text-emerald-800 leading-tight">
+                            {t('finance.sales.import.catchUp.upToDate')}
+                          </div>
+                          <div className="text-[11px] text-emerald-700/90 truncate">
+                            {throughLabel
+                              ? t('finance.sales.import.catchUp.throughDateCap', { date: throughLabel })
+                              : '\u00A0'}
+                          </div>
+                        </div>
+                      );
                     }
-                    className={`${colSpanClass} rounded-xl border px-3 py-2 flex flex-col justify-between gap-0.5 text-left transition-all cursor-pointer hover:shadow-xs active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-                      isHighlightedCard
-                        ? 'bg-amber-50 border-amber-400 text-amber-950 ring-1 ring-amber-400'
-                        : 'bg-white hover:bg-rose-50/70 border-rose-200/90 text-rose-950'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-bold text-stone-700 uppercase tracking-wide">
-                        {pillLabel}
-                      </span>
-                      <span
-                        className={`h-2 w-2 rounded-full shrink-0 ${
-                          isHighlightedCard ? 'bg-amber-500' : 'bg-rose-500'
+
+                    const startLabel = formatShortCalendarDate(item.earliestMissingDate, shortLocale);
+                    const countLabel =
+                      item.missingCount === 1
+                        ? t('finance.sales.import.catchUp.daySingle')
+                        : t('finance.sales.import.catchUp.daysCount', { count: item.missingCount });
+                    const isHighlightedCard = highlightedDate === item.earliestMissingDate;
+
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => item.earliestMissingDate && handleJumpToDate(item.earliestMissingDate)}
+                        title={
+                          startLabel
+                            ? t('finance.sales.import.catchUp.jumpHint', { date: startLabel })
+                            : undefined
+                        }
+                        className={`${colSpanClass} rounded-xl border px-3 py-2 flex flex-col justify-between gap-0.5 text-left transition-all cursor-pointer hover:shadow-xs active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                          isHighlightedCard
+                            ? 'bg-amber-50 border-amber-400 text-amber-950 ring-1 ring-amber-400'
+                            : 'bg-white hover:bg-rose-50/70 border-rose-200/90 text-rose-950'
                         }`}
-                      />
-                    </div>
-                    <div className="text-sm font-black text-rose-800 leading-tight">
-                      {startLabel || '—'}
-                    </div>
-                    <div className="text-[11px] text-stone-500 truncate">
-                      {countLabel}
-                      {item.isSingleDayOnly
-                        ? ` · ${t('finance.sales.import.catchUp.singleDayShort')}`
-                        : ''}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-bold text-stone-700 uppercase tracking-wide">
+                            {pillLabel}
+                          </span>
+                          <span
+                            className={`h-2 w-2 rounded-full shrink-0 ${
+                              isHighlightedCard ? 'bg-amber-500' : 'bg-rose-500'
+                            }`}
+                          />
+                        </div>
+                        <div className="text-sm font-black text-rose-800 leading-tight">
+                          {startLabel || '—'}
+                        </div>
+                        <div className="text-[11px] text-stone-500 truncate">
+                          {countLabel}
+                          {item.isSingleDayOnly
+                            ? ` · ${t('finance.sales.import.catchUp.singleDayShort')}`
+                            : ''}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Row 2: 5 Multi-Day Audit Reports */}
+            {multidayCatchUp.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-stone-200/70">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                  {t('finance.sales.import.catchUp.auditRowTitle')}
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                  {multidayCatchUp.map((item, idx) => {
+                    const pillLabel = t(`finance.sales.import.${item.labelKey}`);
+                    const shortLocale = locale === 'hi' ? 'hi' : 'en';
+                    const isLastOddMobileCard =
+                      multidayCatchUp.length % 2 === 1 && idx === multidayCatchUp.length - 1;
+                    const colSpanClass = isLastOddMobileCard ? 'col-span-2 md:col-span-1' : '';
+
+                    if (item.isUpToDate) {
+                      const throughLabel = formatShortCalendarDate(item.upToDateThrough, shortLocale);
+                      return (
+                        <div
+                          key={item.key}
+                          className={`${colSpanClass} rounded-xl bg-emerald-50/90 border border-emerald-200/90 px-3 py-2 flex flex-col justify-between gap-0.5 text-left`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-bold text-emerald-950 truncate">
+                              {pillLabel}
+                            </span>
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                          </div>
+                          <div className="text-sm font-black text-emerald-800 leading-tight">
+                            {t('finance.sales.import.catchUp.upToDate')}
+                          </div>
+                          <div className="text-[11px] text-emerald-700/90 truncate">
+                            {throughLabel
+                              ? t('finance.sales.import.catchUp.throughDateCap', { date: throughLabel })
+                              : '\u00A0'}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const startLabel = formatShortCalendarDate(item.earliestMissingDate, shortLocale);
+                    const countLabel =
+                      item.missingCount === 1
+                        ? t('finance.sales.import.catchUp.daySingle')
+                        : t('finance.sales.import.catchUp.daysCount', { count: item.missingCount });
+                    const isHighlightedCard = highlightedDate === item.earliestMissingDate;
+
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => item.earliestMissingDate && handleJumpToDate(item.earliestMissingDate)}
+                        title={
+                          startLabel
+                            ? t('finance.sales.import.catchUp.jumpHint', { date: startLabel })
+                            : undefined
+                        }
+                        className={`${colSpanClass} rounded-xl border px-3 py-2 flex flex-col justify-between gap-0.5 text-left transition-all cursor-pointer hover:shadow-xs active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                          isHighlightedCard
+                            ? 'bg-amber-50 border-amber-400 text-amber-950 ring-1 ring-amber-400'
+                            : 'bg-white hover:bg-rose-50/70 border-rose-200/90 text-rose-950'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-bold text-stone-700 truncate">
+                            {pillLabel}
+                          </span>
+                          <span
+                            className={`h-2 w-2 rounded-full shrink-0 ${
+                              isHighlightedCard ? 'bg-amber-500' : 'bg-rose-500'
+                            }`}
+                          />
+                        </div>
+                        <div className="text-sm font-black text-rose-800 leading-tight">
+                          {startLabel ? t('finance.sales.import.catchUp.fromDate', { date: startLabel }) : '—'}
+                        </div>
+                        <div className="text-[11px] text-stone-500 truncate">
+                          {countLabel}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

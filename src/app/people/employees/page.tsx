@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { formatINR } from '@/lib/utils';
 import { EmployeeModal } from '@/components/people/EmployeeModal';
 import { OrgHierarchyModal } from '@/components/admin/OrgHierarchyModal';
@@ -567,30 +568,31 @@ export default function EmployeesPage() {
                           )}
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <select
+                          <SearchableSelect
                             value={e.employment_status}
                             disabled={updatingId === e.id}
-                            onChange={(ev) => handleUpdateStatus(e.id, ev.target.value as EmploymentStatus)}
+                            onChange={(val) => handleUpdateStatus(e.id, val as EmploymentStatus)}
+                            searchable={false}
+                            size="xs"
+                            className="w-auto inline-block"
                             aria-label={`${e.name}: ${t('people.employees.changeStatus')}`}
-                            className={`text-[11px] font-semibold py-1 px-2.5 rounded-full border cursor-pointer transition-colors outline-none ${
+                            title={t('people.employees.changeStatus')}
+                            triggerClassName={`rounded-full font-semibold px-2.5 min-h-[34px] sm:min-h-[26px] ${
                               e.employment_status === 'Active'
                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
                                 : e.employment_status === 'On Leave'
                                 ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-                                : e.employment_status === 'Inactive' || e.employment_status === 'Left'
-                                ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
-                                : e.employment_status === 'Resigned'
+                                : e.employment_status === 'Inactive' ||
+                                  e.employment_status === 'Left' ||
+                                  e.employment_status === 'Resigned'
                                 ? 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
                                 : 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
                             }`}
-                            title={t('people.employees.changeStatus')}
-                          >
-                            {ALL_STATUSES.map((st) => (
-                              <option key={st} value={st}>
-                                {t(`people.employees.statuses.${st}`)}
-                              </option>
-                            ))}
-                          </select>
+                            options={ALL_STATUSES.map((st) => ({
+                              value: st,
+                              label: t(`people.employees.statuses.${st}`),
+                            }))}
+                          />
                         </td>
                         <td className="py-3 px-3 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">

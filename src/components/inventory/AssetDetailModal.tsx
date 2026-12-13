@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR } from '@/lib/utils';
 import {
@@ -511,42 +512,38 @@ export function AssetDetailModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.assets.transfer.from')} <span className="text-rose-500">*</span></label>
-                <select
-                  value={transferFromLoc}
-                  onChange={(e) => setTransferFromLoc(e.target.value)}
+                <SearchableSelect
                   required
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none bg-white"
-                >
-                  <option value="">{t('inventory.assets.transfer.selectLocation')}</option>
-                  {locations.map((loc) => {
+                  value={transferFromLoc}
+                  onChange={setTransferFromLoc}
+                  placeholder={t('inventory.assets.transfer.selectLocation')}
+                  isOptionDisabled={(opt) => Boolean(opt.disabled)}
+                  options={locations.map((loc) => {
                     const avail = asset.location_stocks?.find((ls: any) => ls.location_id === loc.id)?.quantity || 0;
                     const unitSym = getLocalizedMasterSymbol(asset.unit, locale) || asset.unit?.symbol || 'pcs';
-                    return (
-                      <option key={loc.id} value={loc.id} disabled={Number(avail) <= 0}>
-                        {getLocalizedMasterName(loc, locale)} ({avail} {unitSym} {t('inventory.assets.transfer.available')})
-                      </option>
-                    );
+                    return {
+                      value: loc.id,
+                      label: `${getLocalizedMasterName(loc, locale)} (${avail} ${unitSym} ${t('inventory.assets.transfer.available')})`,
+                      disabled: Number(avail) <= 0,
+                    };
                   })}
-                </select>
+                />
               </div>
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.assets.transfer.to')} <span className="text-rose-500">*</span></label>
-                <select
-                  value={transferToLoc}
-                  onChange={(e) => setTransferToLoc(e.target.value)}
+                <SearchableSelect
                   required
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none bg-white"
-                >
-                  <option value="">{t('inventory.assets.transfer.selectLocation')}</option>
-                  {locations
+                  value={transferToLoc}
+                  onChange={setTransferToLoc}
+                  placeholder={t('inventory.assets.transfer.selectLocation')}
+                  options={locations
                     .filter((l) => l.id !== transferFromLoc)
-                    .map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {getLocalizedMasterName(loc, locale)}
-                      </option>
-                    ))}
-                </select>
+                    .map((loc) => ({
+                      value: loc.id,
+                      label: getLocalizedMasterName(loc, locale),
+                    }))}
+                />
               </div>
             </div>
 
@@ -639,22 +636,21 @@ export function AssetDetailModal({
                 <label className="block font-medium text-stone-700 mb-1">
                   {t('inventory.assets.damage.location')} <span className="text-rose-500">*</span>
                 </label>
-                <select
-                  value={actionLoc}
-                  onChange={(e) => setActionLoc(e.target.value)}
+                <SearchableSelect
                   required
-                  className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none bg-white"
-                >
-                  <option value="">{t('inventory.assets.transfer.selectLocation')}</option>
-                  {locations.map((loc) => {
+                  value={actionLoc}
+                  onChange={setActionLoc}
+                  placeholder={t('inventory.assets.transfer.selectLocation')}
+                  isOptionDisabled={(opt) => Boolean(opt.disabled)}
+                  options={locations.map((loc) => {
                     const avail = asset.location_stocks?.find((ls: any) => ls.location_id === loc.id)?.quantity || 0;
-                    return (
-                      <option key={loc.id} value={loc.id} disabled={actionType !== 'repair' && Number(avail) <= 0}>
-                        {getLocalizedMasterName(loc, locale)} {actionType !== 'repair' ? `(${avail} ${t('inventory.assets.transfer.available')})` : ''}
-                      </option>
-                    );
+                    return {
+                      value: loc.id,
+                      label: `${getLocalizedMasterName(loc, locale)}${actionType !== 'repair' ? ` (${avail} ${t('inventory.assets.transfer.available')})` : ''}`,
+                      disabled: actionType !== 'repair' && Number(avail) <= 0,
+                    };
                   })}
-                </select>
+                />
               </div>
 
               <div>

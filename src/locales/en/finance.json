@@ -59,7 +59,9 @@
       "recordsCount": "{count} records",
       "catchUp": {
         "title": "Start From Date (Catch-Up)",
-        "subtitle": "Earliest missing date per daily report through yesterday",
+        "subtitle": "Earliest missing date per report through yesterday",
+        "dailyRowTitle": "Daily Reports (5)",
+        "auditRowTitle": "Multi-Day Audit Reports (5)",
         "fromDate": "From {date}",
         "daysCount": "{count} days",
         "daySingle": "1 day",
@@ -69,6 +71,13 @@
         "throughDate": "through {date}",
         "throughDateCap": "Through {date}",
         "jumpHint": "Click to jump calendar to {date}"
+      },
+      "auditShortPills": {
+        "complimentary": "Complimentary",
+        "discounted": "Discounted",
+        "duePayments": "Due Payments",
+        "printCounts": "Print Counts",
+        "itemAudit": "Item Audit"
       },
       "queue": {
         "title": "Upload Queue ({count})",
@@ -104,6 +113,7 @@
         "overwriteSingle": "Overwrite & Replace",
         "skipFile": "Skip",
         "viewDiff": "Review Diff",
+        "tryAgain": "Try Again",
         "viewUnmapped": "View Unmapped Staff ({count})",
         "detectedTypes": {
           "ATTENDANCE_MASTER": "Biometric Attendance",
@@ -500,6 +510,9 @@
       "noNewRecords": "No new records found.",
       "noChangedRecords": "No changed records found.",
       "applyAction": "Apply Selected ({count})",
+      "markCheckedAction": "Mark Range as Checked / Up to Date",
+      "zeroDiffNotice": "No new or modified records found for {from} – {to}. Confirm below to mark this date range as checked.",
+      "checkedSuccess": "{reportType} ({from} – {to}) marked checked / up to date ({unchanged} unchanged).",
       "applying": "Applying Changes...",
       "applySuccess": "Applied {reportType} ({from} – {to}): {inserted} inserted, {updated} updated, {unchanged} unchanged skipped.",
       "previewFailed": "Failed to preview multi-day report.",

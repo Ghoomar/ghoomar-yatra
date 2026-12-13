@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
@@ -150,19 +151,17 @@ export function CategoryModal({
             <label className="block text-xs font-semibold text-stone-700 mb-1">
               Parent Category *
             </label>
-            <select
+            <SearchableSelect
               value={parentId}
-              onChange={(e) => setParentId(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/30"
+              onChange={(val) => setParentId(String(val || ''))}
               required
-            >
-              <option value="">Select Parent Category</option>
-              {parents.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+              placeholder="Select Parent Category"
+              aria-label="Parent Category"
+              options={parents.map((p) => ({
+                value: p.id,
+                label: p.name,
+              }))}
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">

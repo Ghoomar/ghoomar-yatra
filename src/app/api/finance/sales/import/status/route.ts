@@ -3,7 +3,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
 import { getTodayBusinessDate } from '@/lib/utils';
-import { computeCatchUpStatus } from '@/lib/sales/petpooja-completeness';
+import { computeCatchUpStatus, computeMultidayAuditCatchUp } from '@/lib/sales/petpooja-completeness';
 
 export async function GET(request: NextRequest) {
   try {
@@ -33,8 +33,8 @@ export async function GET(request: NextRequest) {
 
     const admin = createAdminClient();
 
-    // Two parallel batched queries covering both the selected month and cross-month Catch-Up Strip
-    const [salesRes, attRes] = await Promise.all([
+    // Three parallel batched queries covering selected month, Catch-Up Daily (5), and Catch-Up Multi-Day Audit (5)
+    const [salesRes, attRes, multidayCovRes] = await Promise.all([
       admin
         .from('sales_import_batches')
         .select('id, report_type, business_date, file_name, record_count, total_net_sales, total_gross_sales, created_at, revision')
@@ -52,6 +52,9 @@ export async function GET(request: NextRequest) {
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
         .range(0, 4999),
+      admin
+        .from('sales_multiday_coverage')
+        .select('report_type, covered_through_date'),
     ]);
 
     if (salesRes.error) {
@@ -63,6 +66,7 @@ export async function GET(request: NextRequest) {
 
     const allSales = salesRes.data || [];
     const allAtt = attRes.data || [];
+    const multidayCovRows = !multidayCovRes.error && Array.isArray(multidayCovRes.data) ? multidayCovRes.data : [];
 
     const datesByReport: {
       ITEM_ORDER_DETAILS: string[];
@@ -103,12 +107,29 @@ export async function GET(request: NextRequest) {
 
     const catchUp = computeCatchUpStatus(datesByReport, todayStr);
 
+    const coveredThroughByType: Record<string, string> = {};
+    for (const row of multidayCovRows) {
+      if (row?.report_type && row?.covered_through_date) {
+        coveredThroughByType[row.report_type] = String(row.covered_through_date).slice(0, 10);
+      }
+    }
+    const minSalesPast =
+      [...datesByReport.ITEM_ORDER_DETAILS, ...datesByReport.ORDERS_MASTER]
+        .filter((d) => d < todayStr)
+        .sort()[0] || null;
+    const multidayCatchUp = computeMultidayAuditCatchUp(
+      coveredThroughByType,
+      todayStr,
+      minSalesPast
+    );
+
     return NextResponse.json({
       month,
       today: todayStr,
       monthSalesBatches,
       monthAttendanceBatches: Array.from(monthAttMap.values()),
       catchUp,
+      multidayCatchUp,
     });
   } catch (err: any) {
     console.error('GET /api/finance/sales/import/status error:', err);

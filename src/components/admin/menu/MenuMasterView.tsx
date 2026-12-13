@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { formatINR } from '@/lib/utils';
 import {
   Layers,
@@ -717,58 +718,70 @@ export function MenuMasterView() {
                       />
                     </div>
 
-                    <select
+                    <SearchableSelect
                       value={filterParent}
-                      onChange={(e) => {
-                        setFilterParent(e.target.value);
+                      onChange={(val) => {
+                        setFilterParent(String(val || ''));
                         setFilterCategory('');
                       }}
-                      className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                    >
-                      <option value="">{locale === 'hi' ? 'सभी मुख्य श्रेणियां' : 'All Parent Categories'}</option>
-                      {parentsList.map((p) => (
-                        <option key={p.id} value={p.name}>
-                          {getLocalizedMasterName(p, locale)}
-                        </option>
-                      ))}
-                    </select>
+                      size="sm"
+                      className="w-auto min-w-[165px]"
+                      aria-label={locale === 'hi' ? 'सभी मुख्य श्रेणियां' : 'All Parent Categories'}
+                      options={[
+                        { value: '', label: locale === 'hi' ? 'सभी मुख्य श्रेणियां' : 'All Parent Categories' },
+                        ...parentsList.map((p) => ({
+                          value: p.name,
+                          label: getLocalizedMasterName(p, locale),
+                        })),
+                      ]}
+                    />
 
-                    <select
+                    <SearchableSelect
                       value={filterCategory}
-                      onChange={(e) => setFilterCategory(e.target.value)}
-                      className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                    >
-                      <option value="">{locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}</option>
-                      {categoriesList
-                        .filter((c) => !filterParent || c.parent_category_name === filterParent)
-                        .map((c) => (
-                          <option key={c.id} value={c.name}>
-                            {getLocalizedMasterName(c, locale)}
-                          </option>
-                        ))}
-                    </select>
+                      onChange={(val) => setFilterCategory(String(val || ''))}
+                      size="sm"
+                      className="w-auto min-w-[160px]"
+                      aria-label={locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}
+                      options={[
+                        { value: '', label: locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories' },
+                        ...categoriesList
+                          .filter((c) => !filterParent || c.parent_category_name === filterParent)
+                          .map((c) => ({
+                            value: c.name,
+                            label: getLocalizedMasterName(c, locale),
+                          })),
+                      ]}
+                    />
 
-                    <select
+                    <SearchableSelect
                       value={filterProductType}
-                      onChange={(e) => setFilterProductType(e.target.value)}
-                      className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                    >
-                      <option value="">{locale === 'hi' ? 'सभी प्रकार (All Types)' : 'All Product Types'}</option>
-                      <option value="INDIVIDUAL_DISH">{locale === 'hi' ? 'डिश (Dish)' : 'Individual Dish'}</option>
-                      <option value="COMBO">{locale === 'hi' ? 'कॉम्बो (Combo)' : 'Combo'}</option>
-                      <option value="THALI">{locale === 'hi' ? 'थाली (Thali)' : 'Thali'}</option>
-                      <option value="STANDALONE_PURCHASED">{locale === 'hi' ? 'पैकेज्ड (Packaged)' : 'Packaged Retail'}</option>
-                    </select>
+                      onChange={(val) => setFilterProductType(String(val || ''))}
+                      searchable={false}
+                      size="sm"
+                      className="w-auto min-w-[155px]"
+                      aria-label={locale === 'hi' ? 'सभी प्रकार' : 'All Product Types'}
+                      options={[
+                        { value: '', label: locale === 'hi' ? 'सभी प्रकार (All Types)' : 'All Product Types' },
+                        { value: 'INDIVIDUAL_DISH', label: locale === 'hi' ? 'डिश (Dish)' : 'Individual Dish' },
+                        { value: 'COMBO', label: locale === 'hi' ? 'कॉम्बो (Combo)' : 'Combo' },
+                        { value: 'THALI', label: locale === 'hi' ? 'थाली (Thali)' : 'Thali' },
+                        { value: 'STANDALONE_PURCHASED', label: locale === 'hi' ? 'पैकेज्ड (Packaged)' : 'Packaged Retail' },
+                      ]}
+                    />
 
-                    <select
+                    <SearchableSelect
                       value={filterActive}
-                      onChange={(e) => setFilterActive(e.target.value)}
-                      className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none"
-                    >
-                      <option value="all">{locale === 'hi' ? 'सभी स्थिति' : 'All Status'}</option>
-                      <option value="active">{locale === 'hi' ? 'केवल सक्रिय' : 'Active Only'}</option>
-                      <option value="inactive">{locale === 'hi' ? 'केवल निष्क्रिय' : 'Inactive Only'}</option>
-                    </select>
+                      onChange={(val) => setFilterActive(String(val || 'all'))}
+                      searchable={false}
+                      size="sm"
+                      className="w-auto min-w-[130px]"
+                      aria-label={locale === 'hi' ? 'सभी स्थिति' : 'All Status'}
+                      options={[
+                        { value: 'all', label: locale === 'hi' ? 'सभी स्थिति' : 'All Status' },
+                        { value: 'active', label: locale === 'hi' ? 'केवल सक्रिय' : 'Active Only' },
+                        { value: 'inactive', label: locale === 'hi' ? 'केवल निष्क्रिय' : 'Inactive Only' },
+                      ]}
+                    />
                   </div>
 
                   {/* Items Table */}
