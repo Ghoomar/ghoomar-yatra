@@ -423,6 +423,59 @@ export function formatShortCalendarDate(isoDate: string | null | undefined, loca
   });
 }
 
+export interface MonthlyCalendarStatsDay {
+  dateStr: string;
+  isToday: boolean;
+  isFuture: boolean;
+  isComplete: boolean;
+  importedCount: number;
+}
+
+export interface MonthlyCalendarKpiSummary {
+  totalImportedReports: number;
+  totalExpectedReports: number;
+  totalCompleteDays: number;
+  expectedDaysCount: number;
+}
+
+/**
+ * Computes monthly header KPIs aligned with the Catch-Up Strip ("through yesterday"):
+ * - Completed past days (dateStr < todayStr) always count toward expectedDays.
+ * - Today (dateStr === todayStr) ONLY counts toward expectedDays/completedDays once today has
+ *   at least one imported report (so an unfinished current day never inflates missing totals
+ *   while imported <= expectedReports always holds).
+ * - Future days are excluded unless they unexpectedly carry imported batches.
+ */
+export function computeMonthlyCalendarKpis(
+  days: readonly MonthlyCalendarStatsDay[],
+  reportsPerDay: number = UNIFIED_DAILY_REPORT_CONFIG.length
+): MonthlyCalendarKpiSummary {
+  let totalImportedReports = 0;
+  let totalCompleteDays = 0;
+  let expectedDaysCount = 0;
+
+  for (const day of days) {
+    const imported = Math.max(0, day.importedCount);
+    const shouldCountExpected = !day.isFuture && (!day.isToday || imported > 0 || day.isComplete);
+    const hasUnexpectedFutureImports = day.isFuture && imported > 0;
+
+    if (shouldCountExpected || hasUnexpectedFutureImports) {
+      expectedDaysCount += 1;
+      totalImportedReports += imported;
+      if (day.isComplete) {
+        totalCompleteDays += 1;
+      }
+    }
+  }
+
+  return {
+    totalImportedReports,
+    totalExpectedReports: expectedDaysCount * reportsPerDay,
+    totalCompleteDays,
+    expectedDaysCount,
+  };
+}
+
 export function partitionDatesByExisting(
   targetDates: readonly string[],
   existingDates: Iterable<string>

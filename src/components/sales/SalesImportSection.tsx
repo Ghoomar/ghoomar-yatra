@@ -718,24 +718,17 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
     <div className="space-y-6">
       {/* 1. Unified Multi-File Upload Hub */}
       <Card className="border-stone-200 shadow-xs">
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-base font-bold text-stone-900 flex items-center gap-2">
-                <UploadCloud className="h-5 w-5 text-amber-600" />
-                {t('finance.sales.import.title')}
-              </CardTitle>
-              <CardDescription className="text-xs text-stone-500 mt-0.5">
-                {t('finance.sales.import.description')}
-              </CardDescription>
-            </div>
-            <span className="text-[11px] font-mono font-medium text-stone-500 bg-stone-100 px-2 py-0.5 rounded border border-stone-200">
-              .xlsx, .xls, .csv
-            </span>
-          </div>
+        <CardHeader className="pb-2.5">
+          <CardTitle className="text-base font-bold text-stone-900 flex items-center gap-2">
+            <UploadCloud className="h-5 w-5 text-amber-600" />
+            {t('finance.sales.import.title')}
+          </CardTitle>
+          <CardDescription className="text-xs text-stone-500 mt-0.5">
+            {t('finance.sales.import.description')}
+          </CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-3.5">
           {bannerMessage && (
             <div
               className={`p-3 rounded-xl text-xs font-medium flex items-center justify-between gap-2 ${
@@ -786,25 +779,37 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
             }}
             onDrop={handleFileDrop}
             onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-2xl text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2.5 ${
-              queue.length > 0 ? 'p-5' : 'p-8'
+            className={`border-2 border-dashed rounded-2xl text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2 ${
+              queue.length > 0 ? 'py-4 px-4' : 'py-5 sm:py-6 px-4'
             } ${
               isDragging
                 ? 'border-amber-500 bg-amber-50/40 scale-[0.995]'
                 : 'border-stone-200 hover:border-amber-400 bg-stone-50/50 hover:bg-amber-50/20'
             }`}
           >
-            <div className="h-11 w-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-2xs">
-              <UploadCloud className="h-5 w-5" />
+            <div className="h-9 w-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-2xs">
+              <UploadCloud className="h-4 w-4" />
             </div>
-            <div className="space-y-1 max-w-xl">
-              <p className="text-sm font-semibold text-stone-800">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-sm font-semibold text-stone-800">
                 {t('finance.sales.import.dropPrompt')}
-              </p>
-              <p className="text-xs text-stone-500">
-                {t('finance.sales.import.supportedFormats')}
-              </p>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fileInputRef.current?.click();
+                }}
+                className="h-7 px-3 text-xs font-semibold border-amber-300 bg-white text-amber-900 hover:bg-amber-50"
+              >
+                {t('finance.sales.import.chooseFiles')}
+              </Button>
             </div>
+            <p className="text-xs text-stone-500">
+              {t('finance.sales.import.supportedFormats')}
+            </p>
           </div>
 
           {/* Staged Upload Queue */}

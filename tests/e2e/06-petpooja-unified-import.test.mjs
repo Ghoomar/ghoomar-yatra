@@ -245,6 +245,7 @@ test('(d) Cross-month Catch-Up Strip ("Start From Date") & 5/5 Unified Calendar 
     UNIFIED_DAILY_REPORTS,
     evaluateUnifiedDailyReportStatus,
     computeCatchUpStatus,
+    computeMonthlyCalendarKpis,
     formatShortCalendarDate,
   } = loadTsModule('src/lib/sales/petpooja-completeness.ts');
 
@@ -306,6 +307,56 @@ test('(d) Cross-month Catch-Up Strip ("Start From Date") & 5/5 Unified Calendar 
   assert.equal(formatShortCalendarDate('2026-12-08', 'en'), '8 Dec');
   assert.equal(formatShortCalendarDate('2026-11-29', 'en'), '29 Nov');
   assert.equal(formatShortCalendarDate('2026-11-29', 'hi'), '29 नव');
+
+  // Monthly KPI denominator excludes incomplete today (0 imports on 13 Dec -> 12 expected days, 32/60)
+  const decDaysNoToday = Array.from({ length: 31 }, (_, i) => {
+    const dayNum = i + 1;
+    const dateStr = `2026-12-${String(dayNum).padStart(2, '0')}`;
+    const isToday = dateStr === '2026-12-13';
+    const isFuture = dateStr > '2026-12-13';
+    const importedCount = dayNum <= 8 ? 4 : dayNum <= 12 ? 0 : 0; // 8 * 4 = 32 reports
+    return {
+      dateStr,
+      isToday,
+      isFuture,
+      isComplete: importedCount === 5,
+      importedCount,
+    };
+  });
+  const kpiUnfinishedToday = computeMonthlyCalendarKpis(decDaysNoToday, 5);
+  assert.equal(kpiUnfinishedToday.expectedDaysCount, 12);
+  assert.equal(kpiUnfinishedToday.totalExpectedReports, 60);
+  assert.equal(kpiUnfinishedToday.totalImportedReports, 32);
+  assert.equal(kpiUnfinishedToday.totalCompleteDays, 0);
+  assert.ok(kpiUnfinishedToday.totalImportedReports <= kpiUnfinishedToday.totalExpectedReports);
+
+  // If today already has partial/complete imports, today is included so imported <= expected always holds
+  const decDaysWithTodayImports = decDaysNoToday.map((d) =>
+    d.isToday ? { ...d, importedCount: 2 } : d
+  );
+  const kpiWithTodayImports = computeMonthlyCalendarKpis(decDaysWithTodayImports, 5);
+  assert.equal(kpiWithTodayImports.expectedDaysCount, 13);
+  assert.equal(kpiWithTodayImports.totalExpectedReports, 65);
+  assert.equal(kpiWithTodayImports.totalImportedReports, 34);
+  assert.ok(kpiWithTodayImports.totalImportedReports <= kpiWithTodayImports.totalExpectedReports);
+
+  // Past full month (30 days in Nov, 28 days complete 5/5 + 2 days 4/5 -> 148/150, 28/30)
+  const novDays = Array.from({ length: 30 }, (_, i) => {
+    const dayNum = i + 1;
+    const importedCount = dayNum <= 28 ? 5 : 4;
+    return {
+      dateStr: `2026-11-${String(dayNum).padStart(2, '0')}`,
+      isToday: false,
+      isFuture: false,
+      isComplete: importedCount === 5,
+      importedCount,
+    };
+  });
+  const novKpis = computeMonthlyCalendarKpis(novDays, 5);
+  assert.equal(novKpis.expectedDaysCount, 30);
+  assert.equal(novKpis.totalExpectedReports, 150);
+  assert.equal(novKpis.totalImportedReports, 148);
+  assert.equal(novKpis.totalCompleteDays, 28);
 });
 
 test('(e) Enter-to-upload & Escape-to-clear keyboard guard respects IME, text inputs, non-CTA buttons, and open modals', () => {

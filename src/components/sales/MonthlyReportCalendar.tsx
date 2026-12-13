@@ -28,6 +28,7 @@ import {
   UnifiedDailyReportType,
   CatchUpReportStatus,
   evaluateUnifiedDailyReportStatus,
+  computeMonthlyCalendarKpis,
   formatShortCalendarDate,
 } from '@/lib/sales/petpooja-completeness';
 
@@ -196,12 +197,9 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
     return map;
   }, [salesBatches, attendanceBatches]);
 
-  // Construct 5/5 calendar days matrix
+  // Construct 5/5 calendar days matrix + KPI totals excluding incomplete current business day
   const { days, totalImportedReports, totalExpectedReports, totalCompleteDays, expectedDaysCount } = useMemo(() => {
     const dayList: DayCalendarData[] = [];
-    let importedTotal = 0;
-    let completeTotal = 0;
-    let expectedDays = 0;
 
     for (let d = 1; d <= daysInMonth; d++) {
       const dateStr = `${year}-${String(monthNumber).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -212,12 +210,6 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
         .filter((key) => batchMap.has(`${dateStr}|${key}`));
 
       const evaluation = evaluateUnifiedDailyReportStatus(dateStr, importedTypes, todayStr);
-
-      if (!evaluation.isFuture) {
-        expectedDays += 1;
-      }
-
-      importedTotal += evaluation.importedCount;
 
       const reportStatuses: DayReportStatus[] = UNIFIED_DAILY_REPORT_CONFIG.map((cfg) => {
         const batch = batchMap.get(`${dateStr}|${cfg.key}`);
@@ -231,10 +223,6 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
         };
       });
 
-      if (evaluation.isComplete && !evaluation.isFuture) {
-        completeTotal += 1;
-      }
-
       dayList.push({
         dayNumber: d,
         dateStr,
@@ -246,14 +234,16 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
       });
     }
 
+    const kpis = computeMonthlyCalendarKpis(dayList, UNIFIED_DAILY_REPORT_CONFIG.length);
+
     return {
       days: dayList,
-      totalImportedReports: importedTotal,
-      totalExpectedReports: expectedDays * UNIFIED_DAILY_REPORT_CONFIG.length,
-      totalCompleteDays: completeTotal,
-      expectedDaysCount: expectedDays,
+      ...kpis,
     };
   }, [year, monthNumber, daysInMonth, todayStr, batchMap]);
+
+  const isMonthFullyComplete = expectedDaysCount > 0 && totalCompleteDays === expectedDaysCount;
+  const isMonthPartiallyComplete = totalCompleteDays > 0 && !isMonthFullyComplete;
 
   const weekdays = [
     t('finance.sales.import.weekdays.mon'),
@@ -301,6 +291,10 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
               <span className="h-2 w-2 rounded-full bg-rose-500 ring-2 ring-rose-100" />
               <span>{t('finance.sales.import.legendPending')}</span>
             </span>
+            <span className="inline-flex items-center gap-1.5 text-stone-700 font-medium">
+              <span className="h-2 w-2 rounded-full bg-amber-500 ring-2 ring-amber-100" />
+              <span>{t('finance.sales.import.legendToday')}</span>
+            </span>
             <span className="inline-flex items-center gap-1.5 text-stone-500 font-medium">
               <span className="h-2 w-2 rounded-full bg-stone-300" />
               <span>{t('finance.sales.import.legendNotApplicable')}</span>
@@ -310,7 +304,7 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
 
         {/* 2. Month Navigation & Summary Counters Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 mt-1 border-t border-stone-200/60">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
             <Button
               type="button"
               variant="outline"
@@ -323,8 +317,9 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
               <span className="hidden sm:inline">{t('finance.sales.import.prevMonth')}</span>
             </Button>
 
-            <span className="min-w-[130px] sm:min-w-[150px] text-center font-black text-sm sm:text-base text-stone-900 capitalize tracking-tight px-2">
-              {monthLabel}
+            <span className="min-w-[130px] sm:min-w-[150px] text-center font-black text-sm sm:text-base text-stone-900 capitalize tracking-tight px-2 flex items-center justify-center gap-1.5">
+              <span>{monthLabel}</span>
+              {loading && <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-600" />}
             </span>
 
             <Button
@@ -338,8 +333,6 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
               <span className="hidden sm:inline">{t('finance.sales.import.nextMonth')}</span>
               <ChevronRight className="h-3.5 w-3.5" />
             </Button>
-
-            {loading && <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-600 ml-1" />}
           </div>
 
           <div className="flex items-center gap-2 text-xs flex-wrap">
@@ -353,8 +346,24 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
               </span>
             </div>
 
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold shadow-2xs">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+            <div
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold shadow-2xs ${
+                isMonthFullyComplete
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : isMonthPartiallyComplete
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-stone-100 border-stone-200 text-stone-700'
+              }`}
+            >
+              <CheckCircle2
+                className={`h-3.5 w-3.5 ${
+                  isMonthFullyComplete
+                    ? 'text-emerald-600'
+                    : isMonthPartiallyComplete
+                    ? 'text-amber-600'
+                    : 'text-stone-500'
+                }`}
+              />
               <span>
                 {t('finance.sales.import.summaryDays', {
                   complete: totalCompleteDays,
@@ -367,9 +376,9 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
       </CardHeader>
 
       <CardContent className="p-3 sm:p-4 space-y-3">
-        {/* 2b. Start From Date (Catch-Up Strip) */}
+        {/* 2b. Start From Date (Catch-Up 5-Card Grid) */}
         {catchUp.length > 0 && (
-          <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 sm:p-3 space-y-2">
+          <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 sm:p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5 text-xs font-bold text-stone-800">
                 <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
@@ -380,28 +389,34 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
               </span>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              {catchUp.map((item) => {
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+              {catchUp.map((item, idx) => {
                 const pillLabel = t(`finance.sales.import.${item.pillLabelKey}`);
                 const shortLocale = locale === 'hi' ? 'hi' : 'en';
+                const isLastOddMobileCard = catchUp.length % 2 === 1 && idx === catchUp.length - 1;
+                const colSpanClass = isLastOddMobileCard ? 'col-span-2 md:col-span-1' : '';
 
                 if (item.isUpToDate) {
                   const throughLabel = formatShortCalendarDate(item.upToDateThrough, shortLocale);
                   return (
                     <div
                       key={item.key}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200/90 text-[11px] text-emerald-900"
+                      className={`${colSpanClass} rounded-xl bg-emerald-50/90 border border-emerald-200/90 px-3 py-2 flex flex-col justify-between gap-0.5 text-left`}
                     >
-                      <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
-                      <span className="font-bold">{pillLabel}:</span>
-                      <span className="font-semibold text-emerald-800">
-                        {t('finance.sales.import.catchUp.upToDate')}
-                      </span>
-                      {throughLabel && (
-                        <span className="text-emerald-700/80">
-                          ({t('finance.sales.import.catchUp.throughDate', { date: throughLabel })})
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold text-emerald-950 uppercase tracking-wide">
+                          {pillLabel}
                         </span>
-                      )}
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      </div>
+                      <div className="text-sm font-black text-emerald-800 leading-tight">
+                        {t('finance.sales.import.catchUp.upToDate')}
+                      </div>
+                      <div className="text-[11px] text-emerald-700/90 truncate">
+                        {throughLabel
+                          ? t('finance.sales.import.catchUp.throughDateCap', { date: throughLabel })
+                          : '\u00A0'}
+                      </div>
                     </div>
                   );
                 }
@@ -411,6 +426,7 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                   item.missingCount === 1
                     ? t('finance.sales.import.catchUp.daySingle')
                     : t('finance.sales.import.catchUp.daysCount', { count: item.missingCount });
+                const isHighlightedCard = highlightedDate === item.earliestMissingDate;
 
                 return (
                   <button
@@ -422,24 +438,31 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                         ? t('finance.sales.import.catchUp.jumpHint', { date: startLabel })
                         : undefined
                     }
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all cursor-pointer hover:shadow-xs active:scale-[0.98] ${
-                      highlightedDate === item.earliestMissingDate
-                        ? 'bg-amber-100 border-amber-400 text-amber-950 ring-1 ring-amber-400'
-                        : 'bg-rose-50/90 hover:bg-rose-100/80 border-rose-200 text-rose-950'
+                    className={`${colSpanClass} rounded-xl border px-3 py-2 flex flex-col justify-between gap-0.5 text-left transition-all cursor-pointer hover:shadow-xs active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                      isHighlightedCard
+                        ? 'bg-amber-50 border-amber-400 text-amber-950 ring-1 ring-amber-400'
+                        : 'bg-white hover:bg-rose-50/70 border-rose-200/90 text-rose-950'
                     }`}
                   >
-                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500 shrink-0" />
-                    <span className="font-bold">{pillLabel}:</span>
-                    <span className="font-semibold text-rose-800">
-                      {t('finance.sales.import.catchUp.fromDate', { date: startLabel })}
-                    </span>
-                    <span className="text-rose-700/90">
-                      ({countLabel}
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-bold text-stone-700 uppercase tracking-wide">
+                        {pillLabel}
+                      </span>
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          isHighlightedCard ? 'bg-amber-500' : 'bg-rose-500'
+                        }`}
+                      />
+                    </div>
+                    <div className="text-sm font-black text-rose-800 leading-tight">
+                      {startLabel || '—'}
+                    </div>
+                    <div className="text-[11px] text-stone-500 truncate">
+                      {countLabel}
                       {item.isSingleDayOnly
-                        ? ` · ${t('finance.sales.import.catchUp.singleDayHint')}`
+                        ? ` · ${t('finance.sales.import.catchUp.singleDayShort')}`
                         : ''}
-                      )
-                    </span>
+                    </div>
                   </button>
                 );
               })}
@@ -470,6 +493,9 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
 
           {days.map((day) => {
             const isHighlighted = highlightedDate === day.dateStr;
+            const isPartialDay = !day.isFuture && !day.isComplete && day.importedCount > 0;
+            const isPastEmptyDay = !day.isFuture && !day.isToday && day.importedCount === 0;
+
             return (
               <div
                 key={day.dateStr}
@@ -487,7 +513,7 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                     setSelectedDay(day);
                   }
                 }}
-                className={`min-h-[112px] p-2 rounded-xl border transition-all flex flex-col justify-between cursor-pointer hover:border-amber-400 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`min-h-[112px] p-1.5 rounded-xl border transition-all flex flex-col justify-between cursor-pointer hover:border-amber-400 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   isHighlighted
                     ? 'border-amber-500 bg-amber-50/40 ring-2 ring-amber-400 shadow-xs'
                     : day.isToday
@@ -495,12 +521,12 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                     : day.isComplete
                     ? 'border-emerald-200/80 bg-white hover:bg-emerald-50/10'
                     : day.isFuture
-                    ? 'border-stone-200/60 bg-stone-50/30'
+                    ? 'border-stone-200/50 bg-stone-50/35'
                     : 'border-stone-200 bg-white'
                 }`}
               >
                 {/* Day Card Header */}
-                <div className="flex items-center justify-between pb-1 border-b border-stone-100">
+                <div className={`flex items-center justify-between pb-1 ${day.isFuture ? '' : 'border-b border-stone-100'}`}>
                   <span
                     className={`text-xs font-black ${
                       day.isToday
@@ -514,72 +540,80 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                   </span>
 
                   {day.isComplete ? (
-                    <Badge variant="success" className="h-4 px-1 text-[9px] font-bold bg-emerald-100 text-emerald-800 border-0">
+                    <Badge variant="success" className="h-4 px-1.5 text-[9px] font-bold bg-emerald-100 text-emerald-800 border-0">
                       <Check className="h-2.5 w-2.5 mr-0.5" /> {UNIFIED_DAILY_REPORT_CONFIG.length}/{UNIFIED_DAILY_REPORT_CONFIG.length}
                     </Badge>
-                  ) : day.isFuture ? (
-                    <span className="text-[10px] text-stone-300 font-bold">—</span>
-                  ) : (
-                    <span className="text-[10px] font-semibold text-rose-600">
+                  ) : day.isFuture ? null : (
+                    <span
+                      className={`inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold ${
+                        isPartialDay
+                          ? 'bg-amber-100 text-amber-800'
+                          : isPastEmptyDay
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-stone-100 text-stone-600'
+                      }`}
+                    >
                       {day.importedCount}/{UNIFIED_DAILY_REPORT_CONFIG.length}
                     </span>
                   )}
                 </div>
 
-                {/* 5 Uniform 1-Word Report Pills (No Ellipsis Truncation) */}
-                <div className="flex flex-wrap gap-1 pt-1.5">
-                  {day.reports.map((r) => {
-                    const label = t(`finance.sales.import.${r.labelKey}`);
+                {/* Quiet Empty Body on Future Dates; Uniform 2-Column Pill Grid on Active/Past Days */}
+                {day.isFuture ? (
+                  <div className="flex-1 flex items-center justify-center">
+                    <span className="text-xs text-stone-300 font-medium select-none">—</span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1 pt-1.5">
+                    {day.reports.map((r) => {
+                      const label = t(`finance.sales.import.${r.labelKey}`);
 
-                    if (r.status === 'imported') {
-                      return (
-                        <span
-                          key={r.key}
-                          title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusImported')})`}
-                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] leading-tight font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 whitespace-nowrap"
-                        >
-                          <Check className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
-                          <span>{label}</span>
-                        </span>
-                      );
-                    }
+                      if (r.status === 'imported') {
+                        return (
+                          <span
+                            key={r.key}
+                            title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusImported')})`}
+                            className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[9.5px] leading-tight font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 whitespace-nowrap min-w-0"
+                          >
+                            <span className="w-2 flex items-center justify-center shrink-0">
+                              <Check className="h-2 w-2 text-emerald-600" />
+                            </span>
+                            <span className="truncate">{label}</span>
+                          </span>
+                        );
+                      }
 
-                    if (r.status === 'pending') {
                       return (
                         <span
                           key={r.key}
                           title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusMissing')})`}
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] leading-tight font-medium whitespace-nowrap ${
+                          className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[9.5px] leading-tight font-medium whitespace-nowrap min-w-0 ${
                             day.isToday
                               ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
                               : 'bg-rose-50 text-rose-700 border border-rose-200/80'
                           }`}
                         >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                              day.isToday ? 'bg-amber-500' : 'bg-rose-500'
-                            }`}
-                          />
-                          <span>{label}</span>
+                          <span className="w-2 flex items-center justify-center shrink-0">
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                day.isToday ? 'bg-amber-500' : 'bg-rose-500'
+                              }`}
+                            />
+                          </span>
+                          <span className="truncate">{label}</span>
                         </span>
                       );
-                    }
-
-                    return (
-                      <span
-                        key={r.key}
-                        title={`${t(`finance.sales.import.${r.fullTitleKey}`)} (${t('finance.sales.import.statusFuture')})`}
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] leading-tight font-medium bg-stone-50 text-stone-400 border border-stone-100 whitespace-nowrap"
-                      >
-                        <span className="text-stone-300 font-bold shrink-0 text-[10px]">—</span>
-                        <span>{label}</span>
-                      </span>
-                    );
-                  })}
-                </div>
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}
+        </div>
+
+        {/* MOBILE DOT-ORDER LEGEND */}
+        <div className="md:hidden text-[11px] font-medium text-stone-500 text-center bg-stone-50 border border-stone-200/80 rounded-lg py-1 px-2">
+          {t('finance.sales.import.mobileDotLegend')}
         </div>
 
         {/* MOBILE CALENDAR GRID */}
@@ -593,6 +627,9 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
 
           {days.map((day) => {
             const isHighlighted = highlightedDate === day.dateStr;
+            const isPartialDay = !day.isFuture && !day.isComplete && day.importedCount > 0;
+            const isPastEmptyDay = !day.isFuture && !day.isToday && day.importedCount === 0;
+
             return (
               <button
                 type="button"
@@ -611,7 +648,7 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                     : day.isComplete
                     ? 'border-emerald-200 bg-emerald-50/20'
                     : day.isFuture
-                    ? 'border-stone-200/60 bg-stone-50/30'
+                    ? 'border-stone-200/50 bg-stone-50/35'
                     : 'border-stone-200 bg-white'
                 }`}
               >
@@ -627,27 +664,47 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                   {day.dayNumber}
                 </span>
 
-                {/* 5 Status Dots */}
-                <div className="flex items-center justify-center gap-0.5 py-1">
-                  {day.reports.map((r) => {
-                    let dotColor = 'bg-stone-300';
-                    if (r.status === 'imported') {
-                      dotColor = 'bg-emerald-500';
-                    } else if (r.status === 'pending') {
-                      dotColor = day.isToday ? 'bg-amber-500' : 'bg-rose-500';
-                    }
-                    return (
-                      <span
-                        key={r.key}
-                        className={`h-1.5 w-1.5 rounded-full ${dotColor}`}
-                        title={t(`finance.sales.import.${r.labelKey}`)}
-                      />
-                    );
-                  })}
-                </div>
+                {/* 5 Status Dots on Active/Past Days; Clean Dash on Future Dates */}
+                {day.isFuture ? (
+                  <span className="text-[11px] font-medium text-stone-300 leading-none py-1">—</span>
+                ) : (
+                  <div className="flex items-center justify-center gap-0.5 py-1">
+                    {day.reports.map((r) => {
+                      const dotColor =
+                        r.status === 'imported'
+                          ? 'bg-emerald-500'
+                          : day.isToday
+                          ? 'bg-amber-500'
+                          : 'bg-rose-500';
+                      return (
+                        <span
+                          key={r.key}
+                          className={`h-1.5 w-1.5 rounded-full ${dotColor}`}
+                          title={t(`finance.sales.import.${r.labelKey}`)}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
 
-                <span className="text-[8px] sm:text-[9px] font-bold text-stone-500 leading-none">
-                  {day.isComplete ? '✓' : day.isFuture ? '—' : `${day.importedCount}/${UNIFIED_DAILY_REPORT_CONFIG.length}`}
+                <span
+                  className={`text-[8px] sm:text-[9px] font-bold leading-none ${
+                    day.isComplete
+                      ? 'text-emerald-700'
+                      : day.isFuture
+                      ? 'text-stone-300'
+                      : isPartialDay
+                      ? 'text-amber-700'
+                      : isPastEmptyDay
+                      ? 'text-rose-700'
+                      : 'text-stone-500'
+                  }`}
+                >
+                  {day.isComplete
+                    ? '✓'
+                    : day.isFuture
+                    ? '\u00A0'
+                    : `${day.importedCount}/${UNIFIED_DAILY_REPORT_CONFIG.length}`}
                 </span>
               </button>
             );
