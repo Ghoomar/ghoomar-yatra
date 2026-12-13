@@ -62,6 +62,7 @@
         "subtitle": "कल तक हर रिपोर्ट की सबसे पुरानी बाकी तारीख",
         "dailyRowTitle": "दैनिक रिपोर्ट (5)",
         "auditRowTitle": "मल्टी-डे ऑडिट रिपोर्ट (5)",
+        "punchBadgeLabel": "डेली पंच लॉग",
         "fromDate": "{date} से",
         "daysCount": "{count} दिन",
         "daySingle": "1 दिन",
@@ -117,6 +118,7 @@
         "viewUnmapped": "अपरिचित स्टाफ देखें ({count})",
         "detectedTypes": {
           "ATTENDANCE_MASTER": "बायोमेट्रिक हाजिरी",
+          "DAILY_PUNCH_REPORT": "डेली पंच रिपोर्ट",
           "COMPLIMENTARY_ORDERS": "कॉम्प्लिमेंट्री (ऑडिट)",
           "DISCOUNTED_ORDERS": "डिस्काउंटेड (ऑडिट)",
           "DUE_PAYMENTS": "बकाया भुगतान (ऑडिट)",

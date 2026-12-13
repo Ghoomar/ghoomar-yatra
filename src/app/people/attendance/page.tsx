@@ -32,17 +32,23 @@ import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { AttendanceImportBatch } from '@/lib/types/database';
 import { useAppRole } from '@/components/layout/AppShell';
-import {
-  AttendanceOverrideModal,
-  AttendanceRowForOverride,
-} from '@/components/people/AttendanceOverrideModal';
+import { PunchReconciliationModal } from '@/components/people/PunchReconciliationModal';
+import type { AttendanceRowForOverride } from '@/components/people/AttendanceOverrideModal';
 import { ShiftConfigDrawer } from '@/components/people/ShiftConfigDrawer';
 import { UnmappedStaffModal } from '@/components/people/UnmappedStaffModal';
 import { useModalKeyboard, getActiveOverlayCount } from '@/lib/keyboard/modal-stack';
 import { shouldHandleImportQueueKey } from '@/lib/keyboard/import-queue-keys';
 import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
-import { formatShortCalendarDate, type CatchUpReportStatus } from '@/lib/sales/petpooja-completeness';
+import {
+  formatShortCalendarDate,
+  type CatchUpReportStatus,
+  type PunchReportCatchUpStatus,
+} from '@/lib/sales/petpooja-completeness';
 import { localizeErrorMessage } from '@/lib/i18n/error-message';
+import {
+  detectPetpoojaFileType,
+  type DetectedPetpoojaReportType,
+} from '@/lib/petpooja/client-detect';
 
 interface AttendanceReviewRow extends AttendanceRowForOverride {
   department?: any;
@@ -52,6 +58,7 @@ interface AttendanceReviewRow extends AttendanceRowForOverride {
   break_hours: string | null;
   overtime_hours: number;
   source: string;
+  source_display_mode?: 'petpooja_biometric' | 'biometric_adjusted' | 'admin_manual' | 'unrecorded';
   notes: string | null;
   shift_id?: string | null;
   assigned_shift_id?: string | null;
@@ -60,6 +67,17 @@ interface AttendanceReviewRow extends AttendanceRowForOverride {
   scheduled_start_time?: string | null;
   arrival_delta_minutes?: number | null;
   is_attendance_exempt?: boolean;
+  ignore_break_gap?: boolean;
+  punch_summary?: {
+    activeCount: number;
+    ignoredCount: number;
+    deletedCount: number;
+    hasBiometricPunches: boolean;
+    previewTimes: string[];
+    issues: any[];
+    issueCodes: string[];
+    issueCount: number;
+  };
 }
 
 interface ShiftMonitoringDailyRow {
@@ -112,13 +130,15 @@ export default function BiometricAttendancePage() {
     hdCount: 0,
     absentCount: 0,
     totalMultiplier: 0,
+    attentionCount: 0,
   });
 
   // UI / Filter states
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'FD' | 'HD' | 'Absent'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ATTENTION' | 'FD' | 'HD' | 'Absent'>('ALL');
   const [showHistory, setShowHistory] = useState<boolean>(false);
   const [historyBatches, setHistoryBatches] = useState<AttendanceImportBatch[]>([]);
+  const [punchBatches, setPunchBatches] = useState<any[]>([]);
   const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
   const [expandedOriginalId, setExpandedOriginalId] = useState<string | null>(null);
 
@@ -142,6 +162,7 @@ export default function BiometricAttendancePage() {
   interface AttQueuedItem {
     id: string;
     file: File;
+    detectedType?: DetectedPetpoojaReportType;
     status: AttQueueStatus;
     badgeText?: string;
     detailText?: string;
@@ -159,6 +180,7 @@ export default function BiometricAttendancePage() {
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
   const [attCatchUp, setAttCatchUp] = useState<CatchUpReportStatus | null>(null);
+  const [punchCatchUp, setPunchCatchUp] = useState<PunchReportCatchUpStatus | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queueContainerRef = useRef<HTMLDivElement>(null);
@@ -184,6 +206,7 @@ export default function BiometricAttendancePage() {
         ? data.catchUp.find((c: CatchUpReportStatus) => c.key === 'ATTENDANCE') || null
         : null;
       setAttCatchUp(attItem);
+      setPunchCatchUp(data.punchCatchUp || null);
     } catch {
       // Non-blocking catch-up helper
     }
@@ -222,6 +245,7 @@ export default function BiometricAttendancePage() {
       const data = await res.json();
       if (res.ok) {
         setHistoryBatches(data.batches || []);
+        setPunchBatches(data.punchBatches || []);
       }
     } catch (err) {
       console.error(err);
@@ -315,22 +339,45 @@ export default function BiometricAttendancePage() {
     [shortLocale]
   );
 
-  const enqueueAttendanceFiles = useCallback((fileList: FileList | File[]) => {
+  const enqueueAttendanceFiles = useCallback(async (fileList: FileList | File[]) => {
     const incoming = Array.from(fileList).filter((f) => /\.(xlsx|xls|csv)$/i.test(f.name));
     if (incoming.length === 0) return;
     setMessage(null);
-    setAttQueue((prev) => [
-      ...prev,
-      ...incoming.map((f) => ({
-        id: crypto.randomUUID(),
-        file: f,
-        status: 'queued' as const,
-      })),
-    ]);
+    const items: AttQueuedItem[] = incoming.map((f) => ({
+      id: crypto.randomUUID(),
+      file: f,
+      status: 'queued' as const,
+    }));
+    setAttQueue((prev) => [...prev, ...items]);
     window.requestAnimationFrame(() => {
       queueContainerRef.current?.focus({ preventScroll: true });
     });
-  }, []);
+
+    await Promise.all(
+      items.map(async (qItem) => {
+        const det = await detectPetpoojaFileType(qItem.file);
+        const isValidAtt = det.category === 'attendance';
+        setAttQueue((prev) =>
+          prev.map((x) => {
+            if (x.id !== qItem.id) return x;
+            if (!isValidAtt && det.reportType !== 'UNKNOWN') {
+              return {
+                ...x,
+                detectedType: det.reportType,
+                status: 'error',
+                badgeText: t('finance.sales.import.queue.statuses.error'),
+                detailText: t('attendance.import.nonAttendanceRejected'),
+              };
+            }
+            return {
+              ...x,
+              detectedType: det.reportType,
+            };
+          })
+        );
+      })
+    );
+  }, [t]);
 
   // Drag & drop handlers
   const handleFileDrop = (e: React.DragEvent) => {
@@ -433,6 +480,7 @@ export default function BiometricAttendancePage() {
         const dates: string[] =
           data.importedDates || (data.businessDate ? [data.businessDate] : []);
         const rangeText = formatDateRangeShort(dates);
+        const isPunchReport = data.reportType === 'DAILY_PUNCH_REPORT';
 
         updateAttItem(item.id, {
           status: 'imported',
@@ -445,9 +493,14 @@ export default function BiometricAttendancePage() {
               : t('finance.sales.import.queue.statuses.importedSingle', {
                   date: rangeText || data.businessDate,
                 }),
-          detailText: t('finance.sales.import.recordsCount', {
-            count: data.mappedCount ?? data.recordCount ?? 0,
-          }),
+          detailText: isPunchReport
+            ? t('attendance.import.punchImportedSummary', {
+                inserted: data.insertedCount ?? 0,
+                skipped: data.skippedExistingCount ?? 0,
+              })
+            : t('finance.sales.import.recordsCount', {
+                count: data.mappedCount ?? data.recordCount ?? 0,
+              }),
         });
 
         return dates[dates.length - 1] || data.businessDate || null;
@@ -659,6 +712,7 @@ export default function BiometricAttendancePage() {
       (r.petpooja_emp_id && String(r.petpooja_emp_id).includes(q));
 
     if (statusFilter === 'ALL') return matchesSearch;
+    if (statusFilter === 'ATTENTION') return matchesSearch && Number(r.punch_summary?.issueCount || 0) > 0;
     if (statusFilter === 'FD') return matchesSearch && (r.status === 'FD' || r.status === 'Present' || r.status === '2P');
     if (statusFilter === 'HD') return matchesSearch && (r.status === 'HD' || r.status === 'Half Day');
     if (statusFilter === 'Absent') {
@@ -909,37 +963,72 @@ export default function BiometricAttendancePage() {
               </div>
             </CardHeader>
             <CardContent className="pt-0 space-y-3">
-              {/* Concise Attendance Catch-Up Strip */}
-              {attCatchUp && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {attCatchUp.isUpToDate ? (
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      <span>
-                        {t('attendance.import.catchUpUpToDate', {
-                          date: formatShortCalendarDate(attCatchUp.upToDateThrough, shortLocale),
-                        })}
-                      </span>
-                    </div>
-                  ) : attCatchUp.earliestMissingDate ? (
-                    <button
-                      type="button"
-                      onClick={() => attCatchUp.earliestMissingDate && setBusinessDate(attCatchUp.earliestMissingDate)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-900 cursor-pointer transition-colors"
-                    >
-                      <span className="h-2 w-2 rounded-full bg-rose-500 shrink-0" />
-                      <span>
-                        {attCatchUp.missingCount === 1
-                          ? t('attendance.import.catchUpSingle', {
-                              date: formatShortCalendarDate(attCatchUp.earliestMissingDate, shortLocale),
-                            })
-                          : t('attendance.import.catchUpFrom', {
-                              date: formatShortCalendarDate(attCatchUp.earliestMissingDate, shortLocale),
-                              count: attCatchUp.missingCount,
-                            })}
-                      </span>
-                    </button>
-                  ) : null}
+              {/* Concise Attendance Catch-Up Strips */}
+              {(attCatchUp || punchCatchUp) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {attCatchUp && (
+                    attCatchUp.isUpToDate ? (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>
+                          {t('attendance.import.catchUpUpToDate', {
+                            date: formatShortCalendarDate(attCatchUp.upToDateThrough, shortLocale),
+                          })}
+                        </span>
+                      </div>
+                    ) : attCatchUp.earliestMissingDate ? (
+                      <button
+                        type="button"
+                        onClick={() => attCatchUp.earliestMissingDate && setBusinessDate(attCatchUp.earliestMissingDate)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-900 cursor-pointer transition-colors"
+                      >
+                        <span className="h-2 w-2 rounded-full bg-rose-500 shrink-0" />
+                        <span>
+                          {attCatchUp.missingCount === 1
+                            ? t('attendance.import.catchUpSingle', {
+                                date: formatShortCalendarDate(attCatchUp.earliestMissingDate, shortLocale),
+                              })
+                            : t('attendance.import.catchUpFrom', {
+                                date: formatShortCalendarDate(attCatchUp.earliestMissingDate, shortLocale),
+                                count: attCatchUp.missingCount,
+                              })}
+                        </span>
+                      </button>
+                    ) : null
+                  )}
+
+                  {punchCatchUp && (
+                    punchCatchUp.isUpToDate ? (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>
+                          {t('attendance.import.punchCatchUpUpToDate', {
+                            date: formatShortCalendarDate(punchCatchUp.upToDateThrough, shortLocale),
+                          })}
+                        </span>
+                      </div>
+                    ) : punchCatchUp.earliestMissingDate ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          punchCatchUp.earliestMissingDate && setBusinessDate(punchCatchUp.earliestMissingDate)
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-semibold text-amber-900 cursor-pointer transition-colors"
+                      >
+                        <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                        <span>
+                          {punchCatchUp.missingCount === 1
+                            ? t('attendance.import.punchCatchUpSingle', {
+                                date: formatShortCalendarDate(punchCatchUp.earliestMissingDate, shortLocale),
+                              })
+                            : t('attendance.import.punchCatchUpFrom', {
+                                date: formatShortCalendarDate(punchCatchUp.earliestMissingDate, shortLocale),
+                                count: punchCatchUp.missingCount,
+                              })}
+                        </span>
+                      </button>
+                    ) : null
+                  )}
                 </div>
               )}
 
@@ -1047,6 +1136,13 @@ export default function BiometricAttendancePage() {
                                 <span className="text-xs font-bold text-stone-900 truncate max-w-[240px] sm:max-w-sm" title={item.file.name}>
                                   {item.file.name}
                                 </span>
+                                {item.detectedType && item.detectedType !== 'UNKNOWN' && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                    {item.detectedType === 'DAILY_PUNCH_REPORT'
+                                      ? t('attendance.import.detectedPunchBadge')
+                                      : t('attendance.import.detectedMasterBadge')}
+                                  </span>
+                                )}
                                 <span className="text-[11px] font-mono text-stone-400">
                                   {(item.file.size / 1024).toFixed(1)} KB
                                 </span>
@@ -1329,6 +1425,33 @@ export default function BiometricAttendancePage() {
                     </table>
                   </div>
                 )}
+
+                {punchBatches.length > 0 && (
+                  <div className="pt-4 mt-4 border-t border-stone-200 space-y-2">
+                    <div className="text-xs font-bold text-stone-800 flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5 text-amber-600" />
+                      <span>{t('attendance.import.detectedPunchBadge')}</span>
+                    </div>
+                    <div className="divide-y divide-stone-100 rounded-lg border border-stone-200 bg-stone-50/40">
+                      {punchBatches.slice(0, 15).map((pb) => (
+                        <div key={pb.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <span className="font-mono font-bold text-stone-900">
+                              {String(pb.date_from).slice(0, 10)} → {String(pb.date_to).slice(0, 10)}
+                            </span>
+                            <span className="ml-2 text-stone-600">{pb.file_name}</span>
+                          </div>
+                          <div className="text-[11px] font-mono text-stone-600">
+                            {t('attendance.import.punchImportedSummary', {
+                              inserted: pb.inserted_count ?? 0,
+                              skipped: pb.skipped_existing_count ?? 0,
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}
@@ -1364,19 +1487,25 @@ export default function BiometricAttendancePage() {
                 {/* Status filters & search */}
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex items-center gap-1 bg-stone-100 p-0.5 rounded-lg border border-stone-200 overflow-x-auto max-w-full scrollbar-none">
-                    {(['ALL', 'FD', 'HD', 'Absent'] as const).map((st) => (
+                    {(['ALL', 'ATTENTION', 'FD', 'HD', 'Absent'] as const).map((st) => (
                       <button
                         key={st}
                         type="button"
                         onClick={() => setStatusFilter(st)}
                         className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                           statusFilter === st
-                            ? 'bg-white text-stone-900 shadow-xs'
+                            ? st === 'ATTENTION'
+                              ? 'bg-amber-600 text-white shadow-xs'
+                              : 'bg-white text-stone-900 shadow-xs'
+                            : st === 'ATTENTION' && Number(stats.attentionCount || 0) > 0
+                            ? 'text-amber-800 hover:bg-amber-100/70'
                             : 'text-stone-500 hover:text-stone-800'
                         }`}
                       >
                         {st === 'ALL'
                           ? t('people.attendance.allStaffFilter')
+                          : st === 'ATTENTION'
+                          ? t('people.attendance.needsAttentionFilter', { count: stats.attentionCount || 0 })
                           : st === 'FD'
                           ? t('people.attendance.fdFilter')
                           : st === 'HD'
@@ -1528,12 +1657,34 @@ export default function BiometricAttendancePage() {
                                       )}
                                     </button>
                                   )}
+                                  {r.punch_summary && r.punch_summary.issueCodes.map((code) => (
+                                    <span
+                                      key={code}
+                                      className="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-semibold"
+                                    >
+                                      {t(`people.attendance.issueBadges.${code}`)}
+                                    </span>
+                                  ))}
                                 </div>
-                                {r.employee_code && (
-                                  <span className="text-[10px] text-stone-400 font-mono font-normal block">
-                                    {r.employee_code}
-                                  </span>
-                                )}
+                                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                                  {r.employee_code && (
+                                    <span className="text-[10px] text-stone-400 font-mono font-normal">
+                                      {r.employee_code}
+                                    </span>
+                                  )}
+                                  {r.punch_summary && (r.punch_summary.activeCount > 0 || r.punch_summary.ignoredCount > 0) && (
+                                    <span className="text-[10px] text-stone-500 font-normal">
+                                      {r.punch_summary.ignoredCount > 0
+                                        ? t('people.attendance.punchesSummaryIgnored', {
+                                            active: r.punch_summary.activeCount,
+                                            ignored: r.punch_summary.ignoredCount,
+                                          })
+                                        : t('people.attendance.punchesSummary', {
+                                            active: r.punch_summary.activeCount,
+                                          })}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-2.5 px-3 text-stone-600">
                                 <div>
@@ -1586,12 +1737,24 @@ export default function BiometricAttendancePage() {
                               <td className="py-2.5 px-3 text-right">
                                 <span
                                   className={`text-[10px] font-medium px-2 py-0.5 rounded border whitespace-nowrap ${
-                                    isOverridden
+                                    r.source_display_mode === 'biometric_adjusted'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : r.source_display_mode === 'admin_manual'
+                                      ? 'bg-sky-50 text-sky-800 border-sky-200'
+                                      : r.source_display_mode === 'petpooja_biometric'
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : isOverridden
                                       ? 'bg-amber-50 text-amber-800 border-amber-200'
                                       : 'bg-stone-100 text-stone-500 border-stone-200'
                                   }`}
                                 >
-                                  {isOverridden
+                                  {r.source_display_mode === 'biometric_adjusted'
+                                    ? t('people.attendance.sourceBiometricAdjusted')
+                                    : r.source_display_mode === 'admin_manual'
+                                    ? t('people.attendance.sourceAdminManual')
+                                    : r.source_display_mode === 'petpooja_biometric'
+                                    ? t('people.attendance.sourceBiometric')
+                                    : isOverridden
                                     ? t('people.attendance.sourceManualOverride')
                                     : r.source === 'petpooja_biometric'
                                     ? t('people.attendance.sourceBiometric')
@@ -1610,7 +1773,7 @@ export default function BiometricAttendancePage() {
                                     className="h-7 px-2 text-[11px] gap-1"
                                   >
                                     <Edit2 className="h-3 w-3" />
-                                    {t('people.attendance.editBtn')}
+                                    {t('people.attendance.reconcileBtn')}
                                   </Button>
                                 </td>
                               )}
@@ -2041,14 +2204,28 @@ export default function BiometricAttendancePage() {
         }}
       />
 
-      {/* Admin Attendance Override Modal */}
-      <AttendanceOverrideModal
+      {/* Admin 3-Day Punch Reconciliation Workbench Modal */}
+      <PunchReconciliationModal
         isOpen={Boolean(overrideRow)}
         onClose={() => setOverrideRow(null)}
         businessDate={businessDate}
         row={overrideRow}
-        onSaved={() => {
-          setMessage({ type: 'success', text: t('people.attendance.overrideSaved') });
+        onSaved={(info) => {
+          if (info?.closedMonthsSkipped && info.closedMonthsSkipped.length > 0) {
+            setMessage({
+              type: 'warning',
+              text: t('people.attendance.reconcile.closedMonthWarning', {
+                months: info.closedMonthsSkipped.join(', '),
+              }),
+            });
+          } else {
+            setMessage({
+              type: 'success',
+              text: t('people.attendance.reconcile.savedBanner', {
+                count: info?.updatedDates?.length || 1,
+              }),
+            });
+          }
           loadDailyAttendance();
         }}
       />

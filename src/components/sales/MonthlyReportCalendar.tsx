@@ -28,6 +28,7 @@ import {
   UnifiedDailyReportType,
   CatchUpReportStatus,
   MultidayAuditCatchUpStatus,
+  PunchReportCatchUpStatus,
   evaluateUnifiedDailyReportStatus,
   computeMonthlyCalendarKpis,
   formatShortCalendarDate,
@@ -78,6 +79,7 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
   const [attendanceBatches, setAttendanceBatches] = useState<any[]>([]);
   const [catchUp, setCatchUp] = useState<CatchUpReportStatus[]>([]);
   const [multidayCatchUp, setMultidayCatchUp] = useState<MultidayAuditCatchUpStatus[]>([]);
+  const [punchCatchUp, setPunchCatchUp] = useState<PunchReportCatchUpStatus | null>(null);
   const [highlightedDate, setHighlightedDate] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedDay, setSelectedDay] = useState<DayCalendarData | null>(null);
@@ -98,6 +100,7 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
         setAttendanceBatches(data.monthAttendanceBatches || []);
         setCatchUp(data.catchUp || []);
         setMultidayCatchUp(data.multidayCatchUp || []);
+        setPunchCatchUp(data.punchCatchUp || null);
         if (data.today) setTodayStr(data.today);
       }
     } catch (err) {
@@ -561,6 +564,54 @@ export function MonthlyReportCalendar({ refreshKey = 0 }: MonthlyReportCalendarP
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {/* Compact Daily Punch Report Coverage Pill */}
+            {punchCatchUp && (
+              <div className="pt-2 border-t border-stone-200/70 flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-stone-600">
+                  <Clock className="h-3.5 w-3.5 text-amber-600" />
+                  <span>{t('finance.sales.import.catchUp.punchBadgeLabel')}:</span>
+                </div>
+                {punchCatchUp.isUpToDate ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    <span>
+                      {t('finance.sales.import.catchUp.upToDate')}
+                      {punchCatchUp.upToDateThrough
+                        ? ` · ${t('finance.sales.import.catchUp.throughDateCap', {
+                            date: formatShortCalendarDate(
+                              punchCatchUp.upToDateThrough,
+                              locale === 'hi' ? 'hi' : 'en'
+                            ),
+                          })}`
+                        : ''}
+                    </span>
+                  </span>
+                ) : punchCatchUp.earliestMissingDate ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      punchCatchUp.earliestMissingDate && handleJumpToDate(punchCatchUp.earliestMissingDate)
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-800 cursor-pointer transition-colors"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-rose-500 shrink-0" />
+                    <span>
+                      {t('finance.sales.import.catchUp.fromDate', {
+                        date: formatShortCalendarDate(
+                          punchCatchUp.earliestMissingDate,
+                          locale === 'hi' ? 'hi' : 'en'
+                        ),
+                      })}{' '}
+                      ·{' '}
+                      {punchCatchUp.missingCount === 1
+                        ? t('finance.sales.import.catchUp.daySingle')
+                        : t('finance.sales.import.catchUp.daysCount', { count: punchCatchUp.missingCount })}
+                    </span>
+                  </button>
+                ) : null}
               </div>
             )}
           </div>

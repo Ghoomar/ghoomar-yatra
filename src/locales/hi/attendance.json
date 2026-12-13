@@ -99,6 +99,13 @@
     "proceedImportAction": "आयात जारी रखें",
     "retrying": "पुनः आयात हो रहा है...",
     "noEmpPermNotice": "कर्मचारी जोड़ने या लिंक करने के लिए स्टाफ अनुमति (people.employees) आवश्यक है।",
+    "punchCatchUpFrom": "पंच रिपोर्ट: {date} से अपलोड करें ({count} दिन बाकी)",
+    "punchCatchUpSingle": "पंच रिपोर्ट: {date} से अपलोड करें (1 दिन बाकी)",
+    "punchCatchUpUpToDate": "पंच रिपोर्ट अपडेटेड ({date} तक)",
+    "detectedMasterBadge": "अटेंडेंस मास्टर",
+    "detectedPunchBadge": "डेली पंच रिपोर्ट",
+    "punchImportedSummary": "{inserted} नए पंच आयात ({skipped} मौजूदा सुरक्षित)",
+    "nonAttendanceRejected": "अमान्य फाइल। कृपया Attendance Master या Daily Punch Report अपलोड करें।",
     "history": {
       "title": "पेटपूजा हाजिरी आयात बैच",
       "date": "हाजिरी तारीख",

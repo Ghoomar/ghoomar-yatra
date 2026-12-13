@@ -62,6 +62,7 @@
         "subtitle": "Earliest missing date per report through yesterday",
         "dailyRowTitle": "Daily Reports (5)",
         "auditRowTitle": "Multi-Day Audit Reports (5)",
+        "punchBadgeLabel": "Daily Punch Log",
         "fromDate": "From {date}",
         "daysCount": "{count} days",
         "daySingle": "1 day",
@@ -117,6 +118,7 @@
         "viewUnmapped": "View Unmapped Staff ({count})",
         "detectedTypes": {
           "ATTENDANCE_MASTER": "Biometric Attendance",
+          "DAILY_PUNCH_REPORT": "Daily Punch Report",
           "COMPLIMENTARY_ORDERS": "Complimentary (Audit)",
           "DISCOUNTED_ORDERS": "Discounted (Audit)",
           "DUE_PAYMENTS": "Due Payments (Audit)",

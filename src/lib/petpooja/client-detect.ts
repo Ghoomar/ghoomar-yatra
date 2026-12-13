@@ -5,6 +5,7 @@ export type DetectedPetpoojaReportType =
   | PetpoojaReportType
   | MultidayReportType
   | 'ATTENDANCE_MASTER'
+  | 'DAILY_PUNCH_REPORT'
   | 'UNKNOWN';
 
 export type DetectedUploadRouteCategory =
@@ -24,6 +25,7 @@ export function getUploadCategoryForReportType(
 ): DetectedUploadRouteCategory {
   switch (reportType) {
     case 'ATTENDANCE_MASTER':
+    case 'DAILY_PUNCH_REPORT':
       return 'attendance';
     case 'COMPLIMENTARY_ORDERS':
     case 'DISCOUNTED_ORDERS':
@@ -121,14 +123,23 @@ export function detectPetpoojaBufferType(buffer: ArrayBuffer | Uint8Array): Clie
       }
     }
 
-    // 2. Attendance sheet name or header detection
+    // 2. Attendance sheet name or header detection (evaluate DAILY_PUNCH_REPORT BEFORE ATTENDANCE_MASTER)
+    const hasDailyPunchSheet = workbook.SheetNames.some((n) => /daily\s*punch/i.test(n));
     const hasAttendanceSheet = workbook.SheetNames.some((n) => /attendance/i.test(n));
     for (let i = 0; i < Math.min(20, sheetRows.length); i++) {
       const lower = sheetRows[i].map((c) => String(c || '').trim().toLowerCase());
 
-      // Attendance headers
+      // Daily Punch Report matrix: Employee ID + Employee Name + DD-MM-YYYY dynamic date columns (no ^date$/^status$ single columns)
       const hasEmpId = lower.some((c) => /employee\s*(?:id|code|no)/i.test(c));
+      const hasEmpName = lower.some((c) => /employee\s*name/i.test(c) || /^name$/i.test(c));
       const hasAttDate = lower.some((c) => /^date$/i.test(c) || /attendance\s*date/i.test(c));
+      const hasStatusCol = lower.some((c) => /^status$/i.test(c));
+      const hasDateMatrixCols = lower.some((c) => /\b\d{1,2}[-/]\d{1,2}[-/]\d{4}\b/.test(c));
+      if (hasEmpId && (hasDailyPunchSheet || (hasEmpName && hasDateMatrixCols && !hasAttDate && !hasStatusCol))) {
+        return { reportType: 'DAILY_PUNCH_REPORT', category: 'attendance' };
+      }
+
+      // Attendance Master headers
       const hasPunch = lower.some((c) => /punch/i.test(c));
       if (hasEmpId && (hasAttDate || hasPunch || hasAttendanceSheet)) {
         return { reportType: 'ATTENDANCE_MASTER', category: 'attendance' };

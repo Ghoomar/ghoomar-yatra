@@ -5,8 +5,14 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import {
   parsePetpoojaAttendanceMultiDayBuffer,
   groupAttendanceResultByBusinessDate,
+  parseDailyPunchReportBuffer,
 } from '@/lib/petpooja/attendance-parser';
-import { partitionDatesByExisting } from '@/lib/sales/petpooja-completeness';
+import { detectPetpoojaBufferType } from '@/lib/petpooja/client-detect';
+import {
+  partitionDatesByExisting,
+  computePunchReportCatchUp,
+} from '@/lib/sales/petpooja-completeness';
+import { getTodayBusinessDate } from '@/lib/utils';
 import { syncMonthAttendanceToPeriods } from '@/lib/salary-engine';
 
 type ImportConflictMode = 'fail' | 'missing_only' | 'overwrite';
@@ -47,12 +53,36 @@ export async function GET(request: NextRequest) {
       query = query.gte('business_date', startOfMonth).lte('business_date', endOfMonth);
     }
 
-    const { data: batches, error } = await query;
+    const [{ data: batches, error }, { data: punchBatches }, { data: allPunchCovRows }] = await Promise.all([
+      query,
+      admin
+        .from('attendance_punch_batches')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limit),
+      admin
+        .from('attendance_punch_batches')
+        .select('covered_dates')
+        .order('date_to', { ascending: false })
+        .limit(200),
+    ]);
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ batches: batches || [] });
+    const coveredDatesAll: string[] = [];
+    for (const pb of allPunchCovRows || []) {
+      if (Array.isArray(pb.covered_dates)) {
+        for (const d of pb.covered_dates) coveredDatesAll.push(String(d).slice(0, 10));
+      }
+    }
+    const punchCatchUp = computePunchReportCatchUp(coveredDatesAll, getTodayBusinessDate());
+
+    return NextResponse.json({
+      batches: batches || [],
+      punchBatches: punchBatches || [],
+      punchCatchUp,
+    });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Failed to fetch attendance import history.' }, { status: 500 });
   }
@@ -86,6 +116,123 @@ export async function POST(request: NextRequest) {
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+
+    // 0. Check if file is an Attendo Daily Punch Report matrix (branches BEFORE Attendance Master 409 check)
+    const detected = detectPetpoojaBufferType(new Uint8Array(arrayBuffer));
+    if (detected.reportType === 'DAILY_PUNCH_REPORT') {
+      let parsedPunch;
+      try {
+        parsedPunch = parseDailyPunchReportBuffer(buffer, file.name);
+      } catch (parseErr: any) {
+        return NextResponse.json({ error: parseErr.message || 'Failed to parse Daily Punch Report.' }, { status: 400 });
+      }
+
+      const { data: employees, error: empErr } = await admin
+        .from('employees')
+        .select('id, petpooja_emp_id, name, employment_status, is_attendance_exempt, is_contractor_aggregate')
+        .not('petpooja_emp_id', 'is', null);
+
+      if (empErr) {
+        return NextResponse.json({ error: `Failed to load employee master mappings: ${empErr.message}` }, { status: 500 });
+      }
+
+      const empMap = new Map<number, any>();
+      (employees || []).forEach((e) => {
+        if (e.petpooja_emp_id !== null && e.petpooja_emp_id !== undefined) {
+          empMap.set(Number(e.petpooja_emp_id), e);
+        }
+      });
+
+      // Guardrail #2: Ignore rows with 0 parsed punches across all columns before unmapped check
+      const unmappedEmployees: any[] = [];
+      let skippedZeroPunchUnmappedCount = 0;
+      for (const summary of parsedPunch.employeeSummaries) {
+        if (!empMap.has(summary.petpoojaEmpId)) {
+          if (summary.punchCount === 0) {
+            skippedZeroPunchUnmappedCount += 1;
+            continue;
+          }
+          unmappedEmployees.push({
+            petpoojaEmpId: summary.petpoojaEmpId,
+            employeeName: summary.employeeName,
+            department: summary.department,
+            designation: summary.designation,
+          });
+        }
+      }
+
+      if (unmappedEmployees.length > 0) {
+        return NextResponse.json(
+          {
+            error: 'UNMAPPED_EMPLOYEES',
+            message: `${unmappedEmployees.length} employees with punches in the Daily Punch Report are not mapped in Yatra.`,
+            unmappedCount: unmappedEmployees.length,
+            mappedCount: parsedPunch.nonZeroEmployeeCount - unmappedEmployees.length,
+            totalCount: parsedPunch.nonZeroEmployeeCount,
+            unmapped: unmappedEmployees,
+          },
+          { status: 422 }
+        );
+      }
+
+      const mappedPunches: any[] = [];
+      const mappedEmployeeIds = new Set<string>();
+      for (const p of parsedPunch.punches) {
+        const emp = empMap.get(p.petpoojaEmpId);
+        if (!emp || emp.is_attendance_exempt || emp.is_contractor_aggregate) continue;
+        mappedEmployeeIds.add(emp.id);
+        mappedPunches.push({
+          employee_id: emp.id,
+          petpooja_emp_id: p.petpoojaEmpId,
+          original_punch_at: p.originalPunchAt,
+          original_business_date: p.originalBusinessDate,
+          original_seq: p.originalSeq,
+          effective_punch_at: p.effectivePunchAt,
+          effective_business_date: p.effectiveBusinessDate,
+        });
+      }
+
+      const { data: rpcRes, error: rpcErr } = await admin.rpc('fn_import_daily_punch_report_atomic', {
+        p_batch: {
+          file_name: file.name,
+          file_checksum: parsedPunch.fileChecksum,
+          date_from: parsedPunch.dateFrom,
+          date_to: parsedPunch.dateTo,
+          covered_dates: parsedPunch.coveredDates,
+          employee_count: mappedEmployeeIds.size,
+          imported_by: caller.user.id,
+        },
+        p_punches: mappedPunches,
+      });
+
+      if (rpcErr || !rpcRes?.success) {
+        return NextResponse.json(
+          { error: `Daily Punch Report import failed: ${rpcErr?.message || 'unexpected response'}` },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        reportType: 'DAILY_PUNCH_REPORT',
+        isMultiDay: parsedPunch.coveredDates.length > 1,
+        businessDate: parsedPunch.dateTo,
+        dateFrom: parsedPunch.dateFrom,
+        dateTo: parsedPunch.dateTo,
+        coveredDates: parsedPunch.coveredDates,
+        importedDates: parsedPunch.coveredDates,
+        fileChecksum: parsedPunch.fileChecksum,
+        employeeCount: mappedEmployeeIds.size,
+        mappedCount: mappedPunches.length,
+        recordCount: mappedPunches.length,
+        totalPunches: mappedPunches.length,
+        insertedCount: Number(rpcRes.inserted_count || 0),
+        skippedExistingCount: Number(rpcRes.skipped_existing_count || 0),
+        skippedZeroPunchUnmappedCount,
+        batch: rpcRes.batch || null,
+        message: `Imported ${rpcRes.inserted_count || 0} new punches (${rpcRes.skipped_existing_count || 0} existing preserved) across ${parsedPunch.coveredDates.length} day(s).`,
+      });
+    }
 
     // 1. Parse buffer using Petpooja attendance parser (supports both single-day and multi-day exports)
     let parseResult;

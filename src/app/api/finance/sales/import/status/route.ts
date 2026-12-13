@@ -3,7 +3,11 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
 import { getTodayBusinessDate } from '@/lib/utils';
-import { computeCatchUpStatus, computeMultidayAuditCatchUp } from '@/lib/sales/petpooja-completeness';
+import {
+  computeCatchUpStatus,
+  computeMultidayAuditCatchUp,
+  computePunchReportCatchUp,
+} from '@/lib/sales/petpooja-completeness';
 
 export async function GET(request: NextRequest) {
   try {
@@ -33,8 +37,8 @@ export async function GET(request: NextRequest) {
 
     const admin = createAdminClient();
 
-    // Three parallel batched queries covering selected month, Catch-Up Daily (5), and Catch-Up Multi-Day Audit (5)
-    const [salesRes, attRes, multidayCovRes] = await Promise.all([
+    // Four parallel batched queries covering selected month, Catch-Up Daily (5), Audit (5), and Daily Punch coverage
+    const [salesRes, attRes, multidayCovRes, punchBatchesRes] = await Promise.all([
       admin
         .from('sales_import_batches')
         .select('id, report_type, business_date, file_name, record_count, total_net_sales, total_gross_sales, created_at, revision')
@@ -55,6 +59,11 @@ export async function GET(request: NextRequest) {
       admin
         .from('sales_multiday_coverage')
         .select('report_type, covered_through_date'),
+      admin
+        .from('attendance_punch_batches')
+        .select('covered_dates')
+        .order('date_to', { ascending: false })
+        .limit(200),
     ]);
 
     if (salesRes.error) {
@@ -123,6 +132,14 @@ export async function GET(request: NextRequest) {
       minSalesPast
     );
 
+    const coveredPunchDates: string[] = [];
+    for (const pb of punchBatchesRes.data || []) {
+      if (Array.isArray(pb.covered_dates)) {
+        for (const d of pb.covered_dates) coveredPunchDates.push(String(d).slice(0, 10));
+      }
+    }
+    const punchCatchUp = computePunchReportCatchUp(coveredPunchDates, todayStr, minSalesPast);
+
     return NextResponse.json({
       month,
       today: todayStr,
@@ -130,6 +147,7 @@ export async function GET(request: NextRequest) {
       monthAttendanceBatches: Array.from(monthAttMap.values()),
       catchUp,
       multidayCatchUp,
+      punchCatchUp,
     });
   } catch (err: any) {
     console.error('GET /api/finance/sales/import/status error:', err);

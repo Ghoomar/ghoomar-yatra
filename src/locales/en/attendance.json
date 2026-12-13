@@ -99,6 +99,13 @@
     "proceedImportAction": "Proceed with Import",
     "retrying": "Re-importing...",
     "noEmpPermNotice": "Staff creation permission (people.employees) is required to add/link employees here.",
+    "punchCatchUpFrom": "Punch Report: Start from {date} ({count} days pending)",
+    "punchCatchUpSingle": "Punch Report: Start from {date} (1 day pending)",
+    "punchCatchUpUpToDate": "Punch Report up to date (through {date})",
+    "detectedMasterBadge": "Attendance Master",
+    "detectedPunchBadge": "Daily Punch Report",
+    "punchImportedSummary": "{inserted} new punches imported ({skipped} existing preserved)",
+    "nonAttendanceRejected": "Unsupported file type in Attendance uploader. Upload Attendance Master or Daily Punch Report.",
     "history": {
       "title": "Petpooja Attendance Import Batches",
       "date": "Attendance Date",

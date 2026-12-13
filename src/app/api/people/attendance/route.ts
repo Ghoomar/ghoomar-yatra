@@ -3,7 +3,15 @@ import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
 import { hasPermission } from '@/lib/rbac';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTodayBusinessDate } from '@/lib/utils';
-import { computeArrivalDeltaMinutes } from '@/lib/petpooja/attendance-parser';
+import {
+  addCalendarDaysIso,
+  computeArrivalDeltaMinutes,
+  formatIsoToIstTime12h,
+} from '@/lib/petpooja/attendance-parser';
+import {
+  evaluateEmployeeDayDiscrepancies,
+  type PunchEventRecord,
+} from '@/lib/attendance/punch-reconciliation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,29 +31,59 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl ? request.nextUrl.searchParams : url.searchParams;
     const businessDate =
       searchParams.get('business_date') || searchParams.get('date') || getTodayBusinessDate();
+    const prevDate = addCalendarDaysIso(businessDate, -1);
+    const nextDate = addCalendarDaysIso(businessDate, 1);
 
-    // 1. Fetch attendance for this date
-    const { data: attData, error: attErr } = await admin
-      .from('attendance')
-      .select(
-        'id, employee_id, business_date, status, shift_multiplier, source, petpooja_emp_id, punch_in, punch_out, working_hours, break_hours, overtime_hours, notes, is_admin_override, original_status, original_shift_multiplier, original_punch_in, original_punch_out, original_working_hours, override_reason, overridden_by, overridden_at, scheduled_start_time, arrival_delta_minutes'
-      )
-      .eq('business_date', businessDate);
+    // 1. Fetch attendance + [D-1..D+1] punch events + batches in parallel (zero N+1)
+    const [attRes, batchesRes, punchBatchesRes, punchEventsRes] = await Promise.all([
+      admin
+        .from('attendance')
+        .select(
+          'id, employee_id, business_date, status, shift_multiplier, source, petpooja_emp_id, punch_in, punch_out, working_hours, break_hours, overtime_hours, notes, is_admin_override, ignore_break_gap, original_status, original_shift_multiplier, original_punch_in, original_punch_out, original_working_hours, override_reason, overridden_by, overridden_at, scheduled_start_time, arrival_delta_minutes'
+        )
+        .eq('business_date', businessDate),
+      admin
+        .from('attendance_import_batches')
+        .select('*')
+        .eq('business_date', businessDate)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1),
+      admin
+        .from('attendance_punch_batches')
+        .select('id, file_name, date_from, date_to, punch_count, inserted_count, created_at')
+        .contains('covered_dates', [businessDate])
+        .order('created_at', { ascending: false })
+        .limit(1),
+      admin
+        .from('attendance_punch_events')
+        .select('*')
+        .in('effective_business_date', [prevDate, businessDate, nextDate])
+        .order('effective_punch_at', { ascending: true })
+        .range(0, 4999),
+    ]);
 
-    if (attErr) {
-      return NextResponse.json({ error: attErr.message }, { status: 500 });
+    if (attRes.error) {
+      return NextResponse.json({ error: attRes.error.message }, { status: 500 });
     }
-
-    // 2. Fetch latest import batch for this date
-    const { data: batches } = await admin
-      .from('attendance_import_batches')
-      .select('*')
-      .eq('business_date', businessDate)
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
-      .limit(1);
-
+    const attData = attRes.data;
+    const batches = batchesRes.data;
     const batch = batches && batches.length > 0 ? batches[0] : null;
+    const punchBatch =
+      punchBatchesRes.data && punchBatchesRes.data.length > 0 ? punchBatchesRes.data[0] : null;
+
+    // Group punch events by employee_id -> effective_business_date
+    const punchesByEmpAndDate = new Map<string, Record<string, PunchEventRecord[]>>();
+    for (const ev of (punchEventsRes.data || []) as PunchEventRecord[]) {
+      let empDates = punchesByEmpAndDate.get(ev.employee_id);
+      if (!empDates) {
+        empDates = {};
+        punchesByEmpAndDate.set(ev.employee_id, empDates);
+      }
+      const dKey = String(ev.effective_business_date).slice(0, 10);
+      if (!empDates[dKey]) empDates[dKey] = [];
+      empDates[dKey].push(ev);
+    }
 
     // 3. Fetch active non-exempt employees PLUS non-exempt employees with attendance on this date
     const attEmpIds = (attData || []).map((a: any) => a.employee_id).filter(Boolean);
@@ -76,6 +114,7 @@ export async function GET(request: NextRequest) {
     let absentCount = 0;
     let totalMultiplier = 0;
     let reportedCount = 0;
+    let attentionCount = 0;
 
     const rows = (emps || []).map((emp: any) => {
       const existing = attMap.get(emp.id);
@@ -90,6 +129,42 @@ export async function GET(request: NextRequest) {
       else absentCount++;
 
       totalMultiplier += shiftMultiplier;
+
+      const empDatesMap = punchesByEmpAndDate.get(emp.id) || {};
+      const dayPunches = empDatesMap[businessDate] || [];
+      const hasBiometricPunches =
+        dayPunches.some((p) => p.origin_type === 'biometric') ||
+        existing?.source === 'petpooja_biometric' ||
+        Boolean(existing?.original_punch_in || existing?.original_punch_out);
+      const isAdjusted =
+        Boolean(existing?.is_admin_override) ||
+        dayPunches.some(
+          (p) =>
+            p.origin_type === 'admin_manual' ||
+            p.is_time_edited ||
+            p.is_date_reassigned ||
+            p.punch_status !== 'active'
+        );
+
+      const sourceDisplayMode =
+        hasBiometricPunches && isAdjusted
+          ? 'biometric_adjusted'
+          : isAdjusted
+          ? 'admin_manual'
+          : hasBiometricPunches || source === 'petpooja_biometric'
+          ? 'petpooja_biometric'
+          : 'unrecorded';
+
+      const evalRes = evaluateEmployeeDayDiscrepancies({
+        targetDate: businessDate,
+        punchesByDate: empDatesMap,
+        masterRecord: existing || null,
+      });
+      if (evalRes.issueCount > 0) attentionCount++;
+
+      const activeDayTimes = dayPunches
+        .filter((p) => p.punch_status === 'active')
+        .map((p) => formatIsoToIstTime12h(p.effective_punch_at));
 
       const shiftObj = Array.isArray(emp.assigned_shift) ? emp.assigned_shift[0] : emp.assigned_shift;
       const scheduledStartTime = existing?.scheduled_start_time || shiftObj?.start_time || null;
@@ -120,8 +195,10 @@ export async function GET(request: NextRequest) {
         break_hours: existing?.break_hours || null,
         overtime_hours: existing ? Number(existing.overtime_hours || 0) : 0,
         source,
+        source_display_mode: sourceDisplayMode,
         notes: existing?.notes || null,
         is_admin_override: Boolean(existing?.is_admin_override),
+        ignore_break_gap: Boolean(existing?.ignore_break_gap),
         original_status: existing?.original_status || null,
         original_shift_multiplier:
           existing?.original_shift_multiplier !== null && existing?.original_shift_multiplier !== undefined
@@ -132,6 +209,16 @@ export async function GET(request: NextRequest) {
         original_working_hours: existing?.original_working_hours || null,
         override_reason: existing?.override_reason || null,
         overridden_at: existing?.overridden_at || null,
+        punch_summary: {
+          activeCount: evalRes.metrics.activeCount,
+          ignoredCount: evalRes.metrics.ignoredCount,
+          deletedCount: evalRes.metrics.deletedCount,
+          hasBiometricPunches,
+          previewTimes: activeDayTimes,
+          issues: evalRes.issues,
+          issueCodes: evalRes.issueCodes,
+          issueCount: evalRes.issueCount,
+        },
       };
     });
 
@@ -144,6 +231,7 @@ export async function GET(request: NextRequest) {
       isReported: reportedCount > 0,
       isBiometric: Boolean(batch || attData?.some((a: any) => a.source === 'petpooja_biometric')),
       batch: batch || null,
+      punchBatch,
       stats: {
         totalEmployees: rows.length,
         reportedCount,
@@ -151,6 +239,7 @@ export async function GET(request: NextRequest) {
         hdCount,
         absentCount,
         totalMultiplier: finalTotalMultiplier,
+        attentionCount,
       },
       rows,
     });

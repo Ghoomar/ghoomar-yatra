@@ -171,6 +171,8 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
           return t('finance.sales.import.reportTypes.kotItemwise');
         case 'ATTENDANCE_MASTER':
           return t('finance.sales.import.queue.detectedTypes.ATTENDANCE_MASTER');
+        case 'DAILY_PUNCH_REPORT':
+          return t('finance.sales.import.queue.detectedTypes.DAILY_PUNCH_REPORT');
         case 'COMPLIMENTARY_ORDERS':
           return t('finance.sales.import.queue.detectedTypes.COMPLIMENTARY_ORDERS');
         case 'DISCOUNTED_ORDERS':
@@ -220,7 +222,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
             prev.map((q) => {
               if (q.id !== item.id) return q;
               const noAttPerm =
-                detected.reportType === 'ATTENDANCE_MASTER' && !canImportAttendance;
+                detected.category === 'attendance' && !canImportAttendance;
               return {
                 ...q,
                 detecting: false,
@@ -300,7 +302,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
         });
       }
 
-      if (resolvedType === 'ATTENDANCE_MASTER' && !canImportAttendance) {
+      if (resolvedCategory === 'attendance' && !canImportAttendance) {
         updateItem(item.id, {
           status: 'permission_denied',
           detailText: t('finance.sales.import.queue.attendanceNoPerm'),
@@ -398,6 +400,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
 
           const dates: string[] = data.importedDates || (data.businessDate ? [data.businessDate] : []);
           const rangeText = formatDateRangeShort(dates, shortLocale);
+          const isDailyPunch = data.reportType === 'DAILY_PUNCH_REPORT';
           updateItem(item.id, {
             status: 'imported',
             importedDates: dates,
@@ -410,9 +413,14 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                 : t('finance.sales.import.queue.statuses.importedSingle', {
                     date: rangeText || data.businessDate,
                   }),
-            detailText: t('finance.sales.import.recordsCount', {
-              count: data.mappedCount ?? data.recordCount ?? 0,
-            }),
+            detailText: isDailyPunch
+              ? t('attendance.import.punchImportedSummary', {
+                  inserted: data.insertedCount ?? 0,
+                  skipped: data.skippedExistingCount ?? 0,
+                })
+              : t('finance.sales.import.recordsCount', {
+                  count: data.mappedCount ?? data.recordCount ?? 0,
+                }),
           });
           return true;
         }

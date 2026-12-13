@@ -582,3 +582,78 @@ export function partitionDatesByExisting(
   return { existingDates: existing, missingDates: missing };
 }
 
+export interface PunchReportCatchUpStatus {
+  earliestMissingDate: string | null;
+  missingCount: number;
+  latestCoveredDate: string | null;
+  upToDateThrough: string | null;
+  isUpToDate: boolean;
+  coveredDaysCount: number;
+}
+
+/**
+ * Computes Catch-Up Start From Date & pending day count for Attendo's Daily Punch Report
+ * without affecting the 5/5 daily sales + attendance calendar contract.
+ */
+export function computePunchReportCatchUp(
+  coveredDates: Iterable<string>,
+  todayStr: string = getTodayBusinessDate(),
+  fallbackStartDate?: string | null,
+  maxLookbackDays: number = 180
+): PunchReportCatchUpStatus {
+  const yesterday = shiftIsoDateUtc(todayStr, -1);
+  const lookbackFloor = shiftIsoDateUtc(yesterday, -Math.max(1, maxLookbackDays));
+
+  const pastDates = new Set<string>();
+  let latestCoveredDate: string | null = null;
+  let minCoveredPast: string | null = null;
+
+  for (const raw of coveredDates) {
+    const d = String(raw || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    if (!latestCoveredDate || d > latestCoveredDate) latestCoveredDate = d;
+    if (d <= yesterday) {
+      pastDates.add(d);
+      if (!minCoveredPast || d < minCoveredPast) minCoveredPast = d;
+    }
+  }
+
+  let startFloor =
+    minCoveredPast ||
+    (fallbackStartDate && /^\d{4}-\d{2}-\d{2}$/.test(fallbackStartDate) && fallbackStartDate <= yesterday
+      ? fallbackStartDate
+      : `${yesterday.slice(0, 7)}-01`);
+
+  if (startFloor < lookbackFloor) startFloor = lookbackFloor;
+  if (startFloor > yesterday) {
+    return {
+      earliestMissingDate: null,
+      missingCount: 0,
+      latestCoveredDate,
+      upToDateThrough: latestCoveredDate,
+      isUpToDate: true,
+      coveredDaysCount: pastDates.size,
+    };
+  }
+
+  let earliestMissingDate: string | null = null;
+  let missingCount = 0;
+  let cur = startFloor;
+  while (cur <= yesterday) {
+    if (!pastDates.has(cur)) {
+      if (!earliestMissingDate) earliestMissingDate = cur;
+      missingCount += 1;
+    }
+    cur = shiftIsoDateUtc(cur, 1);
+  }
+
+  return {
+    earliestMissingDate,
+    missingCount,
+    latestCoveredDate,
+    upToDateThrough: missingCount === 0 ? latestCoveredDate || yesterday : null,
+    isUpToDate: missingCount === 0,
+    coveredDaysCount: pastDates.size,
+  };
+}
+
