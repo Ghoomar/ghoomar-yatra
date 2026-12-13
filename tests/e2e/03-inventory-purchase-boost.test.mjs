@@ -166,7 +166,7 @@ test('Standard unit conversions auto-lock accurately and nested packaging resolv
   ]);
   assert.equal(updatedTree.get('pkg-box')?.effectiveSize, 10800);
 
-  // Unified getItemPurchaseUnits surfaces base g, standard kg, Bottle, and nested Box
+  // Unified getItemPurchaseUnits surfaces demoted base g, standard kg, Bottle, and nested Box
   const opts = pu.getItemPurchaseUnits(
     { id: 'item-1', unit_id: 'u-g' },
     units,
@@ -174,7 +174,12 @@ test('Standard unit conversions auto-lock accurately and nested packaging resolv
     'en'
   );
   const keys = opts.map((o) => o.label);
-  assert.ok(keys.includes('g'));
+  const baseOpt = opts.find((o) => o.kind === 'base');
+  assert.ok(baseOpt);
+  assert.equal(baseOpt.label, 'g (Base unit)');
+  assert.equal(baseOpt.shortSymbol, 'g');
+  assert.equal(baseOpt.tier, 'base');
+  assert.equal(baseOpt.factorToBase, 1);
   assert.ok(keys.some((k) => k.includes('Kilogram')));
   assert.ok(keys.some((k) => k.includes('Bottle (850 g)')));
   const boxOpt = opts.find((o) => o.packagingUnitId === 'pkg-box');
