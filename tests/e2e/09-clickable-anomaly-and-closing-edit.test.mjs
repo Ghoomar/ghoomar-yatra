@@ -670,6 +670,25 @@ test('PGlite (PG 17): Double-run idempotency of Migrations A & B + full closing-
   alooLoc = (await db.query(`SELECT quantity FROM public.item_location_stocks WHERE item_id = $1 AND location_id = $2`, [alooId, locStoreId])).rows[0];
   assert.equal(Number(alooLoc.quantity), 90, 'Moving post-closing bill back to pre-closing must remove 10 from live stock (100 -> 90)');
 
+  // C2b. Multiple purchase RPC calls inside the SAME transaction must not collide on temp tables
+  await db.query('BEGIN');
+  try {
+    await db.query(
+      `SELECT public.edit_purchase_invoice($1, $2, '2026-11-20'::date, 'CROSS-1', null, $3::jsonb, $4)`,
+      [crossBillId, vendorId, JSON.stringify([{ item_id: alooId, unit_id: unitKgId, quantity: 12, rate: 11, total_amount: 132 }]), adminUserId]
+    );
+    await db.query(
+      `SELECT public.edit_purchase_invoice($1, $2, '2026-11-20'::date, 'CROSS-1', null, $3::jsonb, $4)`,
+      [crossBillId, vendorId, JSON.stringify([{ item_id: alooId, unit_id: unitKgId, quantity: 10, rate: 11, total_amount: 110 }]), adminUserId]
+    );
+    await db.query(`SELECT public.cancel_purchase_invoice($1, 'Cleanup crossBill in same tx', $2)`, [crossBillId, adminUserId]);
+    await db.query(`SELECT public.delete_purchase_invoice($1, $2)`, [crossBillId, adminUserId]);
+    await db.query('COMMIT');
+  } catch (e) {
+    await db.query('ROLLBACK');
+    throw e;
+  }
+
   // C3. Location-mismatch movement edit: old movement at locBarId (uncovered by Store closing), edited to locStoreId (covered by Nov closing)
   const locMisBillId = randomUUID();
   await db.query(

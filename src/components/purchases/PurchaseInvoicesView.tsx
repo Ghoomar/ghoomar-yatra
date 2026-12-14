@@ -66,6 +66,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     anomaliesByPurchaseId: {},
   });
   const historyCardRef = useRef<HTMLElement | null>(null);
+  const pendingScrollToHistoryRef = useRef(false);
   const [page,setPage] = useState(0);
   const [expanded,setExpanded] = useState('');
   const [rows,setRows] = useState<Row[]>([]);
@@ -79,7 +80,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
   const rawUnit = item?.unit?.symbol || '';
   const rawUnitHi = item?.unit?.symbol_hi || null;
   const itemDisplay = item ? formatInventoryItemDisplay(item, { locale }) : null;
-  const shownColumns = item ? historyColumns : columns;
+  const shownColumns = itemId ? historyColumns : columns;
   const labelFor = (key:string) => t(['qty','rate','lineTotal'].includes(key) ? `purchases.invoices.${key}` : `purchases.invoices.table.${key}`);
   const period = useMemo(() => purchasePeriod(query,getTodayBusinessDate()),[query]);
   const searchKey = JSON.stringify([itemId, vendorId, status, anomaliesOnly, anomalyStats.anomalousPurchaseIds.length, period, query, sort.field, sort.ascending, page, revision]);
@@ -116,14 +117,36 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     setQuery('');
     setPage(0);
     setExpanded('');
-    if (shouldScroll) {
-      requestAnimationFrame(() => {
-        setTimeout(() => {
-          historyCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 40);
-      });
+    if (initialItemId && targetItemId !== initialItemId) {
+      onClearItemIdUrl?.();
     }
-  }, [onVendorFilterChange]);
+    if (shouldScroll) {
+      if (historyCardRef.current) {
+        pendingScrollToHistoryRef.current = false;
+        const node = historyCardRef.current;
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 40);
+        });
+      } else {
+        pendingScrollToHistoryRef.current = true;
+      }
+    }
+  }, [onVendorFilterChange, initialItemId, onClearItemIdUrl]);
+
+  useEffect(() => {
+    if (!pendingScrollToHistoryRef.current) return;
+    if (!item && !vendor) return;
+    const node = historyCardRef.current;
+    if (!node) return;
+    pendingScrollToHistoryRef.current = false;
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    });
+  }, [item, vendor, itemId]);
 
   useEffect(() => {
     if (!initialItemId) return;
@@ -408,7 +431,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
                 return null;
               })()}</td>
             <td className="p-1 font-medium"><button onClick={()=>select(row.vendor_id,'vendor')}>{locale==='hi' && row.vendor_name_hi || row.vendor_name}</button></td>
-            <td className="p-1">{formatDisplayDate(row.purchase_date,locale)}</td>{item ? <>{[[labelFor('qty'),formatSmartQty(row.quantity || 0,rawUnit,locale,rawUnitHi)],[labelFor('rate'),formatSmartRate(row.rate || 0,rawUnit,locale,{forQty:row.quantity || 0,unitSymbolHi:rawUnitHi})],[labelFor('lineTotal'),formatINR(row.line_amount)]].map(([label,value])=><td key={label} className="p-1 tabular-nums"><small className="block text-stone-500 xl:hidden">{label}</small>{value}</td>)}</> : <><td className="p-1">{row.item_count} {t(row.item_count===1?'purchases.bills.singleItem':'purchases.bills.multipleItems')}</td>
+            <td className="p-1">{formatDisplayDate(row.purchase_date,locale)}</td>{itemId ? <>{[[labelFor('qty'),formatSmartQty(row.quantity || 0,rawUnit,locale,rawUnitHi)],[labelFor('rate'),formatSmartRate(row.rate || 0,rawUnit,locale,{forQty:row.quantity || 0,unitSymbolHi:rawUnitHi})],[labelFor('lineTotal'),formatINR(row.line_amount)]].map(([label,value])=><td key={label} className="p-1 tabular-nums"><small className="block text-stone-500 xl:hidden">{label}</small>{value}</td>)}</> : <><td className="p-1">{row.item_count} {t(row.item_count===1?'purchases.bills.singleItem':'purchases.bills.multipleItems')}</td>
             {numbers.map((n,i)=><td key={i} className="p-1 font-semibold tabular-nums"><small className="block font-normal text-stone-500 xl:hidden">{t(`purchases.invoices.table.${columns[i+4][1]}`)}</small>{formatINR(n)}</td>)}
             <td className="p-1"><span className="rounded bg-stone-100 px-1.5 py-1">{t(`purchases.bills.${row.payment_status==='cancelled'?'cancelledBadge':row.payment_status}`)}</span></td></>}
           </tr>

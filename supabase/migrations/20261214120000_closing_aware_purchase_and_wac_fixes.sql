@@ -565,6 +565,11 @@ BEGIN
     v_old_date := COALESCE(v_header.purchase_date, v_header.business_date);
     v_new_date := p_purchase_date;
 
+    DROP TABLE IF EXISTS pg_temp.tmp_edit_sides;
+    DROP TABLE IF EXISTS pg_temp.tmp_live_deltas;
+    DROP TABLE IF EXISTS pg_temp.tmp_vendor_item_pairs;
+    DROP TABLE IF EXISTS pg_temp.tmp_closing_targets;
+
     CREATE TEMP TABLE tmp_edit_sides (
         side TEXT NOT NULL, -- 'old' or 'new'
         item_id UUID NOT NULL,
@@ -894,6 +899,8 @@ BEGIN
 
     v_eff_date := COALESCE(v_header.purchase_date, v_header.business_date);
 
+    DROP TABLE IF EXISTS pg_temp.tmp_cancel_req;
+
     CREATE TEMP TABLE tmp_cancel_req (
         item_id UUID NOT NULL,
         location_id UUID NOT NULL,
@@ -1091,6 +1098,9 @@ BEGIN
     LOCK TABLE public.stock_movements, public.item_location_stocks IN SHARE ROW EXCLUSIVE MODE;
 
     v_eff_date := COALESCE(v_header.purchase_date, v_header.business_date);
+
+    DROP TABLE IF EXISTS pg_temp.tmp_del_items;
+    DROP TABLE IF EXISTS pg_temp.tmp_del_loc_req;
 
     CREATE TEMP TABLE tmp_del_items ON COMMIT DROP AS
     SELECT DISTINCT item_id FROM public.purchase_lines WHERE purchase_id = p_purchase_id;

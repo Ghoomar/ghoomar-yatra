@@ -84,6 +84,7 @@ function PurchasesContent() {
     setActiveView(view);
     const params = new URLSearchParams(window.location.search);
     params.set('view', view);
+    if (view !== 'invoices') params.delete('itemId');
     router.replace(`/finance/purchases?${params.toString()}`, { scroll: false });
   };
 
