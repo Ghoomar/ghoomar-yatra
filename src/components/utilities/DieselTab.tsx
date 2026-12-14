@@ -57,8 +57,8 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
   const [todayConsumptionLiters, setTodayConsumptionLiters] = useState<number>(0);
   const [todayConsumptionValue, setTodayConsumptionValue] = useState<number>(0);
 
-  // Form Mode: refill vs purchase vs log
-  const [mode, setMode] = useState<'refill' | 'purchase' | 'log'>('refill');
+  // Form Mode: log (default) vs refill vs purchase
+  const [mode, setMode] = useState<'refill' | 'purchase' | 'log'>('log');
 
   // Generator Refill Form State
   const [refillLiters, setRefillLiters] = useState<string>('');
@@ -166,24 +166,17 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
     }
   }, [supabase, businessDate, setMessage, t]);
 
-  // Load Generator Diagnostic Logs
+  // Load recent 30 Generator Diagnostic Logs across all dates (newest first)
   const loadGenLogs = useCallback(async () => {
     try {
-      const [todayLogsRes, priorLogRes] = await Promise.all([
-        supabase
-          .from('generator_diagnostic_logs')
-          .select('*')
-          .eq('business_date', businessDate)
-          .order('recorded_at', { ascending: false }),
-        supabase
-          .from('generator_diagnostic_logs')
-          .select('*')
-          .order('recorded_at', { ascending: false })
-          .limit(1),
-      ]);
+      const recentLogsRes = await supabase
+        .from('generator_diagnostic_logs')
+        .select('*')
+        .order('recorded_at', { ascending: false })
+        .limit(30);
 
-      if (todayLogsRes.error) {
-        const err = todayLogsRes.error;
+      if (recentLogsRes.error) {
+        const err = recentLogsRes.error;
         if (
           err.code === '42P01' ||
           err.code === 'PGRST205' ||
@@ -198,18 +191,14 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
         throw err;
       }
 
-      setGenLogs((todayLogsRes.data as GeneratorDiagnosticLog[]) || []);
+      const rows = (recentLogsRes.data as GeneratorDiagnosticLog[]) || [];
+      setGenLogs(rows);
       setMigrationPending(false);
-
-      if (priorLogRes.data && priorLogRes.data.length > 0) {
-        setLatestPriorLog(priorLogRes.data[0] as GeneratorDiagnosticLog);
-      } else {
-        setLatestPriorLog(null);
-      }
+      setLatestPriorLog(rows.length > 0 ? rows[0] : null);
     } catch (err) {
       console.error('Failed to load generator diagnostic logs:', err);
     }
-  }, [supabase, businessDate]);
+  }, [supabase]);
 
   useEffect(() => {
     loadDieselData();
@@ -1254,9 +1243,9 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
                     {t('finance.utilities.dieselTab.genLogsTitle') || 'Generator Diagnostic Logs'}
                   </div>
                   <div className="text-[11px] text-stone-400">
-                    {genLogs.length === 1
-                      ? (t('finance.utilities.dieselTab.oneLogRecorded') || '1 log entry for today')
-                      : (t('finance.utilities.dieselTab.logsCount', { count: genLogs.length }) || `${genLogs.length} log entries for today`)}
+                    {genLogs.length === 0
+                      ? t('finance.utilities.dieselTab.recentLogsEmpty')
+                      : t('finance.utilities.dieselTab.recentLogsSubtitle', { count: genLogs.length })}
                   </div>
                 </div>
                 <Badge variant={genLogs.length > 0 ? 'success' : 'outline'} className="text-[10px]">
@@ -1269,7 +1258,7 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
                   <div className="py-8 px-4 text-center text-stone-400 text-xs space-y-1.5">
                     <Zap className="h-7 w-7 mx-auto text-stone-300" />
                     <div className="font-semibold text-stone-600">
-                      {t('finance.utilities.dieselTab.noGenLogs') || 'No generator logs recorded for today yet.'}
+                      {t('finance.utilities.dieselTab.noGenLogs') || 'No generator logs recorded yet.'}
                     </div>
                     <div className="text-[11px] text-stone-400">
                       {t('finance.utilities.dieselTab.noGenLogsSub') ||
@@ -1281,9 +1270,14 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
                     {/* Mobile View: Scannable compact cards */}
                     <div className="divide-y divide-stone-100 md:hidden">
                       {genLogs.map((log) => {
-                        const timeFormatted = new Date(log.recorded_at).toLocaleTimeString(
+                        const dt = new Date(log.recorded_at);
+                        const dateFormatted = dt.toLocaleDateString(
                           locale === 'hi' ? 'hi-IN' : 'en-IN',
-                          { hour: 'numeric', minute: '2-digit', hour12: true }
+                          { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }
+                        );
+                        const timeFormatted = dt.toLocaleTimeString(
+                          locale === 'hi' ? 'hi-IN' : 'en-IN',
+                          { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }
                         );
                         const fuelPillClass =
                           log.fuel_level_pct < 20
@@ -1294,12 +1288,12 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
 
                         return (
                           <div key={log.id} className="p-3 space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-xs text-stone-900 flex items-center gap-1.5">
-                                <Clock className="h-3.5 w-3.5 text-amber-600" />
-                                <span>{timeFormatted}</span>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-xs text-stone-900 flex items-center gap-1.5 min-w-0">
+                                <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                <span className="truncate">{dateFormatted} · {timeFormatted}</span>
                               </span>
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black font-mono border ${fuelPillClass}`}>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black font-mono border shrink-0 ${fuelPillClass}`}>
                                 {t('finance.utilities.dieselTab.fuelBadge', { pct: log.fuel_level_pct }) || `${log.fuel_level_pct}% Fuel`}
                               </span>
                             </div>
@@ -1340,7 +1334,7 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
                       <table className="w-full text-left">
                         <thead>
                           <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                            <th className="py-2.5 px-3">{t('finance.utilities.colTime') || 'Time'}</th>
+                            <th className="py-2.5 px-3">{t('finance.utilities.dieselTab.colDateTime') || 'Date & Time'}</th>
                             <th className="py-2.5 px-3 text-right">{t('finance.utilities.dieselTab.colRuntime') || 'Runtime'}</th>
                             <th className="py-2.5 px-3 text-right">{t('finance.utilities.dieselTab.colStarts') || 'Total Starts'}</th>
                             <th className="py-2.5 px-3 text-center">{t('finance.utilities.dieselTab.colFuel') || 'Fuel Level'}</th>
@@ -1350,9 +1344,14 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
                         </thead>
                         <tbody className="divide-y divide-stone-100">
                           {genLogs.map((log) => {
-                            const timeFormatted = new Date(log.recorded_at).toLocaleTimeString(
+                            const dt = new Date(log.recorded_at);
+                            const dateFormatted = dt.toLocaleDateString(
                               locale === 'hi' ? 'hi-IN' : 'en-IN',
-                              { hour: 'numeric', minute: '2-digit', hour12: true }
+                              { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }
+                            );
+                            const timeFormatted = dt.toLocaleTimeString(
+                              locale === 'hi' ? 'hi-IN' : 'en-IN',
+                              { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }
                             );
                             const fuelPillClass =
                               log.fuel_level_pct < 20
@@ -1364,7 +1363,9 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
                             return (
                               <tr key={log.id} className="hover:bg-stone-50/80 transition-colors">
                                 <td className="py-2 px-3 text-stone-700 whitespace-nowrap font-medium">
-                                  {timeFormatted}
+                                  <span className="font-semibold text-stone-900">{dateFormatted}</span>
+                                  <span className="text-stone-400 mx-1">·</span>
+                                  <span className="text-stone-600">{timeFormatted}</span>
                                 </td>
                                 <td className="py-2 px-3 text-right font-mono font-bold text-stone-900">
                                   {log.runtime_hours}h {log.runtime_minutes}m

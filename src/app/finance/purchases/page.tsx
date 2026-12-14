@@ -38,6 +38,8 @@ import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import { loadPurchaseDraft, formatDraftRelativeTime, type PurchaseInvoiceDraft } from '@/lib/purchases/draft';
+import { PurchaseMonthlyHeader } from '@/components/purchases/PurchaseMonthlyHeader';
+import type { MonthlyPurchaseAnalytics } from '@/lib/purchases/monthly-analytics';
 
 function PurchasesContent() {
   const { t, locale } = useI18n();
@@ -50,9 +52,6 @@ function PurchasesContent() {
   const supabase = createClient();
   const router = useRouter();
   const searchParams = useSearchParams();
-
-  // Mobile KPI expansion toggle
-  const [isMobileKpiExpanded, setIsMobileKpiExpanded] = useState(false);
 
   // Active view tab state (synchronized with URL query param `?view=invoices` / `?view=vendors` / `?view=requests`)
   const urlView = searchParams.get('view');
@@ -96,6 +95,10 @@ function PurchasesContent() {
   const [usage30dMap, setUsage30dMap] = useState<Record<string, number>>({});
 
   const [loading, setLoading] = useState(true);
+  const [monthlyAnalytics, setMonthlyAnalytics] = useState<MonthlyPurchaseAnalytics | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [activeRankingVendorId, setActiveRankingVendorId] = useState('');
+  const [vendorOverride, setVendorOverride] = useState<{ vendorId: string; nonce: number } | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
 
   // Vendor Modals
@@ -303,11 +306,13 @@ function PurchasesContent() {
       setCategories(catData || []);
       setUnits(unitData || []);
 
-      // Fetch purchase requests and approval settings
+      // Fetch purchase requests, approval settings, and current-month analytics
       try {
-        const [reqRes, setRes] = await Promise.all([
+        setAnalyticsLoading(true);
+        const [reqRes, setRes, analyticsRes] = await Promise.all([
           fetch('/api/finance/purchase-requests'),
           fetch('/api/finance/purchase-approval-settings'),
+          fetch('/api/finance/purchases/analytics', { cache: 'no-store' }),
         ]);
         if (reqRes.ok) {
           const reqJson = await reqRes.json();
@@ -320,8 +325,16 @@ function PurchasesContent() {
           const setJson = await setRes.json();
           setPolicySettings(setJson.settings || null);
         }
+        if (analyticsRes.ok) {
+          const analyticsJson = await analyticsRes.json();
+          if (analyticsJson?.analytics) {
+            setMonthlyAnalytics(analyticsJson.analytics);
+          }
+        }
       } catch (reqErr) {
         console.warn('Could not load purchase requests:', reqErr);
+      } finally {
+        setAnalyticsLoading(false);
       }
 
       setInvoiceCount(billCount || 0);
@@ -415,23 +428,6 @@ function PurchasesContent() {
       setDeleteInvoiceLoading(false);
     }
   };
-
-  // Aggregate high-level summary KPIs
-  const totalOutstanding = useMemo(() => {
-    return vendors.reduce((acc, v) => acc + (Number(v.outstanding_balance) || 0), 0);
-  }, [vendors]);
-
-  const totalPurchasesAllTime = useMemo(() => {
-    return vendors.reduce((acc, v) => acc + (Number(v.total_purchased) || 0), 0);
-  }, [vendors]);
-
-  const totalPaidAllTime = useMemo(() => {
-    return vendors.reduce((acc, v) => acc + (Number(v.total_paid) || 0), 0);
-  }, [vendors]);
-
-  const activeVendorsCount = useMemo(() => {
-    return vendors.filter((v) => v.is_active !== false).length;
-  }, [vendors]);
 
   // Vendor actions
   const handleOpenEditModal = (vendorSummary: VendorOutstandingSummary) => {
@@ -715,101 +711,20 @@ function PurchasesContent() {
         </div>
       </div>
 
-      {/* KPI Summary Cards: Mobile Collapsible Slim Bar (< md) & Desktop 4-Card Grid (md+) */}
-      {(() => {
-        const paidPercentage = totalPurchasesAllTime > 0
-          ? Math.min(100, Math.round((totalPaidAllTime / totalPurchasesAllTime) * 100))
-          : 0;
-        return (
-          <>
-            {/* Mobile Collapsible Slim Balance Card (< md) */}
-            <Card
-              onClick={() => setIsMobileKpiExpanded(!isMobileKpiExpanded)}
-              className="md:hidden p-3.5 cursor-pointer bg-white border border-stone-200/80 shadow-xs hover:border-amber-300 transition-all select-none"
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] font-medium text-stone-500 uppercase tracking-wider block">
-                    {t('purchases.bills.outstanding')}
-                  </span>
-                  <span className="text-xl font-bold text-rose-600">
-                    {formatINR(totalOutstanding)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-stone-500 font-medium">
-                    {paidPercentage}% {t('purchases.bills.settled')}
-                  </span>
-                  <div className={`text-stone-400 transform transition-transform duration-200 ${isMobileKpiExpanded ? 'rotate-180' : ''}`}>
-                    <ChevronDown className="h-4 w-4" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Thin Paid Progress Bar */}
-              <div className="w-full bg-stone-100 rounded-full h-1.5 mt-2.5 overflow-hidden">
-                <div
-                  className="bg-emerald-500 h-1.5 rounded-full transition-all duration-300"
-                  style={{ width: `${paidPercentage}%` }}
-                />
-              </div>
-
-              {/* Expanded Details */}
-              {isMobileKpiExpanded && (
-                <div className="grid grid-cols-2 gap-3 pt-3 mt-3 border-t border-stone-100">
-                  <div>
-                    <span className="text-[11px] text-stone-500 block truncate">
-                      {t('purchases.kpi.totalPurchased')}
-                    </span>
-                    <span className="text-sm font-bold text-stone-900 truncate block mt-0.5">
-                      {formatINR(totalPurchasesAllTime)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] text-stone-500 block truncate">
-                      {t('purchases.kpi.totalPaid')}
-                    </span>
-                    <span className="text-sm font-bold text-emerald-700 truncate block mt-0.5">
-                      {formatINR(totalPaidAllTime)}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </Card>
-
-            {/* Desktop 4 KPI Summary Cards (md+) */}
-            <div className="hidden md:grid md:grid-cols-4 gap-4">
-              <Card className="p-4 sm:p-5 min-w-0 overflow-hidden">
-                <CardDescription className="truncate">{t('purchases.bills.outstanding')}</CardDescription>
-                <div className="text-xl sm:text-2xl font-bold text-rose-600 mt-1 truncate">
-                  {formatINR(totalOutstanding)}
-                </div>
-              </Card>
-
-              <Card className="p-4 sm:p-5 min-w-0 overflow-hidden">
-                <CardDescription className="truncate">{t('purchases.kpi.totalPurchased')}</CardDescription>
-                <div className="text-xl sm:text-2xl font-bold text-stone-900 mt-1 truncate">
-                  {formatINR(totalPurchasesAllTime)}
-                </div>
-              </Card>
-
-              <Card className="p-4 sm:p-5 min-w-0 overflow-hidden">
-                <CardDescription className="truncate">{t('purchases.kpi.totalPaid')}</CardDescription>
-                <div className="text-xl sm:text-2xl font-bold text-emerald-700 mt-1 truncate">
-                  {formatINR(totalPaidAllTime)}
-                </div>
-              </Card>
-
-              <Card className="p-4 sm:p-5 min-w-0 overflow-hidden">
-                <CardDescription className="truncate">{t('purchases.bills.activeVendors')}</CardDescription>
-                <div className="text-xl sm:text-2xl font-bold text-stone-900 mt-1 truncate">
-                  {activeVendorsCount}
-                </div>
-              </Card>
-            </div>
-          </>
-        );
-      })()}
+      {/* Current-Month Purchase Header, 7-Day Trend Chart & Vendor Purchase Ranking */}
+      <PurchaseMonthlyHeader
+        analytics={monthlyAnalytics}
+        loading={analyticsLoading}
+        selectedVendorId={activeRankingVendorId}
+        onSelectVendor={(vId) => {
+          const nextId = activeRankingVendorId === vId ? '' : vId;
+          setActiveRankingVendorId(nextId);
+          setVendorOverride({ vendorId: nextId, nonce: Date.now() });
+          if (activeView !== 'invoices') {
+            handleViewChange('invoices');
+          }
+        }}
+      />
 
       {/* Alert Messages */}
       {message && (
@@ -906,6 +821,8 @@ function PurchasesContent() {
         <PurchaseInvoicesView
           items={items} aliasesMap={itemAliasesMap} groups={groups} vendors={vendors} revision={invoiceRevision}
           loading={loading}
+          selectedVendorOverride={vendorOverride}
+          onVendorFilterChange={setActiveRankingVendorId}
           onRefresh={loadData}
           onNewInvoice={() => {
             setEditingInvoice(null);

@@ -8,6 +8,10 @@ import { SimpleSelect } from '@/components/ui/Select';
 import { formatDisplayDate } from '@/components/ui/DatePicker';
 import { createClient } from '@/lib/supabase/client';
 import { formatNumber, formatINR } from '@/lib/utils';
+import {
+  computeHistoricalDailyKvahAvg,
+  validateMeterReadingSubmission,
+} from '@/lib/utilities/meter-validation';
 import { useI18n } from '@/lib/i18n/context';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
@@ -39,6 +43,7 @@ interface ElectricityTabProps {
   businessDate: string;
   meters: any[];
   readings: any[];
+  recentReadings?: any[];
   selectedMeterId: string;
   setSelectedMeterId: (id: string) => void;
   onRefresh: () => void;
@@ -58,6 +63,7 @@ export function ElectricityTab({
   businessDate,
   meters,
   readings,
+  recentReadings,
   selectedMeterId,
   setSelectedMeterId,
   onRefresh,
@@ -75,6 +81,7 @@ export function ElectricityTab({
   const [isReset, setIsReset] = useState(false);
   const [notes, setNotes] = useState('');
   const [showOptionalFields, setShowOptionalFields] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [costPerUnit, setCostPerUnit] = useState<number>(10.0);
   const [latestPriorReading, setLatestPriorReading] = useState<number | null>(null);
@@ -230,6 +237,24 @@ export function ElectricityTab({
     if (!selectedMeter?.id) return [];
     return readings.filter((r) => r.meter_id === selectedMeter.id);
   }, [readings, selectedMeter?.id]);
+
+  const recentMeterReadings = useMemo(() => {
+    if (!selectedMeter?.id) return [];
+    const source = recentReadings ?? readings;
+    return source
+      .filter((r) => r.meter_id === selectedMeter.id)
+      .slice()
+      .sort(
+        (a, b) =>
+          new Date(b.reading_timestamp).getTime() - new Date(a.reading_timestamp).getTime()
+      )
+      .slice(0, 30);
+  }, [recentReadings, readings, selectedMeter?.id]);
+
+  const historicalDailyKvahAvg = useMemo(
+    () => computeHistoricalDailyKvahAvg(recentMeterReadings),
+    [recentMeterReadings]
+  );
 
   // Consumption for Status Strip: Prioritize proportional daily allocated kVAh
   const displayDailyConsumption = dailyAllocation != null
@@ -388,13 +413,6 @@ export function ElectricityTab({
     }
   }
 
-  // Auto-expand reset option if lower than prior reading
-  useEffect(() => {
-    if (isLowerThanPrevious) {
-      setShowOptionalFields(true);
-    }
-  }, [isLowerThanPrevious]);
-
   const previewCost = previewConsumption * costPerUnit;
 
   const scrollToHistory = () => {
@@ -404,30 +422,54 @@ export function ElectricityTab({
     }
   };
 
-  // Submit New Meter Reading (Stores RAW REGISTER VALUE)
+  // Submit New Meter Reading (Stores RAW REGISTER VALUE; validates strictly at submit time)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedMeter?.id || !isInputValid) return;
+    if (!selectedMeter?.id) return;
 
-    if (isLowerThanPrevious && !isReset) {
-      alert(
-        t('finance.utilities.alertLowerWithoutReset', {
-          reading: parsedNewReading,
-          prior: latestPriorReading,
+    const timePart = readingTime || getCurrentTimeHHMM();
+    const istDateTimeStr = `${businessDate}T${timePart}:00+05:30`;
+    const readingTimestamp = new Date(istDateTimeStr).toISOString();
+
+    const validation = validateMeterReadingSubmission({
+      enteredReading: parsedNewReading,
+      priorReading: latestPriorReading,
+      priorTimestamp: latestPriorTimestamp,
+      proposedTimestamp: readingTimestamp,
+      multiplier,
+      isResetChecked: isReset,
+      optionalFieldsExpanded: showOptionalFields,
+      historicalDailyKvahAvg,
+      unit: displayUnit,
+    });
+
+    if (!validation.valid) {
+      let errText = '';
+      if (validation.code === 'LOWER_WITHOUT_RESET') {
+        errText = t('finance.utilities.alertLowerWithoutReset', {
+          reading: (validation.meta.enteredReading ?? parsedNewReading).toFixed(2),
+          prior: (validation.meta.priorReading ?? latestPriorReading ?? 0).toFixed(2),
           unit: displayUnit,
-        }) ||
-          `Invalid reading: ${parsedNewReading} < ${latestPriorReading} ${displayUnit}.\n\nIf the meter rolled over or was replaced, check "Meter Replaced / Rolled Over" to establish a new baseline.`
-      );
+        });
+      } else if (validation.code === 'ABNORMALLY_HIGH') {
+        errText = t('finance.utilities.submitAbnormallyHigh', {
+          reading: (validation.meta.enteredReading ?? parsedNewReading).toFixed(2),
+          prior: (validation.meta.priorReading ?? latestPriorReading ?? 0).toFixed(2),
+          delta: (validation.meta.proposedKvah ?? 0).toFixed(1),
+          expected: Math.round(validation.meta.expectedKvah ?? 0),
+          unit: displayUnit,
+        });
+      } else {
+        errText = t('finance.utilities.submitInvalidNumber');
+      }
+      setSubmitError(errText);
       return;
     }
 
+    setSubmitError(null);
     setSaving(true);
 
     try {
-      const timePart = readingTime || getCurrentTimeHHMM();
-      const istDateTimeStr = `${businessDate}T${timePart}:00+05:30`;
-      const readingTimestamp = new Date(istDateTimeStr).toISOString();
-
       const { error } = await supabase.from('meter_readings').insert({
         meter_id: selectedMeter.id,
         business_date: businessDate,
@@ -448,6 +490,7 @@ export function ElectricityTab({
       setIsReset(false);
       setNotes('');
       setShowOptionalFields(false);
+      setSubmitError(null);
       setReadingTime(getCurrentTimeHHMM());
       onRefresh();
       fetchDailyAllocation();
@@ -708,11 +751,13 @@ export function ElectricityTab({
                         min="0"
                         inputMode="decimal"
                         value={newReading}
-                        onChange={(e) => setNewReading(e.target.value)}
+                        onChange={(e) => {
+                          setNewReading(e.target.value);
+                          if (submitError) setSubmitError(null);
+                        }}
                         placeholder={t('finance.utilities.enterReadingPlaceholder') || 'Enter reading'}
-                        required
                         className={`w-full h-11 rounded-xl border p-2.5 font-bold font-mono text-base text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none shadow-2xs transition-all ${
-                          isLowerThanPrevious && !isReset
+                          submitError
                             ? 'border-rose-400 bg-rose-50/30 focus:border-rose-500'
                             : 'border-stone-300 focus:border-amber-500 bg-white'
                         }`}
@@ -727,7 +772,10 @@ export function ElectricityTab({
                       </label>
                       <button
                         type="button"
-                        onClick={() => setReadingTime(getCurrentTimeHHMM())}
+                        onClick={() => {
+                          setReadingTime(getCurrentTimeHHMM());
+                          if (submitError) setSubmitError(null);
+                        }}
                         className="text-[10px] text-amber-700 font-bold hover:text-amber-900 cursor-pointer"
                       >
                         {t('common.datePicker.now') || 'Now'}
@@ -735,7 +783,10 @@ export function ElectricityTab({
                     </div>
                     <TimePicker
                       value={readingTime}
-                      onChange={setReadingTime}
+                      onChange={(val) => {
+                        setReadingTime(val);
+                        if (submitError) setSubmitError(null);
+                      }}
                       hideIcon={true}
                       hideNow={true}
                       triggerClassName="h-11 rounded-xl text-xs py-1"
@@ -757,53 +808,32 @@ export function ElectricityTab({
                   )}
                 </div>
 
-                {/* Clean live result preview banner */}
-                {isInputValid && latestPriorReading !== null && (
-                  <div
-                    className={`p-2.5 rounded-xl border flex items-center justify-between text-xs transition-all animate-in fade-in duration-150 ${
-                      isLowerThanPrevious && !isReset
-                        ? 'bg-rose-50 border-rose-200'
-                        : 'bg-amber-50/70 border-amber-200/80'
-                    }`}
-                  >
-                    {isLowerThanPrevious && !isReset ? (
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-700">
-                        <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
-                        <span>
-                          {t('finance.utilities.readingLowerWarning', { reading: latestPriorReading.toFixed(2), unit: '' }) ||
-                            `Reading is lower than prior (${latestPriorReading.toFixed(2)})`}
-                        </span>
-                      </div>
-                    ) : (
-                      <>
-                        <span className="font-mono font-bold text-amber-900 text-sm">
-                          {isReset
-                            ? `0.0 ${displayUnit} (Reset)`
-                            : `+${previewConsumption.toFixed(1)} ${displayUnit}`}
-                        </span>
-                        <span className="font-mono font-bold text-stone-900 text-xs">
-                          {formatINR(previewCost)}
-                        </span>
-                      </>
-                    )}
+                {/* Clean live result preview banner (non-intrusive; only for valid positive / reset delta) */}
+                {isInputValid && latestPriorReading !== null && (!isLowerThanPrevious || isReset) && (
+                  <div className="p-2.5 rounded-xl border flex items-center justify-between text-xs bg-amber-50/70 border-amber-200/80 transition-all animate-in fade-in duration-150">
+                    <span className="font-mono font-bold text-amber-900 text-sm">
+                      {isReset
+                        ? `0.0 ${displayUnit} (Reset)`
+                        : `+${previewConsumption.toFixed(1)} ${displayUnit}`}
+                    </span>
+                    <span className="font-mono font-bold text-stone-900 text-xs">
+                      {formatINR(previewCost)}
+                    </span>
                   </div>
                 )}
 
-                {/* Progressive Disclosure Toggle for Optional Fields */}
+                {/* Progressive Disclosure Toggle for Optional Fields (Strictly explicit click) */}
                 <div>
                   <button
                     type="button"
+                    aria-expanded={showOptionalFields}
                     onClick={() => setShowOptionalFields(!showOptionalFields)}
-                    className={`text-[11px] font-bold flex items-center gap-1 py-1 transition-colors cursor-pointer select-none ${
-                      isLowerThanPrevious && !isReset ? 'text-rose-600 font-extrabold' : 'text-stone-500 hover:text-stone-800'
-                    }`}
+                    className="text-[11px] font-bold flex items-center gap-1 py-1 transition-colors cursor-pointer select-none text-stone-500 hover:text-stone-800"
                   >
                     {showOptionalFields ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                     <span>
                       {showOptionalFields
                         ? (t('finance.utilities.hideOptional') || 'Hide optional fields')
-                        : isLowerThanPrevious && !isReset
-                        ? (t('finance.utilities.meterResetRequired') || '+ Meter Reset / Rolled Over (Required for lower reading)')
                         : (t('finance.utilities.addNoteOrReset') || '+ Add note or meter reset')}
                     </span>
                   </button>
@@ -811,18 +841,15 @@ export function ElectricityTab({
                   {showOptionalFields && (
                     <div className="pt-2 pb-1 space-y-2.5 animate-in fade-in duration-150">
                       {/* Meter Replaced / Rolled Over Checkbox */}
-                      <div
-                        className={`flex items-start gap-2 p-2 rounded-xl border ${
-                          isLowerThanPrevious && !isReset
-                            ? 'bg-amber-50/90 border-amber-300 ring-1 ring-amber-300'
-                            : 'bg-stone-50/70 border-stone-200/80'
-                        }`}
-                      >
+                      <div className="flex items-start gap-2 p-2 rounded-xl border bg-stone-50/70 border-stone-200/80">
                         <input
                           type="checkbox"
                           id="isReset"
                           checked={isReset}
-                          onChange={(e) => setIsReset(e.target.checked)}
+                          onChange={(e) => {
+                            setIsReset(e.target.checked);
+                            if (submitError) setSubmitError(null);
+                          }}
                           className="mt-0.5 rounded text-amber-600 focus:ring-amber-500 cursor-pointer h-4 w-4"
                         />
                         <label htmlFor="isReset" className="text-xs text-stone-700 cursor-pointer select-none font-medium">
@@ -849,10 +876,21 @@ export function ElectricityTab({
                   )}
                 </div>
 
+                {/* Submit-time validation error banner */}
+                {submitError && (
+                  <div
+                    role="alert"
+                    className="p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs font-medium flex items-start gap-2"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                    <span className="leading-relaxed">{submitError}</span>
+                  </div>
+                )}
+
                 {/* Primary Full-Width Save CTA */}
                 <button
                   type="submit"
-                  disabled={saving || (isLowerThanPrevious && !isReset)}
+                  disabled={saving}
                   className="w-full h-11 rounded-xl font-bold text-xs sm:text-sm text-white bg-amber-600 hover:bg-amber-700 active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40"
                 >
                   {saving ? (
@@ -879,53 +917,57 @@ export function ElectricityTab({
               <div className="px-3.5 sm:px-4 py-3 border-b border-stone-100 flex items-center justify-between">
                 <div>
                   <div className="font-bold text-xs sm:text-sm text-stone-900">
-                    {t('finance.utilities.historyTitle', { date: formatDisplayDate(businessDate, locale) }) ||
-                      `Readings Log — ${formatDisplayDate(businessDate, locale)}`}
+                    {t('finance.utilities.historyTitle') || 'Recent 30 Readings'}
                   </div>
                   <div className="text-[11px] text-stone-400">
-                    {meterReadings.length === 1
-                      ? (t('finance.utilities.entryRecorded') || '1 entry recorded')
-                      : (t('finance.utilities.entriesRecorded', { count: meterReadings.length }) || `${meterReadings.length} entries recorded`)}
+                    {recentMeterReadings.length === 1
+                      ? (t('finance.utilities.historyDescSingle') || 'Latest 1 reading across all dates')
+                      : (t('finance.utilities.historyDesc', { count: recentMeterReadings.length }) ||
+                          `Latest ${recentMeterReadings.length} readings across all dates`)}
                   </div>
                 </div>
-                <Badge variant={meterReadings.length > 0 ? 'success' : 'outline'} className="text-[10px]">
-                  {meterReadings.length}
+                <Badge variant={recentMeterReadings.length > 0 ? 'success' : 'outline'} className="text-[10px]">
+                  {recentMeterReadings.length}
                 </Badge>
               </div>
 
               <div className="flex-1">
-                {meterReadings.length === 0 ? (
+                {recentMeterReadings.length === 0 ? (
                   <div className="py-8 px-4 text-center text-stone-400 text-xs space-y-1.5">
                     <History className="h-7 w-7 mx-auto text-stone-300" />
                     <div className="font-semibold text-stone-600">
-                      {t('finance.utilities.noReadings', { date: formatDisplayDate(businessDate, locale) }) ||
-                        `No readings logged for ${formatDisplayDate(businessDate, locale)} yet.`}
+                      {t('finance.utilities.noReadings') || 'No meter readings logged yet.'}
                     </div>
                     <div className="text-[11px] text-stone-400">
-                      {t('finance.utilities.noReadingsSub') || "Record your first meter reading to start today's log."}
+                      {t('finance.utilities.noReadingsSub') || 'Record your first meter reading to start the electricity log.'}
                     </div>
                   </div>
                 ) : (
                   <>
                     {/* Mobile View: Scannable Rows */}
                     <div className="divide-y divide-stone-100 md:hidden">
-                      {meterReadings.map((r) => {
+                      {recentMeterReadings.map((r) => {
                         const { prevVal, priorTimeFormatted, spanDays, isBillAnchor } = getPriorInfo(r);
                         const readingVal = Number(r.reading_value);
                         const deltaVal = Number(r.delta_consumption || 0);
                         const costVal = deltaVal * costPerUnit;
-                        const timeFormatted = new Date(r.reading_timestamp).toLocaleTimeString(
+                        const dt = new Date(r.reading_timestamp);
+                        const dateFormatted = dt.toLocaleDateString(
+                          locale === 'hi' ? 'hi-IN' : 'en-IN',
+                          { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }
+                        );
+                        const timeFormatted = dt.toLocaleTimeString(
                           locale === 'hi' ? 'hi-IN' : 'en-IN',
                           { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }
                         );
 
                         return (
                           <div key={r.id} className="p-3 space-y-2">
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                                 <span className="font-bold text-xs text-stone-900 flex items-center gap-1.5">
                                   <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                                  {timeFormatted}
+                                  <span>{dateFormatted} · {timeFormatted}</span>
                                 </span>
                                 {isBillAnchor && (
                                   <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
@@ -998,7 +1040,7 @@ export function ElectricityTab({
                       <table className="w-full text-left">
                         <thead>
                           <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                            <th className="py-2.5 px-3">{t('finance.utilities.colTime') || 'Time'}</th>
+                            <th className="py-2.5 px-3">{t('finance.utilities.colDateTime') || 'Date & Time'}</th>
                             <th className="py-2.5 px-3 text-right">{t('finance.utilities.colPrior') || 'Prior'}</th>
                             <th className="py-2.5 px-3 text-right">{t('finance.utilities.readingLabel') || 'Reading'}</th>
                             <th className="py-2.5 px-3 text-right">{t('finance.utilities.colDelta') || 'Delta'}</th>
@@ -1008,12 +1050,17 @@ export function ElectricityTab({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100">
-                          {meterReadings.map((r) => {
+                          {recentMeterReadings.map((r) => {
                             const { prevVal, priorTimeFormatted, spanDays, isBillAnchor } = getPriorInfo(r);
                             const readingVal = Number(r.reading_value);
                             const deltaVal = Number(r.delta_consumption || 0);
                             const costVal = deltaVal * costPerUnit;
-                            const timeFormatted = new Date(r.reading_timestamp).toLocaleTimeString(
+                            const dt = new Date(r.reading_timestamp);
+                            const dateFormatted = dt.toLocaleDateString(
+                              locale === 'hi' ? 'hi-IN' : 'en-IN',
+                              { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }
+                            );
+                            const timeFormatted = dt.toLocaleTimeString(
                               locale === 'hi' ? 'hi-IN' : 'en-IN',
                               { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }
                             );
@@ -1022,7 +1069,11 @@ export function ElectricityTab({
                               <tr key={r.id} className="hover:bg-stone-50/80 transition-colors">
                                 <td className="py-2 px-3 text-stone-700 whitespace-nowrap font-medium">
                                   <div className="flex items-center gap-1.5">
-                                    <span>{timeFormatted}</span>
+                                    <span>
+                                      <span className="font-semibold text-stone-900">{dateFormatted}</span>
+                                      <span className="text-stone-400 mx-1">·</span>
+                                      <span className="text-stone-600">{timeFormatted}</span>
+                                    </span>
                                     {isBillAnchor && (
                                       <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                                         {t('finance.utilities.billClosingAnchor') || 'Bill anchor'}

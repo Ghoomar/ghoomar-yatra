@@ -21,6 +21,8 @@ export type { PurchaseInvoiceRecord } from './PurchaseDetails';
 interface PurchaseInvoicesViewProps {
   items: any[]; aliasesMap: Record<string,string[]>; groups: any[]; vendors: any[]; revision: number;
   loading: boolean;
+  selectedVendorOverride?: { vendorId: string; nonce: number } | null;
+  onVendorFilterChange?: (vendorId: string) => void;
   onRefresh: () => void;
   onNewInvoice: () => void;
   onRecordPayment: (vendorId?: string) => void;
@@ -40,7 +42,7 @@ const pageSize = 30;
 type Row = PurchaseInvoiceRecord & { balance_due: number; item_count: number; payment_status: string; vendor_name_hi?: string;
   line_id?: string; quantity?: number; rate?: number; line_amount?: number };
 
-export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revision, onRecordPayment, onEditInvoice, onDeleteInvoice, onCancelInvoice }: PurchaseInvoicesViewProps) {
+export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revision, selectedVendorOverride, onVendorFilterChange, onRecordPayment, onEditInvoice, onDeleteInvoice, onCancelInvoice }: PurchaseInvoicesViewProps) {
   const { t, locale } = useI18n();
   const { role, hasPermission } = useAppRole();
   const canEdit = role === 'Admin' || hasPermission('finance.purchases.edit');
@@ -98,6 +100,17 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     const timer = setTimeout(() => { setQuery(input.trim().toLowerCase()); setPage(0); setExpanded(''); },160);
     return () => clearTimeout(timer);
   },[input]);
+
+  useEffect(() => {
+    if (!selectedVendorOverride) return;
+    setStats(null);
+    setItem('');
+    setVendor(selectedVendorOverride.vendorId);
+    setQuery('');
+    setInput('');
+    setPage(0);
+    setExpanded('');
+  }, [selectedVendorOverride]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -161,9 +174,18 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
   const select = (id: string,kind:'item'|'vendor') => {
     if (['quantity','rate','line_amount'].includes(sort.field)) sort.change('purchase_date');
     setStats(null);
-    setItem(kind==='item'?id:''); setVendor(kind==='vendor'?id:''); setQuery(''); setInput(''); setPage(0); setExpanded('');
+    const nextVendor = kind === 'vendor' ? id : '';
+    setItem(kind==='item'?id:''); setVendor(nextVendor); setQuery(''); setInput(''); setPage(0); setExpanded('');
+    onVendorFilterChange?.(nextVendor);
   };
-  const changeInput = (value:string) => { if (itemId) select('','item'); setVendor(''); setInput(value); };
+  const changeInput = (value:string) => {
+    if (itemId) select('','item');
+    if (vendorId) {
+      setVendor('');
+      onVendorFilterChange?.('');
+    }
+    setInput(value);
+  };
   const metric = (key:string,value:string) => <div key={key}><dt className="text-xs text-stone-500">{t(key)}</dt><dd className="font-semibold">{value}</dd></div>;
   return <div className="space-y-3">
     <section className="sticky top-16 z-10 space-y-2 rounded-xl border border-stone-200 bg-white p-3 shadow-sm">

@@ -203,6 +203,33 @@
     "totalPurchased": "Total Purchased",
     "totalPaid": "Total Paid"
   },
+  "monthlyAnalytics": {
+    "sectionLabel": "Current month purchase summary and analytics",
+    "monthSummarySubtitle": "Current month invoices & payment allocation summary",
+    "invoiceCount": "{count} invoices",
+    "totalPurchase": "Total Purchase",
+    "totalPaid": "Total Paid",
+    "outstanding": "Outstanding",
+    "sevenDayTitle": "7-Day Purchase Trend",
+    "sevenDaySubtitle": "Rolling 7 days by inventory classification",
+    "last7DaysTotal": "7-Day Total",
+    "noDayPurchases": "No non-cancelled purchases recorded on this day.",
+    "vendorRankingTitle": "Vendor Purchase Ranking",
+    "vendorRankingSubtitle": "Click any vendor to filter invoices",
+    "noVendorPurchases": "No vendor purchases recorded this month yet.",
+    "billSingle": "1 bill",
+    "billsCount": "{count} bills",
+    "classifications": {
+      "Dairy": "Dairy",
+      "Mandi": "Mandi",
+      "Grocery": "Grocery",
+      "Housekeeping": "Housekeeping",
+      "MineralWater": "Mineral Water",
+      "Gas": "Gas",
+      "Koyla": "Koyla",
+      "Other": "Other"
+    }
+  },
   "invoices": {
     "title": "Purchase Invoices",
     "searchPlaceholder": "Search invoices by bill # or vendor...",

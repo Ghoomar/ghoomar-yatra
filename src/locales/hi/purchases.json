@@ -203,6 +203,33 @@
     "totalPurchased": "कुल खरीद",
     "totalPaid": "कुल भुगतान"
   },
+  "monthlyAnalytics": {
+    "sectionLabel": "वर्तमान महीने की खरीद सारांश और विश्लेषण",
+    "monthSummarySubtitle": "वर्तमान महीने के बिल और भुगतान का सारांश",
+    "invoiceCount": "{count} बिल",
+    "totalPurchase": "कुल खरीद",
+    "totalPaid": "कुल भुगतान",
+    "outstanding": "बकाया राशि",
+    "sevenDayTitle": "7-दिन की खरीद ट्रेंड",
+    "sevenDaySubtitle": "पिछले 7 दिन (इन्वेंटरी वर्गीकरण के अनुसार)",
+    "last7DaysTotal": "7 दिन का कुल",
+    "noDayPurchases": "इस दिन कोई खरीद दर्ज नहीं की गई।",
+    "vendorRankingTitle": "वेंडर खरीद रैंकिंग",
+    "vendorRankingSubtitle": "बिल फ़िल्टर करने के लिए किसी भी वेंडर पर क्लिक करें",
+    "noVendorPurchases": "इस महीने अभी तक कोई वेंडर खरीद दर्ज नहीं हुई है।",
+    "billSingle": "1 बिल",
+    "billsCount": "{count} बिल",
+    "classifications": {
+      "Dairy": "डेयरी",
+      "Mandi": "मंडी",
+      "Grocery": "किराना",
+      "Housekeeping": "हाउसकीपिंग",
+      "MineralWater": "मिनरल वाटर",
+      "Gas": "गैस",
+      "Koyla": "कोयला",
+      "Other": "अन्य"
+    }
+  },
   "invoices": {
     "title": "खरीद इनवॉइस",
     "searchPlaceholder": "बिल नंबर या वेंडर के नाम से खोजें...",

@@ -1,13 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Badge } from '@/components/ui/Badge';
 import {
-  UploadCloud,
-  FileSpreadsheet,
   CheckCircle2,
   AlertCircle,
   AlertTriangle,
@@ -25,7 +23,7 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
-  Plus,
+  RotateCcw,
 } from 'lucide-react';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
@@ -35,20 +33,21 @@ import { useAppRole } from '@/components/layout/AppShell';
 import { PunchReconciliationModal } from '@/components/people/PunchReconciliationModal';
 import type { AttendanceRowForOverride } from '@/components/people/AttendanceOverrideModal';
 import { ShiftConfigDrawer } from '@/components/people/ShiftConfigDrawer';
-import { UnmappedStaffModal } from '@/components/people/UnmappedStaffModal';
-import { useModalKeyboard, getActiveOverlayCount } from '@/lib/keyboard/modal-stack';
-import { shouldHandleImportQueueKey } from '@/lib/keyboard/import-queue-keys';
+import {
+  AttendanceColumnHeader,
+  type AttendanceColumnOptionItem,
+} from '@/components/people/AttendanceColumnHeaderPopover';
+import {
+  countActiveColumnFilters,
+  createEmptyAttendanceColumnFilters,
+  filterAndSortAttendanceRows,
+  normalizeAttendanceSourceBucket,
+  type AttendanceColumnFilters,
+  type AttendanceColumnKey,
+  type AttendanceSortState,
+  type SortDirection,
+} from '@/lib/attendance/table-filters';
 import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
-import {
-  formatShortCalendarDate,
-  type CatchUpReportStatus,
-  type PunchReportCatchUpStatus,
-} from '@/lib/sales/petpooja-completeness';
-import { localizeErrorMessage } from '@/lib/i18n/error-message';
-import {
-  detectPetpoojaFileType,
-  type DetectedPetpoojaReportType,
-} from '@/lib/petpooja/client-detect';
 
 interface AttendanceReviewRow extends AttendanceRowForOverride {
   department?: any;
@@ -136,10 +135,11 @@ export default function BiometricAttendancePage() {
   // UI / Filter states
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ATTENTION' | 'FD' | 'HD' | 'Absent'>('ALL');
-  const [showHistory, setShowHistory] = useState<boolean>(false);
-  const [historyBatches, setHistoryBatches] = useState<AttendanceImportBatch[]>([]);
-  const [punchBatches, setPunchBatches] = useState<any[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
+  const [colFilters, setColFilters] = useState<AttendanceColumnFilters>(() =>
+    createEmptyAttendanceColumnFilters()
+  );
+  const [sortState, setSortState] = useState<AttendanceSortState | null>(null);
+  const [openFilterCol, setOpenFilterCol] = useState<AttendanceColumnKey | null>(null);
   const [expandedOriginalId, setExpandedOriginalId] = useState<string | null>(null);
 
   // Admin Override & Shift Config states
@@ -157,60 +157,7 @@ export default function BiometricAttendancePage() {
   const [monSearch, setMonSearch] = useState<string>('');
   const [expandedMonEmpId, setExpandedMonEmpId] = useState<string | null>(null);
 
-  // Multi-file Upload Queue states
-  type AttQueueStatus = 'queued' | 'importing' | 'imported' | 'skipped' | 'conflict' | 'unmapped' | 'error';
-  interface AttQueuedItem {
-    id: string;
-    file: File;
-    detectedType?: DetectedPetpoojaReportType;
-    status: AttQueueStatus;
-    badgeText?: string;
-    detailText?: string;
-    conflict?: {
-      isMultiDayConflict: boolean;
-      existingDates: string[];
-      missingDates: string[];
-      totalDates: number;
-      message?: string;
-    };
-    unmapped?: any[];
-  }
-
-  const [attQueue, setAttQueue] = useState<AttQueuedItem[]>([]);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
-  const [uploading, setUploading] = useState<boolean>(false);
-  const [attCatchUp, setAttCatchUp] = useState<CatchUpReportStatus | null>(null);
-  const [punchCatchUp, setPunchCatchUp] = useState<PunchReportCatchUpStatus | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const queueContainerRef = useRef<HTMLDivElement>(null);
-
-  // Modals
-  const [unmappedModal, setUnmappedModal] = useState<{
-    isOpen: boolean;
-    itemId: string | null;
-    fileName: string;
-    unmapped: any[];
-    message: string;
-  }>({ isOpen: false, itemId: null, fileName: '', unmapped: [], message: '' });
-
-  const loadAttendanceCatchUp = useCallback(async () => {
-    try {
-      const month = getTodayBusinessDate().slice(0, 7);
-      const res = await fetch(`/api/finance/sales/import/status?month=${encodeURIComponent(month)}`, {
-        cache: 'no-store',
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      const attItem = Array.isArray(data.catchUp)
-        ? data.catchUp.find((c: CatchUpReportStatus) => c.key === 'ATTENDANCE') || null
-        : null;
-      setAttCatchUp(attItem);
-      setPunchCatchUp(data.punchCatchUp || null);
-    } catch {
-      // Non-blocking catch-up helper
-    }
-  }, []);
 
   // 1. Fetch attendance review data for selected date
   const loadDailyAttendance = useCallback(async () => {
@@ -237,24 +184,7 @@ export default function BiometricAttendancePage() {
     }
   }, [businessDate, t]);
 
-  // 2. Fetch import history batches
-  const loadHistory = useCallback(async () => {
-    setLoadingHistory(true);
-    try {
-      const res = await fetch('/api/people/attendance/import?limit=50', { cache: 'no-store' });
-      const data = await res.json();
-      if (res.ok) {
-        setHistoryBatches(data.batches || []);
-        setPunchBatches(data.punchBatches || []);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingHistory(false);
-    }
-  }, []);
-
-  // 3. Fetch shift monitoring report
+  // 2. Fetch shift monitoring report
   const loadShiftMonitoring = useCallback(async () => {
     setMonLoading(true);
     try {
@@ -292,16 +222,6 @@ export default function BiometricAttendancePage() {
   }, [loadDailyAttendance]);
 
   useEffect(() => {
-    loadAttendanceCatchUp();
-  }, [loadAttendanceCatchUp]);
-
-  useEffect(() => {
-    if (showHistory) {
-      loadHistory();
-    }
-  }, [showHistory, loadHistory]);
-
-  useEffect(() => {
     if (activeView === 'monitoring') {
       loadShiftMonitoring();
     }
@@ -319,312 +239,6 @@ export default function BiometricAttendancePage() {
     const dt = new Date(Date.UTC(y, m - 1, d + 1));
     setBusinessDate(dt.toISOString().substring(0, 10));
   };
-
-  const shortLocale = locale === 'hi' ? 'hi' : 'en';
-
-  const formatDateRangeShort = useCallback(
-    (dates: string[]): string => {
-      if (!dates || dates.length === 0) return '';
-      const sorted = [...dates].sort();
-      if (sorted.length === 1) return formatShortCalendarDate(sorted[0], shortLocale);
-      const first = sorted[0];
-      const last = sorted[sorted.length - 1];
-      const [, m1, d1] = first.split('-');
-      const [, m2] = last.split('-');
-      if (m1 === m2 && shortLocale === 'en') {
-        return `${Number(d1)}–${formatShortCalendarDate(last, shortLocale)}`;
-      }
-      return `${formatShortCalendarDate(first, shortLocale)} – ${formatShortCalendarDate(last, shortLocale)}`;
-    },
-    [shortLocale]
-  );
-
-  const enqueueAttendanceFiles = useCallback(async (fileList: FileList | File[]) => {
-    const incoming = Array.from(fileList).filter((f) => /\.(xlsx|xls|csv)$/i.test(f.name));
-    if (incoming.length === 0) return;
-    setMessage(null);
-    const items: AttQueuedItem[] = incoming.map((f) => ({
-      id: crypto.randomUUID(),
-      file: f,
-      status: 'queued' as const,
-    }));
-    setAttQueue((prev) => [...prev, ...items]);
-    window.requestAnimationFrame(() => {
-      queueContainerRef.current?.focus({ preventScroll: true });
-    });
-
-    await Promise.all(
-      items.map(async (qItem) => {
-        const det = await detectPetpoojaFileType(qItem.file);
-        const isValidAtt = det.category === 'attendance';
-        setAttQueue((prev) =>
-          prev.map((x) => {
-            if (x.id !== qItem.id) return x;
-            if (!isValidAtt && det.reportType !== 'UNKNOWN') {
-              return {
-                ...x,
-                detectedType: det.reportType,
-                status: 'error',
-                badgeText: t('finance.sales.import.queue.statuses.error'),
-                detailText: t('attendance.import.nonAttendanceRejected'),
-              };
-            }
-            return {
-              ...x,
-              detectedType: det.reportType,
-            };
-          })
-        );
-      })
-    );
-  }, [t]);
-
-  // Drag & drop handlers
-  const handleFileDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      enqueueAttendanceFiles(e.dataTransfer.files);
-    }
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      enqueueAttendanceFiles(e.target.files);
-    }
-    e.target.value = '';
-  };
-
-  const clearQueue = useCallback(() => {
-    if (uploading) return;
-    setAttQueue([]);
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  }, [uploading]);
-
-  const updateAttItem = useCallback((id: string, patch: Partial<AttQueuedItem>) => {
-    setAttQueue((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)));
-  }, []);
-
-  // Upload execution for one queued attendance file
-  const executeQueueItem = useCallback(
-    async (
-      item: AttQueuedItem,
-      conflictMode: 'fail' | 'missing_only' | 'overwrite' = 'fail'
-    ): Promise<string | null> => {
-      updateAttItem(item.id, { status: 'importing', detailText: undefined, conflict: undefined });
-
-      const formData = new FormData();
-      formData.append('file', item.file);
-      if (conflictMode !== 'fail') {
-        formData.append('conflict_mode', conflictMode);
-        if (conflictMode === 'overwrite') formData.append('overwrite', 'true');
-      }
-
-      try {
-        const res = await fetch('/api/people/attendance/import', {
-          method: 'POST',
-          body: formData,
-        });
-        const data = await res.json();
-
-        if (res.status === 409 && data.isDuplicate) {
-          const existingDates =
-            data.existingDates ||
-            (data.existingBatch?.business_date
-              ? [String(data.existingBatch.business_date).slice(0, 10)]
-              : []);
-          const missingDates = data.missingDates || [];
-          updateAttItem(item.id, {
-            status: 'conflict',
-            badgeText: t('finance.sales.import.queue.statuses.conflict'),
-            conflict: {
-              isMultiDayConflict: Boolean(data.isMultiDayConflict),
-              existingDates,
-              missingDates,
-              totalDates: data.totalDates || existingDates.length + missingDates.length || 1,
-              message: data.message,
-            },
-          });
-          return null;
-        }
-
-        if (res.status === 422 && data.error === 'UNMAPPED_EMPLOYEES') {
-          updateAttItem(item.id, {
-            status: 'unmapped',
-            badgeText: t('finance.sales.import.queue.statuses.unmapped'),
-            unmapped: data.unmapped || [],
-            detailText: data.message,
-          });
-          setUnmappedModal({
-            isOpen: true,
-            itemId: item.id,
-            fileName: item.file.name,
-            unmapped: data.unmapped || [],
-            message: data.message,
-          });
-          return null;
-        }
-
-        if (!res.ok) {
-          throw new Error(data.error || data.message || 'Import failed.');
-        }
-
-        if (data.skippedAll) {
-          updateAttItem(item.id, {
-            status: 'skipped',
-            badgeText: t('finance.sales.import.queue.statuses.skippedAll'),
-          });
-          return null;
-        }
-
-        const dates: string[] =
-          data.importedDates || (data.businessDate ? [data.businessDate] : []);
-        const rangeText = formatDateRangeShort(dates);
-        const isPunchReport = data.reportType === 'DAILY_PUNCH_REPORT';
-
-        updateAttItem(item.id, {
-          status: 'imported',
-          badgeText:
-            dates.length > 1
-              ? t('finance.sales.import.queue.statuses.importedMulti', {
-                  days: dates.length,
-                  range: rangeText,
-                })
-              : t('finance.sales.import.queue.statuses.importedSingle', {
-                  date: rangeText || data.businessDate,
-                }),
-          detailText: isPunchReport
-            ? t('attendance.import.punchImportedSummary', {
-                inserted: data.insertedCount ?? 0,
-                skipped: data.skippedExistingCount ?? 0,
-              })
-            : t('finance.sales.import.recordsCount', {
-                count: data.mappedCount ?? data.recordCount ?? 0,
-              }),
-        });
-
-        return dates[dates.length - 1] || data.businessDate || null;
-      } catch (err: any) {
-        updateAttItem(item.id, {
-          status: 'error',
-          badgeText: t('finance.sales.import.queue.statuses.error'),
-          detailText: localizeErrorMessage(err, t, 'errors.generic'),
-        });
-        return null;
-      }
-    },
-    [formatDateRangeShort, t, updateAttItem]
-  );
-
-  const startQueueUpload = useCallback(async () => {
-    const readyItems = attQueue.filter((q) => q.status === 'queued');
-    if (readyItems.length === 0 || uploading) return;
-    setUploading(true);
-    setMessage(null);
-    let lastImportedDate: string | null = null;
-    try {
-      for (const item of readyItems) {
-        const d = await executeQueueItem(item, 'fail');
-        if (d) lastImportedDate = d;
-      }
-      if (lastImportedDate) {
-        loadAttendanceCatchUp();
-        if (showHistory) loadHistory();
-        if (lastImportedDate !== businessDate) {
-          setBusinessDate(lastImportedDate);
-        } else {
-          await loadDailyAttendance();
-        }
-      }
-    } finally {
-      setUploading(false);
-    }
-  }, [
-    attQueue,
-    uploading,
-    executeQueueItem,
-    loadAttendanceCatchUp,
-    showHistory,
-    loadHistory,
-    businessDate,
-    loadDailyAttendance,
-  ]);
-
-  const handleRetryUnmappedItem = useCallback(
-    async (item: AttQueuedItem) => {
-      setUploading(true);
-      try {
-        const d = await executeQueueItem(item, 'fail');
-        if (d) {
-          setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [], message: '' });
-          loadAttendanceCatchUp();
-          if (showHistory) loadHistory();
-          if (d !== businessDate) {
-            setBusinessDate(d);
-          } else {
-            await loadDailyAttendance();
-          }
-        }
-      } finally {
-        setUploading(false);
-      }
-    },
-    [executeQueueItem, loadAttendanceCatchUp, showHistory, loadHistory, businessDate, loadDailyAttendance]
-  );
-
-  const handleResolveAttConflict = async (
-    item: AttQueuedItem,
-    mode: 'missing_only' | 'overwrite' | 'skip'
-  ) => {
-    if (mode === 'skip') {
-      updateAttItem(item.id, {
-        status: 'skipped',
-        conflict: undefined,
-        badgeText: t('finance.sales.import.queue.statuses.skippedAll'),
-      });
-      return;
-    }
-    setUploading(true);
-    try {
-      const d = await executeQueueItem(item, mode);
-      if (d) {
-        loadAttendanceCatchUp();
-        if (showHistory) loadHistory();
-        if (d !== businessDate) {
-          setBusinessDate(d);
-        } else {
-          await loadDailyAttendance();
-        }
-      }
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  // Keyboard-first upload (Enter) and queue clear (Escape)
-  const attReadyCount = attQueue.filter((q) => q.status === 'queued').length;
-  useEffect(() => {
-    if (activeView !== 'daily' || attQueue.length === 0) return;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      const action = shouldHandleImportQueueKey(e, {
-        hasStagedFiles: attQueue.length > 0,
-        hasReadyFiles: attReadyCount > 0,
-        isBusy: uploading,
-        activeOverlayCount: getActiveOverlayCount(),
-      });
-      if (action === 'upload') {
-        e.preventDefault();
-        startQueueUpload();
-      } else if (action === 'clear') {
-        e.preventDefault();
-        clearQueue();
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeView, attQueue.length, attReadyCount, uploading, startQueueUpload, clearQueue]);
 
   const renderDeltaBadge = (delta: number | null | undefined) => {
     if (delta === null || delta === undefined || Number.isNaN(Number(delta))) {
@@ -700,29 +314,150 @@ export default function BiometricAttendancePage() {
     );
   };
 
-  // Filtered rows for daily review
-  const filteredRows = rows.filter((r) => {
-    const deptName = getLocalizedMasterName(r.department, locale).toLowerCase();
-    const q = searchQuery.toLowerCase();
-    const matchesSearch =
-      !q ||
-      r.name.toLowerCase().includes(q) ||
-      (r.employee_code && r.employee_code.toLowerCase().includes(q)) ||
-      deptName.includes(q) ||
-      (r.petpooja_emp_id && String(r.petpooja_emp_id).includes(q));
+  const getDepartmentLabel = useCallback(
+    (r: AttendanceReviewRow) =>
+      getLocalizedMasterName(r.department, locale) || t('people.employees.unassigned'),
+    [locale, t]
+  );
 
-    if (statusFilter === 'ALL') return matchesSearch;
-    if (statusFilter === 'ATTENTION') return matchesSearch && Number(r.punch_summary?.issueCount || 0) > 0;
-    if (statusFilter === 'FD') return matchesSearch && (r.status === 'FD' || r.status === 'Present' || r.status === '2P');
-    if (statusFilter === 'HD') return matchesSearch && (r.status === 'HD' || r.status === 'Half Day');
-    if (statusFilter === 'Absent') {
-      return (
-        matchesSearch &&
-        (r.status === 'Absent' || r.status === 'Weekly Off' || r.status === 'Leave')
-      );
+  const getRoleLabel = useCallback(
+    (r: AttendanceReviewRow) =>
+      getLocalizedMasterName(r.role, locale) || r.designation || t('people.employees.staff'),
+    [locale, t]
+  );
+
+  const getShiftLabel = useCallback(
+    (r: AttendanceReviewRow) =>
+      (locale === 'hi' ? r.shift_name_hi || r.shift_name : r.shift_name) || '',
+    [locale]
+  );
+
+  const getSourceLabel = useCallback(
+    (r: AttendanceReviewRow) => {
+      const bucket = normalizeAttendanceSourceBucket(r);
+      if (bucket === 'biometric_adjusted') return t('people.attendance.sourceBiometricAdjusted');
+      if (bucket === 'admin_manual') return t('people.attendance.sourceAdminManual');
+      if (bucket === 'petpooja_biometric') return t('people.attendance.sourceBiometric');
+      if (bucket === 'unrecorded') return t('people.attendance.sourceUnrecorded');
+      return t('people.attendance.sourceLegacyManual');
+    },
+    [t]
+  );
+
+  const departmentOptions = useMemo<AttendanceColumnOptionItem[]>(() => {
+    const uniq = new Set<string>();
+    for (const r of rows) uniq.add(getDepartmentLabel(r));
+    return Array.from(uniq)
+      .sort((a, b) => a.localeCompare(b))
+      .map((val) => ({ value: val, label: val }));
+  }, [rows, getDepartmentLabel]);
+
+  const shiftOptions = useMemo<AttendanceColumnOptionItem[]>(() => {
+    const uniq = new Map<string, string>();
+    for (const r of rows) {
+      const lbl = getShiftLabel(r);
+      if (lbl) uniq.set(lbl, lbl);
+      else uniq.set('__NONE__', t('people.attendance.tableFilters.noShift'));
     }
-    return matchesSearch;
-  });
+    return Array.from(uniq.entries())
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([value, label]) => ({ value, label }));
+  }, [rows, getShiftLabel, t]);
+
+  const statusOptions = useMemo<AttendanceColumnOptionItem[]>(
+    () => [
+      { value: 'FD', label: 'FD' },
+      { value: 'HD', label: 'HD' },
+      { value: '2P', label: '2P' },
+      { value: 'Absent', label: t('attendance.statusOptions.absent') },
+      { value: 'Weekly Off', label: t('people.attendance.overrideModal.statuses.Weekly Off') },
+      { value: 'Leave', label: t('people.attendance.overrideModal.statuses.Leave') },
+    ],
+    [t]
+  );
+
+  const multiplierOptions = useMemo<AttendanceColumnOptionItem[]>(() => {
+    const uniq = new Set<string>();
+    for (const r of rows) uniq.add(Number(r.shift_multiplier || 0).toFixed(1));
+    return Array.from(uniq)
+      .sort((a, b) => Number(b) - Number(a))
+      .map((v) => ({ value: v, label: `${v}×` }));
+  }, [rows]);
+
+  const sourceOptions = useMemo<AttendanceColumnOptionItem[]>(
+    () => [
+      { value: 'petpooja_biometric', label: t('people.attendance.sourceBiometric') },
+      { value: 'biometric_adjusted', label: t('people.attendance.sourceBiometricAdjusted') },
+      { value: 'admin_manual', label: t('people.attendance.sourceAdminManual') },
+      { value: 'unrecorded', label: t('people.attendance.sourceUnrecorded') },
+      { value: 'legacy_manual', label: t('people.attendance.sourceLegacyManual') },
+    ],
+    [t]
+  );
+
+  const handleToggleSort = useCallback(
+    (key: AttendanceColumnKey, explicitDir?: SortDirection | null) => {
+      if (explicitDir === null) {
+        setSortState((prev) => (prev?.key === key ? null : prev));
+        return;
+      }
+      if (explicitDir === 'asc' || explicitDir === 'desc') {
+        setSortState({ key, dir: explicitDir });
+        return;
+      }
+      setSortState((prev) => {
+        if (!prev || prev.key !== key) return { key, dir: 'asc' };
+        if (prev.dir === 'asc') return { key, dir: 'desc' };
+        return null;
+      });
+    },
+    []
+  );
+
+  const activeColFilterCount = useMemo(
+    () => countActiveColumnFilters(colFilters),
+    [colFilters]
+  );
+
+  const hasAnyActiveFilter =
+    activeColFilterCount > 0 ||
+    sortState !== null ||
+    statusFilter !== 'ALL' ||
+    Boolean(searchQuery.trim());
+
+  const handleClearAllFilters = useCallback(() => {
+    setColFilters(createEmptyAttendanceColumnFilters());
+    setSortState(null);
+    setStatusFilter('ALL');
+    setSearchQuery('');
+    setOpenFilterCol(null);
+  }, []);
+
+  // Filtered and sorted rows for daily review
+  const filteredRows = useMemo(
+    () =>
+      filterAndSortAttendanceRows(rows, {
+        searchQuery,
+        quickStatusFilter: statusFilter,
+        columnFilters: colFilters,
+        sort: sortState,
+        getDepartmentLabel,
+        getRoleLabel,
+        getShiftLabel,
+        getSourceLabel,
+      }),
+    [
+      rows,
+      searchQuery,
+      statusFilter,
+      colFilters,
+      sortState,
+      getDepartmentLabel,
+      getRoleLabel,
+      getShiftLabel,
+      getSourceLabel,
+    ]
+  );
 
   // Filtered rows for Shift Monitoring
   const filteredMonRows = monRows.filter((m) => {
@@ -807,17 +542,6 @@ export default function BiometricAttendancePage() {
 
           {activeView === 'daily' && (
             <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setShowHistory(!showHistory)}
-                className="flex items-center gap-1.5 text-xs text-stone-700 border-stone-300"
-              >
-                <History className="h-3.5 w-3.5 text-stone-500" />
-                {showHistory ? t('attendance.import.hideHistory') : t('attendance.import.viewHistory')}
-              </Button>
-
               <div className="flex items-center bg-white border border-stone-300 rounded-lg p-0.5 shadow-2xs">
                 <Button
                   type="button"
@@ -942,521 +666,7 @@ export default function BiometricAttendancePage() {
       {/* TAB 1: DAILY ATTENDANCE */}
       {activeView === 'daily' && (
         <div role="tabpanel" className="space-y-6">
-          {/* SECTION 1: Petpooja Biometric File Import */}
-          <Card className="border-stone-200 shadow-xs">
-            <CardHeader className="pb-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <UploadCloud className="h-5 w-5 text-amber-600 shrink-0" />
-                  <div>
-                    <CardTitle className="text-base text-stone-900">
-                      {t('attendance.import.title')}
-                    </CardTitle>
-                    <CardDescription className="text-xs text-stone-500">
-                      {t('attendance.import.subtitle')}
-                    </CardDescription>
-                  </div>
-                </div>
-                <span className="text-[11px] font-mono font-medium text-stone-500 bg-stone-100 px-2 py-0.5 rounded border border-stone-200">
-                  .xlsx, .xls, .csv
-                </span>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0 space-y-3">
-              {/* Concise Attendance Catch-Up Strips */}
-              {(attCatchUp || punchCatchUp) && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {attCatchUp && (
-                    attCatchUp.isUpToDate ? (
-                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>
-                          {t('attendance.import.catchUpUpToDate', {
-                            date: formatShortCalendarDate(attCatchUp.upToDateThrough, shortLocale),
-                          })}
-                        </span>
-                      </div>
-                    ) : attCatchUp.earliestMissingDate ? (
-                      <button
-                        type="button"
-                        onClick={() => attCatchUp.earliestMissingDate && setBusinessDate(attCatchUp.earliestMissingDate)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-900 cursor-pointer transition-colors"
-                      >
-                        <span className="h-2 w-2 rounded-full bg-rose-500 shrink-0" />
-                        <span>
-                          {attCatchUp.missingCount === 1
-                            ? t('attendance.import.catchUpSingle', {
-                                date: formatShortCalendarDate(attCatchUp.earliestMissingDate, shortLocale),
-                              })
-                            : t('attendance.import.catchUpFrom', {
-                                date: formatShortCalendarDate(attCatchUp.earliestMissingDate, shortLocale),
-                                count: attCatchUp.missingCount,
-                              })}
-                        </span>
-                      </button>
-                    ) : null
-                  )}
-
-                  {punchCatchUp && (
-                    punchCatchUp.isUpToDate ? (
-                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>
-                          {t('attendance.import.punchCatchUpUpToDate', {
-                            date: formatShortCalendarDate(punchCatchUp.upToDateThrough, shortLocale),
-                          })}
-                        </span>
-                      </div>
-                    ) : punchCatchUp.earliestMissingDate ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          punchCatchUp.earliestMissingDate && setBusinessDate(punchCatchUp.earliestMissingDate)
-                        }
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-semibold text-amber-900 cursor-pointer transition-colors"
-                      >
-                        <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                        <span>
-                          {punchCatchUp.missingCount === 1
-                            ? t('attendance.import.punchCatchUpSingle', {
-                                date: formatShortCalendarDate(punchCatchUp.earliestMissingDate, shortLocale),
-                              })
-                            : t('attendance.import.punchCatchUpFrom', {
-                                date: formatShortCalendarDate(punchCatchUp.earliestMissingDate, shortLocale),
-                                count: punchCatchUp.missingCount,
-                              })}
-                        </span>
-                      </button>
-                    ) : null
-                  )}
-                </div>
-              )}
-
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                accept=".xlsx,.xls,.csv"
-                multiple
-                className="hidden"
-                id="attendance-file-input"
-              />
-
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                    setIsDragging(false);
-                  }
-                }}
-                onDrop={handleFileDrop}
-                onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-xl text-center cursor-pointer transition-all ${
-                  attQueue.length > 0 ? 'p-4' : 'p-6'
-                } ${
-                  isDragging
-                    ? 'border-amber-500 bg-amber-50/40'
-                    : 'border-stone-300 hover:border-amber-400 bg-stone-50/50 hover:bg-stone-50'
-                }`}
-              >
-                <div className="flex flex-col items-center justify-center gap-2">
-                  <div className="h-10 w-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center">
-                    <FileSpreadsheet className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-stone-800">
-                      {t('attendance.import.dropzoneText')}
-                    </p>
-                    <p className="text-[11px] text-stone-400 mt-0.5">
-                      {t('attendance.import.dropzoneHint')}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Staged Multi-File Attendance Queue */}
-              {attQueue.length > 0 && (
-                <div
-                  ref={queueContainerRef}
-                  tabIndex={-1}
-                  className="rounded-xl border border-stone-200 bg-white overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                >
-                  <div className="px-3.5 py-2 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-stone-900">
-                        {t('attendance.import.queueTitle', { count: attQueue.length })}
-                      </span>
-                      {attReadyCount > 0 && !uploading && (
-                        <span className="hidden sm:inline text-[11px] text-stone-500">
-                          • {t('attendance.import.readyHint')}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={uploading}
-                        className="h-7 px-2.5 text-[11px] gap-1"
-                      >
-                        <Plus className="h-3 w-3" />
-                        <span>{t('attendance.import.addMore').replace(/^\+\s*/, '')}</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={clearQueue}
-                        disabled={uploading}
-                        className="h-7 px-2.5 text-[11px]"
-                      >
-                        <span>{t('attendance.import.cancel')}</span>
-                        <kbd className="hidden sm:inline-block ml-1.5 px-1 rounded bg-stone-100 border border-stone-200 text-[9px] font-mono text-stone-500">
-                          {t('attendance.import.escHint')}
-                        </kbd>
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="divide-y divide-stone-100">
-                    {attQueue.map((item) => (
-                      <div key={item.id} className="p-3 space-y-2 hover:bg-stone-50/40">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="h-8 w-8 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
-                              <Fingerprint className="h-4 w-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-xs font-bold text-stone-900 truncate max-w-[240px] sm:max-w-sm" title={item.file.name}>
-                                  {item.file.name}
-                                </span>
-                                {item.detectedType && item.detectedType !== 'UNKNOWN' && (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
-                                    {item.detectedType === 'DAILY_PUNCH_REPORT'
-                                      ? t('attendance.import.detectedPunchBadge')
-                                      : t('attendance.import.detectedMasterBadge')}
-                                  </span>
-                                )}
-                                <span className="text-[11px] font-mono text-stone-400">
-                                  {(item.file.size / 1024).toFixed(1)} KB
-                                </span>
-                              </div>
-                              {item.detailText && (
-                                <p className={`text-[11px] mt-0.5 break-words ${item.status === 'error' || item.status === 'unmapped' ? 'text-rose-700 font-medium' : 'text-stone-500'}`}>
-                                  {item.detailText}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                            {item.status === 'queued' && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-stone-600 border border-stone-200">
-                                {t('finance.sales.import.queue.statuses.queued')}
-                              </span>
-                            )}
-                            {item.status === 'importing' && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                                <RefreshCw className="h-3 w-3 animate-spin" />
-                                {t('finance.sales.import.queue.statuses.importing')}
-                              </span>
-                            )}
-                            {item.status === 'imported' && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                <CheckCircle2 className="h-3 w-3" />
-                                {item.badgeText}
-                              </span>
-                            )}
-                            {item.status === 'skipped' && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-stone-600 border border-stone-200">
-                                {item.badgeText}
-                              </span>
-                            )}
-                            {item.status === 'conflict' && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                                <AlertTriangle className="h-3 w-3" />
-                                {item.badgeText}
-                              </span>
-                            )}
-                            {(item.status === 'error' || item.status === 'unmapped') && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                                <AlertCircle className="h-3 w-3" />
-                                {item.badgeText}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setAttQueue((prev) => prev.filter((q) => q.id !== item.id))}
-                              disabled={uploading}
-                              aria-label={t('finance.sales.import.queue.removeFile')}
-                              className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 disabled:opacity-40 cursor-pointer"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {item.status === 'conflict' && item.conflict && (
-                          <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                            <span className="text-amber-950 font-medium">
-                              {item.conflict.missingDates.length > 0
-                                ? t('finance.sales.import.queue.conflictSummary', {
-                                    existing: item.conflict.existingDates.length,
-                                    missing: item.conflict.missingDates.length,
-                                  })
-                                : t('finance.sales.import.queue.conflictAllExist', {
-                                    existing: item.conflict.existingDates.length,
-                                  })}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                              {item.conflict.missingDates.length > 0 && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  disabled={uploading}
-                                  onClick={() => handleResolveAttConflict(item, 'missing_only')}
-                                  className="h-7 px-2.5 text-[11px] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
-                                >
-                                  {t('finance.sales.import.queue.importMissingOnly', {
-                                    count: item.conflict.missingDates.length,
-                                  })}
-                                </Button>
-                              )}
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={uploading}
-                                onClick={() => handleResolveAttConflict(item, 'overwrite')}
-                                className="h-7 px-2.5 text-[11px] border-amber-400 bg-white text-amber-900 hover:bg-amber-100 font-semibold"
-                              >
-                                {item.conflict.totalDates > 1
-                                  ? t('finance.sales.import.queue.overwriteAllDates', {
-                                      count: item.conflict.totalDates,
-                                    })
-                                  : t('attendance.import.overwriteConfirm')}
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={uploading}
-                                onClick={() => handleResolveAttConflict(item, 'skip')}
-                                className="h-7 px-2 text-[11px] text-stone-600"
-                              >
-                                {t('finance.sales.import.queue.skipFile')}
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-
-                        {item.status === 'unmapped' && item.unmapped && (
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={uploading}
-                              onClick={() =>
-                                setUnmappedModal({
-                                  isOpen: true,
-                                  itemId: item.id,
-                                  fileName: item.file.name,
-                                  unmapped: item.unmapped || [],
-                                  message: item.detailText || '',
-                                })
-                              }
-                              className="h-7 px-2.5 text-[11px] border-rose-300 text-rose-800 hover:bg-rose-50"
-                            >
-                              {t('finance.sales.import.queue.viewUnmapped', {
-                                count: item.unmapped.length,
-                              })}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={uploading}
-                              onClick={() => handleRetryUnmappedItem(item)}
-                              className="h-7 px-2.5 text-[11px] bg-amber-600 hover:bg-amber-700 text-white font-semibold gap-1"
-                            >
-                              <RefreshCw className={`h-3 w-3 ${uploading ? 'animate-spin' : ''}`} />
-                              <span>{t('attendance.import.tryAgainAction')}</span>
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  {attReadyCount > 0 && (
-                    <div className="px-3.5 py-2.5 bg-stone-50/80 border-t border-stone-200 flex justify-end">
-                      <Button
-                        type="button"
-                        size="sm"
-                        data-import-upload-cta="true"
-                        onClick={startQueueUpload}
-                        disabled={uploading}
-                        className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold gap-2"
-                      >
-                        {uploading ? (
-                          <>
-                            <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                            <span>{t('attendance.import.uploading')}</span>
-                          </>
-                        ) : (
-                          <>
-                            <UploadCloud className="h-3.5 w-3.5" />
-                            <span>
-                              {attReadyCount === 1
-                                ? t('attendance.import.uploadSingle')
-                                : t('attendance.import.uploadPlural', { count: attReadyCount })}
-                            </span>
-                            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-amber-800/40 border border-amber-400/40 text-[10px] font-mono text-amber-50">
-                              {t('attendance.import.enterHint')}
-                            </kbd>
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* SECTION 2: Import History Section (Collapsible) */}
-          {showHistory && (
-            <Card className="border-stone-200 shadow-xs">
-              <CardHeader className="pb-3 border-b border-stone-100">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <History className="h-4 w-4 text-stone-600" />
-                    <CardTitle className="text-sm font-bold text-stone-900">
-                      {t('attendance.import.history.title')}
-                    </CardTitle>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={loadHistory}
-                    disabled={loadingHistory}
-                    className="h-7 text-[11px]"
-                  >
-                    <RefreshCw className={`h-3 w-3 mr-1 ${loadingHistory ? 'animate-spin' : ''}`} />
-                    {t('people.attendance.refresh')}
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="pt-3">
-                {loadingHistory ? (
-                  <div className="py-8 text-center text-xs text-stone-400">
-                    {t('people.attendance.loadingHistory')}
-                  </div>
-                ) : historyBatches.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-stone-400">
-                    {t('people.attendance.noImportHistory')}
-                  </div>
-                ) : (
-                  <div
-                    tabIndex={0}
-                    role="region"
-                    aria-label={t('attendance.import.history.title')}
-                    className="overflow-x-auto"
-                  >
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                          <th scope="col" className="py-2 px-3">{t('attendance.import.history.date')}</th>
-                          <th scope="col" className="py-2 px-3">{t('attendance.import.history.fileName')}</th>
-                          <th scope="col" className="py-2 px-3 text-center">{t('attendance.import.history.records')}</th>
-                          <th scope="col" className="py-2 px-3 text-center">{t('attendance.import.history.breakdown')}</th>
-                          <th scope="col" className="py-2 px-3">{t('attendance.import.history.importedAt')}</th>
-                          <th scope="col" className="py-2 px-3 font-mono">{t('attendance.import.history.checksum')}</th>
-                          <th scope="col" className="py-2 px-3 text-right">{t('people.attendance.historyAction')}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-stone-100">
-                        {historyBatches.map((b) => (
-                          <tr key={b.id} className="hover:bg-stone-50/80">
-                            <td className="py-2 px-3 font-bold text-stone-900 whitespace-nowrap">
-                              {b.business_date ? String(b.business_date).substring(0, 10) : '—'}
-                            </td>
-                            <td className="py-2 px-3 text-stone-700">{b.file_name}</td>
-                            <td className="py-2 px-3 text-center font-semibold text-stone-800">{b.record_count}</td>
-                            <td className="py-2 px-3 text-center whitespace-nowrap">
-                              <span className="text-emerald-700 font-semibold">{b.fd_count} FD</span>
-                              {' / '}
-                              <span className="text-amber-700 font-semibold">{b.hd_count} HD</span>
-                              {' / '}
-                              <span className="text-rose-700 font-semibold">{b.absent_count} Abs</span>
-                            </td>
-                            <td className="py-2 px-3 text-stone-500 text-[11px] whitespace-nowrap">
-                              {new Date(b.created_at).toLocaleString()}
-                            </td>
-                            <td className="py-2 px-3 font-mono text-[10px] text-stone-400">
-                              {b.file_checksum.substring(0, 12)}...
-                            </td>
-                            <td className="py-2 px-3 text-right whitespace-nowrap">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  const dStr = b.business_date
-                                    ? String(b.business_date).substring(0, 10)
-                                    : '';
-                                  if (dStr) setBusinessDate(dStr);
-                                }}
-                                className="h-6 px-2 text-[10px]"
-                              >
-                                {t('people.attendance.viewDay')}
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {punchBatches.length > 0 && (
-                  <div className="pt-4 mt-4 border-t border-stone-200 space-y-2">
-                    <div className="text-xs font-bold text-stone-800 flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5 text-amber-600" />
-                      <span>{t('attendance.import.detectedPunchBadge')}</span>
-                    </div>
-                    <div className="divide-y divide-stone-100 rounded-lg border border-stone-200 bg-stone-50/40">
-                      {punchBatches.slice(0, 15).map((pb) => (
-                        <div key={pb.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="min-w-0">
-                            <span className="font-mono font-bold text-stone-900">
-                              {String(pb.date_from).slice(0, 10)} → {String(pb.date_to).slice(0, 10)}
-                            </span>
-                            <span className="ml-2 text-stone-600">{pb.file_name}</span>
-                          </div>
-                          <div className="text-[11px] font-mono text-stone-600">
-                            {t('attendance.import.punchImportedSummary', {
-                              inserted: pb.inserted_count ?? 0,
-                              skipped: pb.skipped_existing_count ?? 0,
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* SECTION 3: Daily Attendance Review & Admin Override */}
+          {/* Daily Attendance Review & Admin Override */}
           <Card className="border-stone-200 shadow-xs">
             <CardHeader className="pb-3 border-b border-stone-100">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1566,36 +776,229 @@ export default function BiometricAttendancePage() {
             </div>
 
             <CardContent className="pt-0">
+              {hasAnyActiveFilter && (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 border-b border-stone-100 text-xs">
+                  <span className="text-stone-600 font-medium">
+                    {t('people.attendance.tableFilters.showingFiltered', {
+                      shown: filteredRows.length,
+                      total: rows.length,
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearAllFilters}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-bold text-[11px] transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>{t('people.attendance.tableFilters.clearAllFilters')}</span>
+                  </button>
+                </div>
+              )}
+
               {loading ? (
                 <div className="py-16 text-center text-xs text-stone-400 flex items-center justify-center gap-2">
                   <RefreshCw className="h-4 w-4 animate-spin text-amber-600" />
                   {t('people.attendance.loadingDaily')}
-                </div>
-              ) : filteredRows.length === 0 ? (
-                <div className="py-16 text-center text-xs text-stone-400">
-                  {t('attendance.messages.notReported', { date: businessDate })}
                 </div>
               ) : (
                 <div
                   tabIndex={0}
                   role="region"
                   aria-label={t('people.attendance.reviewTitle', { date: businessDate })}
-                  className="overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  className={`overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                    openFilterCol ? 'pb-64' : ''
+                  }`}
                 >
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                        <th scope="col" className="py-2.5 px-3">{t('attendance.table.petpoojaId')}</th>
-                        <th scope="col" className="py-2.5 px-3">{t('attendance.table.staffMember')}</th>
-                        <th scope="col" className="py-2.5 px-3">{t('attendance.table.deptRole')}</th>
-                        <th scope="col" className="py-2.5 px-3">{t('people.attendance.shiftCol')}</th>
-                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.status')}</th>
-                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.punchIn')}</th>
-                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.punchOut')}</th>
-                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.workingHours')}</th>
-                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.breakHours')}</th>
-                        <th scope="col" className="py-2.5 px-3 text-center">{t('attendance.table.attendance')}</th>
-                        <th scope="col" className="py-2.5 px-3 text-right">{t('attendance.table.source')}</th>
+                        <AttendanceColumnHeader
+                          columnKey="petpoojaId"
+                          label={t('attendance.table.petpoojaId')}
+                          align="left"
+                          popoverAlign="left"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'petpoojaId'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="staffMember"
+                          label={t('attendance.table.staffMember')}
+                          align="left"
+                          popoverAlign="left"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'staffMember'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="deptRole"
+                          label={t('attendance.table.deptRole')}
+                          align="left"
+                          popoverAlign="left"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'deptRole'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="shiftTiming"
+                          label={t('people.attendance.shiftCol')}
+                          align="left"
+                          popoverAlign="left"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'shiftTiming'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="status"
+                          label={t('attendance.table.status')}
+                          align="center"
+                          popoverAlign="left"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'status'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="punchIn"
+                          label={t('attendance.table.punchIn')}
+                          align="center"
+                          popoverAlign="left"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'punchIn'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="punchOut"
+                          label={t('attendance.table.punchOut')}
+                          align="center"
+                          popoverAlign="left"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'punchOut'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="workingHours"
+                          label={t('attendance.table.workingHours')}
+                          align="center"
+                          popoverAlign="right"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'workingHours'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="breakHours"
+                          label={t('attendance.table.breakHours')}
+                          align="center"
+                          popoverAlign="right"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'breakHours'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="attendance"
+                          label={t('attendance.table.attendance')}
+                          align="center"
+                          popoverAlign="right"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'attendance'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
+                        <AttendanceColumnHeader
+                          columnKey="source"
+                          label={t('attendance.table.source')}
+                          align="right"
+                          popoverAlign="right"
+                          sort={sortState}
+                          onToggleSort={handleToggleSort}
+                          filters={colFilters}
+                          onUpdateFilters={setColFilters}
+                          isOpen={openFilterCol === 'source'}
+                          onOpenChange={setOpenFilterCol}
+                          departmentOptions={departmentOptions}
+                          shiftOptions={shiftOptions}
+                          statusOptions={statusOptions}
+                          multiplierOptions={multiplierOptions}
+                          sourceOptions={sourceOptions}
+                        />
                         {isAdmin && (
                           <th scope="col" className="py-2.5 px-3 text-right">
                             {t('people.attendance.actionsCol')}
@@ -1604,7 +1007,27 @@ export default function BiometricAttendancePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">
-                      {filteredRows.map((r) => {
+                      {filteredRows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={tableColSpan}
+                            className="py-14 text-center text-xs text-stone-400"
+                          >
+                            <div>{t('attendance.messages.notReported', { date: businessDate })}</div>
+                            {hasAnyActiveFilter && (
+                              <button
+                                type="button"
+                                onClick={handleClearAllFilters}
+                                className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold text-[11px] cursor-pointer hover:bg-amber-100"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                {t('people.attendance.tableFilters.clearAllFilters')}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredRows.map((r) => {
                         const isOverridden = Boolean(r.is_admin_override);
                         const isExpandedOriginal = expandedOriginalId === r.employee_id;
                         const shiftDisplay =
@@ -1843,7 +1266,8 @@ export default function BiometricAttendancePage() {
                             )}
                           </React.Fragment>
                         );
-                      })}
+                      })
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -2184,25 +1608,6 @@ export default function BiometricAttendancePage() {
           </Card>
         </div>
       )}
-
-      {/* MODAL 2: Unmapped Employees Quick-Add, Link & Retry Modal */}
-      <UnmappedStaffModal
-        isOpen={unmappedModal.isOpen}
-        onClose={() =>
-          setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [], message: '' })
-        }
-        fileName={unmappedModal.fileName}
-        unmapped={unmappedModal.unmapped}
-        retrying={uploading}
-        onRetryImport={async () => {
-          const target = attQueue.find((q) => q.id === unmappedModal.itemId);
-          if (!target) {
-            setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [], message: '' });
-            return;
-          }
-          await handleRetryUnmappedItem(target);
-        }}
-      />
 
       {/* Admin 3-Day Punch Reconciliation Workbench Modal */}
       <PunchReconciliationModal

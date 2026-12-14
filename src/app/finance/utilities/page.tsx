@@ -41,6 +41,7 @@ export default function UtilitiesPage() {
 
   const [meters, setMeters] = useState<any[]>([]);
   const [readings, setReadings] = useState<any[]>([]);
+  const [recentReadings, setRecentReadings] = useState<any[]>([]);
   const [selectedMeterId, setSelectedMeterId] = useState('');
 
   const [loading, setLoading] = useState(true);
@@ -50,14 +51,30 @@ export default function UtilitiesPage() {
     setLoading(true);
     try {
       const { data: mData } = await supabase.from('meters').select('*').order('meter_name');
-      const { data: rData } = await supabase
+      const effectiveMeterId = selectedMeterId || mData?.[0]?.id || '';
+
+      let recentQuery = supabase
         .from('meter_readings_ledger')
         .select('*, meter:meters(meter_name, unit)')
-        .eq('business_date', businessDate)
-        .order('reading_timestamp', { ascending: true });
+        .order('reading_timestamp', { ascending: false })
+        .limit(30);
+
+      if (effectiveMeterId) {
+        recentQuery = recentQuery.eq('meter_id', effectiveMeterId);
+      }
+
+      const [{ data: rData }, { data: recentData }] = await Promise.all([
+        supabase
+          .from('meter_readings_ledger')
+          .select('*, meter:meters(meter_name, unit)')
+          .eq('business_date', businessDate)
+          .order('reading_timestamp', { ascending: true }),
+        recentQuery,
+      ]);
 
       setMeters(mData || []);
       setReadings(rData || []);
+      setRecentReadings(recentData || []);
       if (mData && mData.length > 0 && !selectedMeterId) {
         setSelectedMeterId(mData[0].id);
       }
@@ -304,6 +321,7 @@ export default function UtilitiesPage() {
             businessDate={businessDate}
             meters={meters}
             readings={readings}
+            recentReadings={recentReadings}
             selectedMeterId={selectedMeterId}
             setSelectedMeterId={setSelectedMeterId}
             onRefresh={loadData}
