@@ -190,7 +190,7 @@ export default function VendorDetailPage({
   // Price Anomaly visibility state
   const [vendorAnomaliesOnly, setVendorAnomaliesOnly] = useState(false);
   const [anomalyByLineId, setAnomalyByLineId] = useState<Record<string, HistoricalLineAnomalyMeta>>({});
-  const [anomalyByPurchaseId, setAnomalyByPurchaseId] = useState<Record<string, { count: number; maxDeviationRatio: number }>>({});
+  const [anomalyByPurchaseId, setAnomalyByPurchaseId] = useState<Record<string, { count: number; maxDeviationRatio: number; primaryItemId?: string; lines?: HistoricalLineAnomalyMeta[] }>>({});
 
   useModalKeyboard(showLinkItemModal, () => {
     if (!linkingItem) setShowLinkItemModal(false);
@@ -1248,9 +1248,23 @@ export default function VendorDetailPage({
                               <div className="flex items-center gap-1.5">
                                 <span>{p.purchase_number}</span>
                                 {invAnom && (
-                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const targetItemId = invAnom.primaryItemId || invAnom.lines?.[0]?.itemId;
+                                      if (targetItemId) {
+                                        router.push(`/finance/purchases?view=invoices&itemId=${targetItemId}`);
+                                      } else {
+                                        setExpandedPurchaseId(isExpanded ? null : p.id);
+                                      }
+                                    }}
+                                    aria-label={t('purchases.invoices.viewItemHistory')}
+                                    title={t('purchases.invoices.viewItemHistory')}
+                                    className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 cursor-pointer hover:bg-rose-200/80 hover:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40 transition-colors"
+                                  >
                                     <AlertTriangle className="h-3 w-3" /> {t('purchases.invoices.priceCheckBadge', { count: invAnom.count })}
-                                  </span>
+                                  </button>
                                 )}
                               </div>
                             </td>
@@ -1345,10 +1359,19 @@ export default function VendorDetailPage({
                                             <span>{lDisp.canonicalName || l.item_name}</span>
                                             {lDisp.brandLabel && <span className="ml-1.5 rounded bg-amber-50 border border-amber-200 px-1 py-0.5 text-[10px] font-semibold text-amber-800">{lDisp.brandLabel}</span>}
                                             {lineAnom && (
-                                              <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800">
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  router.push(`/finance/purchases?view=invoices&itemId=${l.item_id}`);
+                                                }}
+                                                aria-label={t('purchases.invoices.viewItemHistory')}
+                                                title={t('purchases.invoices.viewItemHistory')}
+                                                className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 cursor-pointer hover:bg-rose-200/80 hover:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40 transition-colors"
+                                              >
                                                 <AlertTriangle className="h-2.5 w-2.5" />
                                                 {lineAnom.ratio.toFixed(2)}× vs {formatINR(Math.round(lineAnom.displayMedianBulkRate * 100) / 100)}/{lineAnom.displayBulkUnit}
-                                              </span>
+                                              </button>
                                             )}
                                           </td>
                                           <td className="py-1.5 px-2 text-right text-stone-700 whitespace-nowrap">

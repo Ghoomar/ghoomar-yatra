@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, ChevronRight, AlertTriangle } from 'lucide-react';
 import type { HistoricalLineAnomalyMeta } from '@/lib/purchases/price-anomaly';
 import { createClient } from '@/lib/supabase/client';
@@ -21,8 +21,10 @@ export type { PurchaseInvoiceRecord } from './PurchaseDetails';
 interface PurchaseInvoicesViewProps {
   items: any[]; aliasesMap: Record<string,string[]>; groups: any[]; vendors: any[]; revision: number;
   loading: boolean;
+  initialItemId?: string | null;
   selectedVendorOverride?: { vendorId: string; nonce: number } | null;
   onVendorFilterChange?: (vendorId: string) => void;
+  onClearItemIdUrl?: () => void;
   onRefresh: () => void;
   onNewInvoice: () => void;
   onRecordPayment: (vendorId?: string) => void;
@@ -42,13 +44,13 @@ const pageSize = 30;
 type Row = PurchaseInvoiceRecord & { balance_due: number; item_count: number; payment_status: string; vendor_name_hi?: string;
   line_id?: string; quantity?: number; rate?: number; line_amount?: number };
 
-export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revision, selectedVendorOverride, onVendorFilterChange, onRecordPayment, onEditInvoice, onDeleteInvoice, onCancelInvoice }: PurchaseInvoicesViewProps) {
+export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revision, initialItemId, selectedVendorOverride, onVendorFilterChange, onClearItemIdUrl, onRecordPayment, onEditInvoice, onDeleteInvoice, onCancelInvoice }: PurchaseInvoicesViewProps) {
   const { t, locale } = useI18n();
   const { role, hasPermission } = useAppRole();
   const canEdit = role === 'Admin' || hasPermission('finance.purchases.edit');
   const [input,setInput] = useState('');
   const [query,setQuery] = useState('');
-  const [itemId,setItem] = useState('');
+  const [itemId,setItem] = useState(initialItemId || '');
   const [vendorId,setVendor] = useState('');
   const [status,setStatus] = useState('');
   const [anomaliesOnly, setAnomaliesOnly] = useState(false);
@@ -56,13 +58,14 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     totalFlaggedLines: number;
     anomalousPurchaseIds: string[];
     anomaliesByLineId: Record<string, HistoricalLineAnomalyMeta>;
-    anomaliesByPurchaseId: Record<string, { count: number; maxDeviationRatio: number }>;
+    anomaliesByPurchaseId: Record<string, { count: number; maxDeviationRatio: number; primaryItemId?: string; lines?: HistoricalLineAnomalyMeta[] }>;
   }>({
     totalFlaggedLines: 0,
     anomalousPurchaseIds: [],
     anomaliesByLineId: {},
     anomaliesByPurchaseId: {},
   });
+  const historyCardRef = useRef<HTMLElement | null>(null);
   const [page,setPage] = useState(0);
   const [expanded,setExpanded] = useState('');
   const [rows,setRows] = useState<Row[]>([]);
@@ -101,6 +104,32 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     return () => clearTimeout(timer);
   },[input]);
 
+  const openItemHistory = useCallback((targetItemId: string, shouldScroll = true) => {
+    if (!targetItemId) return;
+    setStats(null);
+    setItem(targetItemId);
+    setVendor('');
+    onVendorFilterChange?.('');
+    setStatus('');
+    setAnomaliesOnly(false);
+    setInput('');
+    setQuery('');
+    setPage(0);
+    setExpanded('');
+    if (shouldScroll) {
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          historyCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 40);
+      });
+    }
+  }, [onVendorFilterChange]);
+
+  useEffect(() => {
+    if (!initialItemId) return;
+    openItemHistory(initialItemId, true);
+  }, [initialItemId, openItemHistory]);
+
   useEffect(() => {
     if (!selectedVendorOverride) return;
     setStats(null);
@@ -110,7 +139,8 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     setInput('');
     setPage(0);
     setExpanded('');
-  }, [selectedVendorOverride]);
+    onClearItemIdUrl?.();
+  }, [selectedVendorOverride, onClearItemIdUrl]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -175,8 +205,10 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     if (['quantity','rate','line_amount'].includes(sort.field)) sort.change('purchase_date');
     setStats(null);
     const nextVendor = kind === 'vendor' ? id : '';
-    setItem(kind==='item'?id:''); setVendor(nextVendor); setQuery(''); setInput(''); setPage(0); setExpanded('');
+    const nextItem = kind === 'item' ? id : '';
+    setItem(nextItem); setVendor(nextVendor); setQuery(''); setInput(''); setPage(0); setExpanded('');
     onVendorFilterChange?.(nextVendor);
+    if (!nextItem) onClearItemIdUrl?.();
   };
   const changeInput = (value:string) => {
     if (itemId) select('','item');
@@ -267,7 +299,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
         {matchingVendors.map(v => <button type="button" key={v.vendor_id} onClick={()=>select(v.vendor_id,'vendor')} className="rounded-md bg-stone-100 px-2 py-1.5 hover:bg-amber-100">{v.vendor_name}</button>)}
       </div>}
     </section>
-    {(item || vendor) && <section className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+    {(item || vendor) && <section ref={historyCardRef} className="scroll-mt-24 rounded-xl border border-amber-200 bg-amber-50/50 p-4">
       <div className="flex items-center justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-bold">{item ? (itemDisplay?.canonicalName || getLocalizedMasterName(item,locale)) : vendor.vendor_name}</h3>
@@ -338,16 +370,39 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
                 const invAnom = !itemId ? anomalyStats.anomaliesByPurchaseId[row.id] : null;
                 if (lineAnom) {
                   return (
-                    <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openItemHistory(lineAnom.itemId || itemId);
+                      }}
+                      aria-label={t('purchases.invoices.viewItemHistory')}
+                      title={t('purchases.invoices.viewItemHistory')}
+                      className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 cursor-pointer hover:bg-rose-200/80 hover:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40 transition-colors"
+                    >
                       <AlertTriangle size={10} /> {lineAnom.ratio.toFixed(2)}×
-                    </span>
+                    </button>
                   );
                 }
                 if (invAnom) {
+                  const targetItemId = invAnom.primaryItemId || invAnom.lines?.[0]?.itemId;
                   return (
-                    <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (targetItemId) {
+                          openItemHistory(targetItemId);
+                        } else {
+                          setExpanded(open ? '' : id);
+                        }
+                      }}
+                      aria-label={t('purchases.invoices.viewItemHistory')}
+                      title={t('purchases.invoices.viewItemHistory')}
+                      className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 cursor-pointer hover:bg-rose-200/80 hover:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40 transition-colors"
+                    >
                       <AlertTriangle size={10} /> {t('purchases.invoices.priceCheckBadge', { count: invAnom.count })}
-                    </span>
+                    </button>
                   );
                 }
                 return null;
@@ -357,7 +412,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
             {numbers.map((n,i)=><td key={i} className="p-1 font-semibold tabular-nums"><small className="block font-normal text-stone-500 xl:hidden">{t(`purchases.invoices.table.${columns[i+4][1]}`)}</small>{formatINR(n)}</td>)}
             <td className="p-1"><span className="rounded bg-stone-100 px-1.5 py-1">{t(`purchases.bills.${row.payment_status==='cancelled'?'cancelledBadge':row.payment_status}`)}</span></td></>}
           </tr>
-          {open && <tr className="block xl:table-row"><td colSpan={shownColumns.length} className="block xl:table-cell"><PurchaseDetails invoice={row} anomalyMap={anomalyStats.anomaliesByLineId}>{full=><div className="flex flex-wrap gap-3 font-semibold text-amber-800">
+          {open && <tr className="block xl:table-row"><td colSpan={shownColumns.length} className="block xl:table-cell"><PurchaseDetails invoice={row} anomalyMap={anomalyStats.anomaliesByLineId} onSelectItemHistory={(targetId) => openItemHistory(targetId)}>{full=><div className="flex flex-wrap gap-3 font-semibold text-amber-800">
             {row.status!=='cancelled' && canEdit && <button onClick={()=>onEditInvoice?.(full)}>{t('purchases.bills.editPurchase')}</button>}
             {row.status!=='cancelled' && row.balance_due>0.01 && <button onClick={()=>onRecordPayment(row.vendor_id)}>{t('purchases.bills.recordPayment')}</button>}
             {row.status!=='cancelled' && canEdit && row.allocated_amount<=0.01 && <button onClick={()=>onCancelInvoice?.(full)}>{t('purchases.bills.cancelInvoice')}</button>}

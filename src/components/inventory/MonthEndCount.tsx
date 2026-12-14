@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ChevronDown,
@@ -131,6 +132,7 @@ async function operation(action: string, args: Record<string,unknown>) {
 
 export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const { t, locale } = useI18n();
+  const router = useRouter();
   const { role } = useAppRole();
   const isAdmin = role === 'Admin';
 
@@ -825,10 +827,19 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                                     <td className="px-2.5 py-1.5 text-right font-mono text-stone-600 whitespace-nowrap">
                                       <div>{pl.rate != null ? formatSmartRate(pl.rate, unitSym, locale, { forQty: pl.quantity, unitSymbolHi: unitSymHi }) : '—'}</div>
                                       {anom && (
-                                        <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 mt-0.5">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            router.push(`/finance/purchases?view=invoices&itemId=${row.item_id}`);
+                                          }}
+                                          aria-label={t('purchases.invoices.viewItemHistory')}
+                                          title={t('purchases.invoices.viewItemHistory')}
+                                          className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 mt-0.5 cursor-pointer hover:bg-rose-200/80 hover:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40 transition-colors"
+                                        >
                                           <AlertTriangle className="h-2.5 w-2.5" />
                                           {anom.ratio.toFixed(2)}× vs {formatINR(Math.round(anom.displayMedianBulkRate * 100) / 100)}/{anom.displayBulkUnit}
-                                        </span>
+                                        </button>
                                       )}
                                     </td>
                                     <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-stone-900 whitespace-nowrap">
@@ -882,10 +893,19 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                                   </span>
                                 </div>
                                 {anom && (
-                                  <div className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      router.push(`/finance/purchases?view=invoices&itemId=${row.item_id}`);
+                                    }}
+                                    aria-label={t('purchases.invoices.viewItemHistory')}
+                                    title={t('purchases.invoices.viewItemHistory')}
+                                    className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-bold text-rose-800 cursor-pointer hover:bg-rose-200/80 hover:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40 transition-colors"
+                                  >
                                     <AlertTriangle className="h-2.5 w-2.5" />
                                     {anom.ratio.toFixed(2)}× vs {formatINR(Math.round(anom.displayMedianBulkRate * 100) / 100)}/{anom.displayBulkUnit}
-                                  </div>
+                                  </button>
                                 )}
                               </div>
                             );

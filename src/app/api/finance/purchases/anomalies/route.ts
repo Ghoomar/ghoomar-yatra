@@ -118,6 +118,7 @@ export async function GET(request: NextRequest) {
       {
         count: number;
         maxDeviationRatio: number;
+        primaryItemId: string;
         lines: HistoricalLineAnomalyMeta[];
       }
     > = {};
@@ -130,6 +131,7 @@ export async function GET(request: NextRequest) {
         anomaliesByPurchaseId[l.purchase_id] = {
           count: 0,
           maxDeviationRatio: 1,
+          primaryItemId: meta.itemId,
           lines: [],
         };
       }
@@ -142,6 +144,7 @@ export async function GET(request: NextRequest) {
           : 1 / Math.max(bucket.maxDeviationRatio, 0.0001);
       if (devMagnitude > curMag || bucket.lines.length === 0) {
         bucket.maxDeviationRatio = meta.ratio;
+        bucket.primaryItemId = meta.itemId;
       }
       bucket.lines.push(meta);
     }

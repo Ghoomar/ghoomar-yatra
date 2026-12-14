@@ -262,7 +262,8 @@
     "rate": "रेट",
     "lineTotal": "कुल",
     "anomaliesOnly": "केवल विसंगतियाँ",
-    "priceCheckBadge": "{count} दर जांच"
+    "priceCheckBadge": "{count} दर जांच",
+    "viewItemHistory": "सामान का खरीद इतिहास देखें"
   },
   "vendors": {
     "title": "वेंडर लिस्ट",

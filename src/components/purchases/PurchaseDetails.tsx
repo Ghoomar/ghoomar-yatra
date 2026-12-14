@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
@@ -54,13 +55,16 @@ export interface PurchaseInvoiceRecord {
 export function PurchaseDetails({
   invoice,
   anomalyMap,
+  onSelectItemHistory,
   children,
 }: {
   invoice: PurchaseInvoiceRecord;
   anomalyMap?: Record<string, HistoricalLineAnomalyMeta>;
+  onSelectItemHistory?: (itemId: string) => void;
   children?: (full: PurchaseInvoiceRecord) => React.ReactNode;
 }) {
   const { t, locale } = useI18n();
+  const router = useRouter();
   const [lines, setLines] = useState<PurchaseInvoiceRecord['lines'] | null>(null);
   const [failed,setFailed] = useState(false);
   const [fetchedAnomMap, setFetchedAnomMap] = useState<Record<string, HistoricalLineAnomalyMeta>>({});
@@ -117,13 +121,26 @@ export function PurchaseDetails({
             {disp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{disp.brandLabel}</span>}
             <small className="font-mono text-stone-500">{l.item_code}</small>
             {anom && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onSelectItemHistory) {
+                    onSelectItemHistory(l.item_id);
+                  } else {
+                    router.push(`/finance/purchases?view=invoices&itemId=${l.item_id}`);
+                  }
+                }}
+                aria-label={t('purchases.invoices.viewItemHistory')}
+                title={t('purchases.invoices.viewItemHistory')}
+                className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-bold text-rose-800 cursor-pointer hover:bg-rose-200/80 hover:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40 transition-colors"
+              >
                 <AlertTriangle className="h-3 w-3 shrink-0" />
                 {t('purchases.bills.anomalyLineBadge', {
                   ratio: anom.ratio.toFixed(2),
                   median: `${formatINR(Math.round(anom.displayMedianBulkRate * 100) / 100)}/${anom.displayBulkUnit}`,
                 })}
-              </span>
+              </button>
             )}
           </div>
           <div>{formatSmartQty(l.quantity, rawUnit, locale, l.raw_unit_symbol_hi)} · {formatSmartRate(l.rate, rawUnit, locale, { forQty: l.quantity, unitSymbolHi: l.raw_unit_symbol_hi })}</div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardDescription } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -56,6 +56,7 @@ function PurchasesContent() {
   // Active view tab state (synchronized with URL query param `?view=invoices` / `?view=vendors` / `?view=requests`)
   const urlView = searchParams.get('view');
   const urlAction = searchParams.get('action');
+  const urlItemId = searchParams.get('itemId');
   const [activeView, setActiveView] = useState<'invoices' | 'vendors' | 'requests'>(
     urlView === 'vendors' ? 'vendors' : urlView === 'requests' ? 'requests' : 'invoices'
   );
@@ -65,10 +66,19 @@ function PurchasesContent() {
       setActiveView('vendors');
     } else if (urlView === 'requests') {
       setActiveView('requests');
-    } else if (urlView === 'invoices') {
+    } else if (urlView === 'invoices' || urlItemId) {
       setActiveView('invoices');
     }
-  }, [urlView]);
+  }, [urlView, urlItemId]);
+
+  const handleClearItemIdUrl = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('itemId')) return;
+    params.delete('itemId');
+    const qs = params.toString();
+    router.replace(qs ? `/finance/purchases?${qs}` : '/finance/purchases', { scroll: false });
+  }, [router]);
 
   const handleViewChange = (view: 'invoices' | 'vendors' | 'requests') => {
     setActiveView(view);
@@ -821,8 +831,10 @@ function PurchasesContent() {
         <PurchaseInvoicesView
           items={items} aliasesMap={itemAliasesMap} groups={groups} vendors={vendors} revision={invoiceRevision}
           loading={loading}
+          initialItemId={urlItemId}
           selectedVendorOverride={vendorOverride}
           onVendorFilterChange={setActiveRankingVendorId}
+          onClearItemIdUrl={handleClearItemIdUrl}
           onRefresh={loadData}
           onNewInvoice={() => {
             setEditingInvoice(null);

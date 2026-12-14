@@ -262,7 +262,8 @@
     "rate": "Rate",
     "lineTotal": "Total",
     "anomaliesOnly": "Anomalies Only",
-    "priceCheckBadge": "{count} Price Check"
+    "priceCheckBadge": "{count} Price Check",
+    "viewItemHistory": "View item purchase history"
   },
   "vendors": {
     "title": "Vendors & Suppliers Directory",

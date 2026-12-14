@@ -492,10 +492,19 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                             <td className="py-2 px-2.5 text-right font-mono text-stone-900">
                               <div>{formatSmartRate(pl.rate || 0, rawUnitSymbol, locale, { forQty: Number(pl.quantity), unitSymbolHi: rawUnitSymbolHi })}</div>
                               {pl.anomalyMeta && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 mt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    router.push(`/finance/purchases?view=invoices&itemId=${id}`);
+                                  }}
+                                  aria-label={t('purchases.invoices.viewItemHistory')}
+                                  title={t('purchases.invoices.viewItemHistory')}
+                                  className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.2 text-[10px] font-bold text-rose-800 mt-0.5 cursor-pointer hover:bg-rose-200/80 hover:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40 transition-colors"
+                                >
                                   <AlertTriangle className="h-2.5 w-2.5" />
                                   {pl.anomalyMeta.ratio.toFixed(2)}× vs {formatINR(Math.round(pl.anomalyMeta.displayMedianBulkRate * 100) / 100)}/{pl.anomalyMeta.displayBulkUnit}
-                                </span>
+                                </button>
                               )}
                             </td>
                           )}
