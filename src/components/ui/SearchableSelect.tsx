@@ -542,7 +542,7 @@ export function SearchableSelect<T = any>({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full ${className}`}
+      className={`relative w-full min-w-0 ${className}`}
       onKeyDown={handleKeyDown}
     >
       {/* Hidden inputs for FormData submission & HTML form validation */}
