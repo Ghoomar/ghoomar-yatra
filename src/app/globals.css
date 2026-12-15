@@ -80,3 +80,125 @@ body {
     outline-offset: -2px;
   }
 }
+
+@keyframes yatra-error-shake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(-7px, 0, 0);
+  }
+  30% {
+    transform: translate3d(7px, 0, 0);
+  }
+  45% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  60% {
+    transform: translate3d(5px, 0, 0);
+  }
+  75% {
+    transform: translate3d(-2px, 0, 0);
+  }
+}
+
+@keyframes yatra-error-shake-replay {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(-7px, 0, 0);
+  }
+  30% {
+    transform: translate3d(7px, 0, 0);
+  }
+  45% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  60% {
+    transform: translate3d(5px, 0, 0);
+  }
+  75% {
+    transform: translate3d(-2px, 0, 0);
+  }
+}
+
+@keyframes yatra-field-flash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.6);
+    background-color: #ffe4e6;
+    border-color: #e11d48;
+  }
+  35% {
+    box-shadow: 0 0 0 4px rgba(225, 29, 72, 0.35);
+    background-color: #fecdd3;
+    border-color: #be123c;
+  }
+  100% {
+    box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.2);
+    background-color: #fff1f2;
+    border-color: #e11d48;
+  }
+}
+
+@keyframes yatra-field-flash-replay {
+  0% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.6);
+    background-color: #ffe4e6;
+    border-color: #e11d48;
+  }
+  35% {
+    box-shadow: 0 0 0 4px rgba(225, 29, 72, 0.35);
+    background-color: #fecdd3;
+    border-color: #be123c;
+  }
+  100% {
+    box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.2);
+    background-color: #fff1f2;
+    border-color: #e11d48;
+  }
+}
+
+@keyframes yatra-reveal-fade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.yatra-error-shake {
+  animation: yatra-error-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  will-change: transform;
+}
+
+.yatra-error-shake-replay {
+  animation: yatra-error-shake-replay 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  will-change: transform;
+}
+
+.yatra-field-flash {
+  animation: yatra-field-flash 720ms ease-out both;
+}
+
+.yatra-field-flash-replay {
+  animation: yatra-field-flash-replay 720ms ease-out both;
+}
+
+.yatra-reveal-fade {
+  animation: yatra-reveal-fade 240ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yatra-error-shake,
+  .yatra-error-shake-replay,
+  .yatra-field-flash,
+  .yatra-field-flash-replay,
+  .yatra-reveal-fade {
+    animation: none !important;
+    will-change: auto;
+  }
+}

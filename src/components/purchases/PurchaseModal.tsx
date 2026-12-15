@@ -31,6 +31,11 @@ import {
   type PurchaseLineAnomalyResult,
   type SuggestedUnitSwitch,
 } from '@/lib/purchases/price-anomaly';
+import {
+  getPurchaseLineRowId,
+  validatePurchaseDraft,
+  type PurchaseValidationResult,
+} from '@/lib/purchases/purchase-validation';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -49,15 +54,23 @@ import {
   Search,
   Package,
   Check,
+  CheckCircle2,
   ChevronDown,
   AlertCircle,
+  Eye,
   RefreshCw,
   RotateCcw,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName, getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 
+const makePurchaseLineId = (): string =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `line-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
 export interface PurchaseLineForm {
+  id?: string;
   line_id?: string | null;
   source_request_line_id?: string | null;
   item_id: string;
@@ -151,6 +164,46 @@ export function PurchaseModal({
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Error-Focus Validation UX state
+  const [validationAttempted, setValidationAttempted] = useState(false);
+  const [errorFocusMode, setErrorFocusMode] = useState(false);
+  const [focusRowIds, setFocusRowIds] = useState<string[]>([]);
+  const [errorAttentionNonce, setErrorAttentionNonce] = useState(0);
+  const [readySuccessNotice, setReadySuccessNotice] = useState(false);
+  const [revealAllTransition, setRevealAllTransition] = useState(false);
+  const modalBodyRef = useRef<HTMLDivElement>(null);
+  const autoUnhideTimerRef = useRef<number | null>(null);
+  const readyNoticeTimerRef = useRef<number | null>(null);
+
+  const clearAutoUnhideTimer = () => {
+    if (autoUnhideTimerRef.current !== null) {
+      window.clearTimeout(autoUnhideTimerRef.current);
+      autoUnhideTimerRef.current = null;
+    }
+  };
+
+  const clearReadyNoticeTimer = () => {
+    if (readyNoticeTimerRef.current !== null) {
+      window.clearTimeout(readyNoticeTimerRef.current);
+      readyNoticeTimerRef.current = null;
+    }
+  };
+
+  const dismissReadyNotice = () => {
+    if (readySuccessNotice) {
+      clearReadyNoticeTimer();
+      setReadySuccessNotice(false);
+      setRevealAllTransition(false);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearAutoUnhideTimer();
+      clearReadyNoticeTimer();
+    };
+  }, []);
+
   // Per-user draft retention state
   const [draftRestoredAt, setDraftRestoredAt] = useState<string | null>(null);
   const [draftLastSavedAt, setDraftLastSavedAt] = useState<string | null>(null);
@@ -228,6 +281,14 @@ export function PurchaseModal({
     wasOpenRef.current = true;
     hydratedContextRef.current = ctxKey;
     skipDraftFlushRef.current = false;
+    clearAutoUnhideTimer();
+    clearReadyNoticeTimer();
+    setValidationAttempted(false);
+    setErrorFocusMode(false);
+    setFocusRowIds([]);
+    setErrorAttentionNonce(0);
+    setReadySuccessNotice(false);
+    setRevealAllTransition(false);
     setErrorMessage(null);
     setMatches([]);
     setAcknowledged(false);
@@ -261,6 +322,7 @@ export function PurchaseModal({
 
         const itemDisp = formatInventoryItemDisplay(matchedItem || { name: l.item_name, brand_name_snapshot: l.brand_name_snapshot }, { locale });
         return {
+          id: l.id || makePurchaseLineId(),
           line_id: l.id,
           item_id: l.item_id,
           item_name: itemDisp.canonicalName || ((locale === 'hi' && matchedItem?.name_hi) ? matchedItem.name_hi : (l.item_name || matchedItem?.name || 'Item')),
@@ -276,7 +338,7 @@ export function PurchaseModal({
           conversion_factor: convFactor,
           quantity: String(l.quantity),
           rate: String(l.rate),
-          line_total: l.total_amount ? String(l.total_amount) : '',
+          line_total: l.total_amount !== undefined && l.total_amount !== null ? String(l.total_amount) : '',
           previous_base_rate: prevBaseRate,
           previous_rate: prevBaseRate ? prevBaseRate * (usePack ? convFactor : 1) : undefined,
           previous_date: vMem?.date,
@@ -293,7 +355,12 @@ export function PurchaseModal({
       setInvoiceNumber('');
       setNotes('');
       if (initialVendorId) setSelectedVendorId(initialVendorId);
-      setLines(initialLines || []);
+      setLines(
+        (initialLines || []).map((l) => ({
+          ...l,
+          id: l.id || l.line_id || l.source_request_line_id || makePurchaseLineId(),
+        }))
+      );
     } else {
       const savedDraft = loadPurchaseDraft(currentUserId);
       if (savedDraft) {
@@ -303,7 +370,12 @@ export function PurchaseModal({
         setInvoiceNumber(savedDraft.invoiceNumber || '');
         setFreight(savedDraft.freight || '');
         setNotes(savedDraft.notes || '');
-        setLines(Array.isArray(savedDraft.lines) ? savedDraft.lines : []);
+        setLines(
+          (Array.isArray(savedDraft.lines) ? savedDraft.lines : []).map((l) => ({
+            ...l,
+            id: l.id || l.line_id || makePurchaseLineId(),
+          }))
+        );
         setDraftRestoredAt(savedDraft.savedAt);
         setDraftLastSavedAt(savedDraft.savedAt);
       } else {
@@ -372,6 +444,8 @@ export function PurchaseModal({
   const handleDiscardDraft = () => {
     if (!window.confirm(t('purchases.bills.confirmDiscardDraft'))) return;
     clearPurchaseDraft(currentUserId);
+    clearAutoUnhideTimer();
+    clearReadyNoticeTimer();
     draftId.current = crypto.randomUUID();
     setSelectedVendorId('');
     setPurchaseDate(businessDate || getTodayBusinessDate());
@@ -383,6 +457,13 @@ export function PurchaseModal({
     setDraftLastSavedAt(null);
     setMatches([]);
     setAcknowledged(false);
+    setValidationAttempted(false);
+    setErrorFocusMode(false);
+    setFocusRowIds([]);
+    setErrorMessage(null);
+    setReadySuccessNotice(false);
+    setRevealAllTransition(false);
+    setErrorAttentionNonce(0);
   };
 
   // Item Search Submodal State
@@ -580,7 +661,12 @@ export function PurchaseModal({
 
     const varDisp = formatInventoryItemDisplay(variantItem, { locale });
     const grpName = parentGroup ? getLocalizedMasterName(parentGroup, locale) : varDisp.canonicalName;
+    const existingLineAtTarget =
+      targetIndex !== null && targetIndex >= 0 && targetIndex < nextLines.length
+        ? nextLines[targetIndex]
+        : null;
     const newLine: PurchaseLineForm = {
+      id: existingLineAtTarget?.id || makePurchaseLineId(),
       item_id: variantItem.id,
       item_name: varDisp.canonicalName || ((locale === 'hi' && variantItem.name_hi) ? variantItem.name_hi : variantItem.name),
       brand_name: varDisp.brandLabel || variantItem.brand_name || (locale === 'hi' ? 'सामान्य' : 'Generic'),
@@ -930,9 +1016,12 @@ export function PurchaseModal({
 
   // Handler: Selecting any unified purchase unit (base / standard / converted / packaging / legacy)
   const handleSelectResolvedUnit = (lineIdx: number, opt: ResolvedPurchaseUnit) => {
+    dismissReadyNotice();
     const nextLines = [...lines];
-    const line = nextLines[lineIdx];
-    if (!line) return;
+    const existingLine = nextLines[lineIdx];
+    if (!existingLine) return;
+    const line = { ...existingLine };
+    nextLines[lineIdx] = line;
 
     const prevQty = line.use_pack ? line.pack_quantity : line.quantity;
     const prevRate = line.use_pack ? line.pack_rate : line.rate;
@@ -1143,8 +1232,12 @@ export function PurchaseModal({
 
   // Handlers for Dual Rate / Total-Amount Entry
   const handleQuantityChange = (idx: number, val: string) => {
+    dismissReadyNotice();
     const next = [...lines];
-    const line = next[idx];
+    const existing = next[idx];
+    if (!existing) return;
+    const line = { ...existing };
+    next[idx] = line;
     if (line.use_pack) {
       line.pack_quantity = val;
     } else {
@@ -1170,8 +1263,12 @@ export function PurchaseModal({
   };
 
   const handleRateChange = (idx: number, val: string) => {
+    dismissReadyNotice();
     const next = [...lines];
-    const line = next[idx];
+    const existing = next[idx];
+    if (!existing) return;
+    const line = { ...existing };
+    next[idx] = line;
     if (line.use_pack) {
       line.pack_rate = val;
     } else {
@@ -1187,8 +1284,12 @@ export function PurchaseModal({
   };
 
   const handleTotalChange = (idx: number, val: string) => {
+    dismissReadyNotice();
     const next = [...lines];
-    const line = next[idx];
+    const existing = next[idx];
+    if (!existing) return;
+    const line = { ...existing };
+    next[idx] = line;
     line.line_total = val;
 
     const tot = parseFloat(val);
@@ -1218,46 +1319,215 @@ export function PurchaseModal({
     setBrandSelectGroup(grp);
   };
 
+  const indexedLines = useMemo(
+    () =>
+      lines.map((line, origIdx) => ({
+        line,
+        origIdx,
+        rowNumber: origIdx + 1,
+        rowId: getPurchaseLineRowId(line, origIdx),
+      })),
+    [lines]
+  );
+
+  const liveValidation = useMemo(
+    () =>
+      validatePurchaseDraft(
+        {
+          selectedVendorId,
+          purchaseDate,
+          conveyance: freight,
+          lines,
+        },
+        { locale, t }
+      ),
+    [selectedVendorId, purchaseDate, freight, lines, locale, t]
+  );
+
+  const focusRowIdSet = useMemo(() => new Set(focusRowIds), [focusRowIds]);
+
+  const visibleLineEntries = useMemo(() => {
+    if (!errorFocusMode) return indexedLines;
+    const filtered = indexedLines.filter((entry) => focusRowIdSet.has(entry.rowId));
+    return filtered.length > 0 ? filtered : indexedLines;
+  }, [errorFocusMode, indexedLines, focusRowIdSet]);
+
+  const scrollFirstErrorIntoView = (target: PurchaseValidationResult['firstErrorTarget']) => {
+    if (typeof window === 'undefined' || !target) return;
+    window.requestAnimationFrame(() => {
+      const container = modalBodyRef.current;
+      if (!container) return;
+      const selector =
+        target.kind === 'header'
+          ? `[data-purchase-error-field="${target.field}"]`
+          : `[data-purchase-row-id="${target.rowId}"]`;
+      const candidates = Array.from(container.querySelectorAll<HTMLElement>(selector));
+      const visible =
+        candidates.find((el) => el.offsetParent !== null || el.getClientRects().length > 0) ||
+        candidates[0];
+      if (visible && typeof visible.scrollIntoView === 'function') {
+        visible.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  };
+
+  const handleOpenAddItem = (targetIdx: number = lines.length) => {
+    clearAutoUnhideTimer();
+    clearReadyNoticeTimer();
+    setReadySuccessNotice(false);
+    setRevealAllTransition(false);
+    if (errorFocusMode) {
+      setErrorFocusMode(false);
+      setFocusRowIds([]);
+    }
+    setActiveLineIndex(targetIdx);
+    setShowItemSearch(true);
+  };
+
+  const handleShowAllRows = () => {
+    clearAutoUnhideTimer();
+    setErrorFocusMode(false);
+    setFocusRowIds([]);
+    setRevealAllTransition(true);
+    if (liveValidation.isValid && lines.length > 0) {
+      setValidationAttempted(false);
+      setErrorMessage(null);
+      setReadySuccessNotice(true);
+      clearReadyNoticeTimer();
+      readyNoticeTimerRef.current = window.setTimeout(() => {
+        setReadySuccessNotice(false);
+        setRevealAllTransition(false);
+      }, 2500);
+    }
+  };
+
+  const handleDeleteLine = (rowId: string, origIdx: number) => {
+    dismissReadyNotice();
+    setLines((prev) => prev.filter((l, i) => getPurchaseLineRowId(l, i) !== rowId && i !== origIdx));
+    setFocusRowIds((prev) => prev.filter((id) => id !== rowId));
+    if (unitSelectLineIndex === origIdx) {
+      setUnitSelectLineIndex(null);
+    } else if (unitSelectLineIndex !== null && unitSelectLineIndex > origIdx) {
+      setUnitSelectLineIndex(unitSelectLineIndex - 1);
+    }
+    if (activeLineIndex === origIdx) {
+      setActiveLineIndex(null);
+    } else if (activeLineIndex !== null && activeLineIndex > origIdx) {
+      setActiveLineIndex(activeLineIndex - 1);
+    }
+  };
+
+  // Live error resolution lifecycle: updates top error banner, flips fixed rows to emerald,
+  // shows emerald success banner when 0 errors remain, and auto-unhides all rows after ~1,100ms.
+  useEffect(() => {
+    if (!isOpen) return;
+    if (lines.length === 0) {
+      clearAutoUnhideTimer();
+      if (errorFocusMode) {
+        setErrorFocusMode(false);
+        setFocusRowIds([]);
+      }
+      return;
+    }
+    if (!validationAttempted) return;
+
+    if (!liveValidation.isValid) {
+      clearAutoUnhideTimer();
+      setErrorMessage(liveValidation.summaryMessage || liveValidation.firstErrorMessage);
+      if (errorFocusMode) {
+        const hasVisibleFocused = indexedLines.some((entry) => focusRowIdSet.has(entry.rowId));
+        if (!hasVisibleFocused) {
+          if (liveValidation.errorRowIds.length > 0) {
+            setFocusRowIds(liveValidation.errorRowIds);
+          } else {
+            setErrorFocusMode(false);
+            setFocusRowIds([]);
+          }
+        }
+      }
+      return;
+    }
+
+    // 0 errors remain across header + all rows!
+    setErrorMessage(null);
+    if (errorFocusMode) {
+      const hasVisibleFocused = indexedLines.some((entry) => focusRowIdSet.has(entry.rowId));
+      if (!hasVisibleFocused) {
+        clearAutoUnhideTimer();
+        setErrorFocusMode(false);
+        setFocusRowIds([]);
+        setValidationAttempted(false);
+        setRevealAllTransition(true);
+        setReadySuccessNotice(true);
+        clearReadyNoticeTimer();
+        readyNoticeTimerRef.current = window.setTimeout(() => {
+          setReadySuccessNotice(false);
+          setRevealAllTransition(false);
+        }, 2500);
+        return;
+      }
+
+      if (autoUnhideTimerRef.current === null) {
+        autoUnhideTimerRef.current = window.setTimeout(() => {
+          autoUnhideTimerRef.current = null;
+          setErrorFocusMode(false);
+          setFocusRowIds([]);
+          setValidationAttempted(false);
+          setRevealAllTransition(true);
+          setReadySuccessNotice(true);
+          clearReadyNoticeTimer();
+          readyNoticeTimerRef.current = window.setTimeout(() => {
+            setReadySuccessNotice(false);
+            setRevealAllTransition(false);
+          }, 2500);
+        }, 1100);
+      }
+    } else {
+      setValidationAttempted(false);
+      setReadySuccessNotice(true);
+      clearReadyNoticeTimer();
+      readyNoticeTimerRef.current = window.setTimeout(() => {
+        setReadySuccessNotice(false);
+      }, 2500);
+    }
+  }, [isOpen, validationAttempted, errorFocusMode, liveValidation, indexedLines, focusRowIdSet, lines.length]);
+
   // Handler: Post / Save Purchase
   const performSubmitPurchase = async () => {
-    if (!selectedVendorId) {
-      alert(t('purchases.bills.errSelectVendor'));
+    clearAutoUnhideTimer();
+    clearReadyNoticeTimer();
+    setReadySuccessNotice(false);
+    setRevealAllTransition(false);
+
+    const validation = validatePurchaseDraft(
+      {
+        selectedVendorId,
+        purchaseDate,
+        conveyance: freight,
+        lines,
+      },
+      { locale, t }
+    );
+
+    if (!validation.isValid) {
+      setValidationAttempted(true);
+      setErrorMessage(validation.summaryMessage || validation.firstErrorMessage);
+      setErrorAttentionNonce((n) => n + 1);
+      if (validation.errorRowIds.length >= 1) {
+        setFocusRowIds(validation.errorRowIds);
+        setErrorFocusMode(true);
+      } else {
+        setFocusRowIds([]);
+        setErrorFocusMode(false);
+      }
+      scrollFirstErrorIntoView(validation.firstErrorTarget);
       return;
     }
 
-    if (!purchaseDate) {
-      alert(t('purchases.bills.purchaseDate'));
-      return;
-    }
-
-    if (lines.length === 0) {
-      alert(t('purchases.bills.emptyItemsNotice'));
-      return;
-    }
-
-    // Verify all lines have unit selected, quantity and rate > 0
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const q = line.use_pack ? Number(line.pack_quantity) : Number(line.quantity);
-      const r = line.use_pack ? Number(line.pack_rate) : Number(line.rate);
-      if (!line.item_id) {
-        alert(t('purchases.discovery.lineItem', { row: i + 1 }));
-        return;
-      }
-      if (line.unit_selection_pending) {
-        setErrorMessage(t('purchases.bills.selectUnitRequired', { row: i + 1, item: line.item_name || 'Item' }));
-        focusVisibleField(`[data-purchase-unit="${i}"]`);
-        return;
-      }
-      if (isNaN(q) || q <= 0) {
-        alert(t('purchases.discovery.lineQuantity', { row: i + 1, item: line.item_name }));
-        return;
-      }
-      if (isNaN(r) || r < 0) {
-        alert(t('purchases.discovery.lineRate', { row: i + 1, item: line.item_name }));
-        return;
-      }
-    }
+    setErrorFocusMode(false);
+    setFocusRowIds([]);
+    setValidationAttempted(false);
+    setErrorMessage(null);
 
     // 3-tier price & unit-confusion guardrail check (extreme deviations require one-click confirmation)
     if (!anomalyConfirmedRef.current) {
@@ -1385,6 +1655,12 @@ export function PurchaseModal({
       setNotes('');
       setSelectedVendorId('');
       setPurchaseDate(businessDate || getTodayBusinessDate());
+      setValidationAttempted(false);
+      setErrorFocusMode(false);
+      setFocusRowIds([]);
+      setErrorAttentionNonce(0);
+      setReadySuccessNotice(false);
+      setRevealAllTransition(false);
       onClose();
     } catch (err: any) {
       console.error('Error posting purchase:', err);
@@ -1401,6 +1677,67 @@ export function PurchaseModal({
 
   const selectedVendor = vendors.find((v) => v.vendor_id === selectedVendorId);
 
+  const shakeClass =
+    errorAttentionNonce > 0
+      ? errorAttentionNonce % 2 === 1
+        ? 'yatra-error-shake'
+        : 'yatra-error-shake-replay'
+      : '';
+  const flashClass =
+    errorAttentionNonce > 0
+      ? errorAttentionNonce % 2 === 1
+        ? 'yatra-field-flash'
+        : 'yatra-field-flash-replay'
+      : '';
+
+  const activeHeaderErrors = validationAttempted ? liveValidation.headerErrors : {};
+  const activeRowErrorsById = validationAttempted ? liveValidation.rowErrorsById : {};
+
+  const errorFocusTotalCount = lines.length;
+  const errorFocusShownCount = visibleLineEntries.length;
+  const errorFocusHiddenCount = Math.max(0, errorFocusTotalCount - errorFocusShownCount);
+  const errorFocusRemainingCount = visibleLineEntries.filter((e) =>
+    Boolean(liveValidation.rowErrorsById[e.rowId])
+  ).length;
+  const isErrorFocusAllFixed =
+    errorFocusMode && lines.length > 0 && liveValidation.isValid;
+
+  const errorFocusBarText = (() => {
+    if (!errorFocusMode) return '';
+    if (isErrorFocusAllFixed) {
+      return t('purchases.bills.allIssuesFixedShowingAll', { count: errorFocusTotalCount });
+    }
+    if (errorFocusHiddenCount === 0) {
+      return errorFocusRemainingCount <= 1
+        ? t('purchases.bills.focusBarNoHiddenSingle')
+        : t('purchases.bills.focusBarNoHiddenMultiple', { count: errorFocusRemainingCount });
+    }
+    if (errorFocusRemainingCount === errorFocusShownCount) {
+      if (errorFocusShownCount === 1) {
+        return errorFocusHiddenCount === 1
+          ? t('purchases.bills.focusBarSingleOneHidden')
+          : t('purchases.bills.focusBarSingle', { hidden: errorFocusHiddenCount });
+      }
+      return errorFocusHiddenCount === 1
+        ? t('purchases.bills.focusBarMultipleOneHidden', { count: errorFocusShownCount })
+        : t('purchases.bills.focusBarMultiple', {
+            count: errorFocusShownCount,
+            hidden: errorFocusHiddenCount,
+          });
+    }
+    if (errorFocusRemainingCount <= 1) {
+      return errorFocusHiddenCount === 1
+        ? t('purchases.bills.focusBarRemainingSingleOneHidden')
+        : t('purchases.bills.focusBarRemainingSingle', { hidden: errorFocusHiddenCount });
+    }
+    return errorFocusHiddenCount === 1
+      ? t('purchases.bills.focusBarRemainingMultipleOneHidden', { count: errorFocusRemainingCount })
+      : t('purchases.bills.focusBarRemainingMultiple', {
+          count: errorFocusRemainingCount,
+          hidden: errorFocusHiddenCount,
+        });
+  })();
+
   if (!isOpen) return null;
 
   return (
@@ -1409,8 +1746,7 @@ export function PurchaseModal({
       onKeyDown={(e) => {
         if (e.altKey && e.key.toLowerCase() === 'n') {
           e.preventDefault();
-          setActiveLineIndex(lines.length);
-          setShowItemSearch(true);
+          handleOpenAddItem(lines.length);
         }
       }}
     >
@@ -1474,18 +1810,40 @@ export function PurchaseModal({
         </div>
 
         {/* Content + Sticky Footer */}
-        <form onSubmit={handleSubmitPurchase} className="flex-1 flex flex-col min-h-0">
-          <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-6 space-y-4 text-xs sm:text-sm">
+        <form onSubmit={handleSubmitPurchase} noValidate className="flex-1 flex flex-col min-h-0">
+          <div
+            ref={modalBodyRef}
+            data-purchase-modal-body="true"
+            className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 pb-6 space-y-4 text-xs sm:text-sm"
+          >
           {errorMessage && (
-            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2 text-xs">
+            <div
+              role="alert"
+              data-purchase-error-banner="true"
+              className={`p-2.5 bg-rose-50 border border-rose-300 rounded-lg text-rose-900 flex items-center gap-2 text-xs font-semibold shadow-2xs ${shakeClass}`}
+            >
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
               <span>{errorMessage}</span>
             </div>
           )}
 
+          {!errorMessage && readySuccessNotice && (
+            <div
+              role="status"
+              data-purchase-ready-banner="true"
+              className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-900 flex items-center gap-2 text-xs font-bold shadow-2xs yatra-reveal-fade"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span>{t('purchases.bills.allIssuesFixedReadyToSave')}</span>
+            </div>
+          )}
+
           {/* Top Row: Vendor, Purchase Date & Bill No. */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
+            <div
+              data-purchase-error-field="vendor"
+              className={activeHeaderErrors.vendor ? shakeClass : ''}
+            >
               <div className="flex items-center justify-between mb-1">
                 <label className="font-semibold text-stone-700">
                   {t('purchases.bills.vendor')} <span className="text-rose-500">*</span>
@@ -1502,8 +1860,16 @@ export function PurchaseModal({
                 size="sm"
                 required
                 value={selectedVendorId}
-                onChange={setSelectedVendorId}
+                onChange={(val) => {
+                  dismissReadyNotice();
+                  setSelectedVendorId(val);
+                }}
                 placeholder={t('purchases.bills.selectVendor')}
+                triggerClassName={
+                  activeHeaderErrors.vendor
+                    ? `!border-rose-500 !bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
+                    : ''
+                }
                 options={vendors
                   .filter((v) => v.is_active !== false)
                   .map((v) => ({
@@ -1511,21 +1877,49 @@ export function PurchaseModal({
                     label: `${v.vendor_name}${v.contact_person && v.contact_person !== v.vendor_name ? ` (${v.contact_person})` : ''}`,
                   }))}
               />
+              {activeHeaderErrors.vendor && (
+                <p
+                  data-purchase-field-error="vendor"
+                  className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                >
+                  <AlertCircle className="h-3 w-3 shrink-0" />
+                  <span>{activeHeaderErrors.vendor}</span>
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:col-span-2 gap-2.5">
-              <div>
+              <div
+                data-purchase-error-field="purchaseDate"
+                className={activeHeaderErrors.purchaseDate ? shakeClass : ''}
+              >
                 <label className="block font-semibold text-stone-700 mb-1">
                   {t('purchases.bills.purchaseDate')} <span className="text-rose-500">*</span>
                 </label>
                 <DatePicker
                   required
                   value={purchaseDate}
-                  onChange={(val) => setPurchaseDate(val)}
+                  onChange={(val) => {
+                    dismissReadyNotice();
+                    setPurchaseDate(val);
+                  }}
                   clearable={false}
                   className="w-full"
-                  triggerClassName="w-full rounded-md border border-stone-300 p-0.5 text-stone-900 text-xs bg-white"
+                  triggerClassName={
+                    activeHeaderErrors.purchaseDate
+                      ? `w-full rounded-md border !border-rose-500 !bg-rose-50/75 p-0.5 text-stone-900 text-xs ring-2 ring-rose-500/30 ${flashClass}`
+                      : 'w-full rounded-md border border-stone-300 p-0.5 text-stone-900 text-xs bg-white'
+                  }
                 />
+                {activeHeaderErrors.purchaseDate && (
+                  <p
+                    data-purchase-field-error="purchaseDate"
+                    className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                  >
+                    <AlertCircle className="h-3 w-3 shrink-0" />
+                    <span>{activeHeaderErrors.purchaseDate}</span>
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1554,25 +1948,56 @@ export function PurchaseModal({
                 variant="amber"
                 size="sm"
                 data-purchase-add-item="true"
-                onClick={() => {
-                  setActiveLineIndex(lines.length);
-
-                  setShowItemSearch(true);
-                }}
+                onClick={() => handleOpenAddItem(lines.length)}
                 className="gap-1 text-xs shadow-xs"
               >
                 <Plus className="h-3.5 w-3.5" /> {t('purchases.bills.addItem')}
               </Button>
             </div>
 
+            {/* Error-Focus Bar (Shown above items when filtered to error rows or during all-fixed beat) */}
+            {errorFocusMode && lines.length > 0 && (
+              <div
+                data-purchase-error-focus-bar="true"
+                role="status"
+                className={`mb-2.5 rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 transition-colors ${
+                  isErrorFocusAllFixed
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-rose-50/95 border-rose-200 text-rose-950'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {isErrorFocusAllFixed ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                  )}
+                  <span className="text-xs font-bold leading-snug">
+                    {errorFocusBarText}
+                  </span>
+                </div>
+                {errorFocusHiddenCount > 0 && (
+                  <button
+                    type="button"
+                    data-purchase-show-all="true"
+                    onClick={handleShowAllRows}
+                    className={`inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-lg border text-xs font-bold transition-colors cursor-pointer shrink-0 ${
+                      isErrorFocusAllFixed
+                        ? 'border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100'
+                        : 'border-rose-300 bg-white text-rose-800 hover:bg-rose-100 shadow-2xs'
+                    }`}
+                  >
+                    <Eye className="h-3.5 w-3.5 shrink-0" />
+                    <span>{t('purchases.bills.showAllItemsBtn', { count: errorFocusTotalCount })}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Empty state prompt */}
             {lines.length === 0 ? (
               <div
-                onClick={() => {
-                  setActiveLineIndex(0);
-
-                  setShowItemSearch(true);
-                }}
+                onClick={() => handleOpenAddItem(0)}
                 className="border-2 border-dashed border-stone-200 rounded-lg p-6 text-center text-stone-500 cursor-pointer hover:border-amber-400 hover:bg-amber-50/20 transition-colors"
               >
                 <Package className="h-8 w-8 mx-auto text-stone-300 mb-1" />
@@ -1581,7 +2006,7 @@ export function PurchaseModal({
             ) : (
               <>
                 {/* 1. Desktop 5-Column Table View (Screen >= 640px) */}
-                <div className="hidden sm:block border border-stone-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+                <div className={`hidden sm:block border border-stone-200 rounded-xl overflow-hidden bg-white shadow-2xs ${revealAllTransition && !errorFocusMode ? 'yatra-reveal-fade' : ''}`}>
                   <table className="w-full text-left text-sm">
                     <thead className="bg-stone-50 border-b border-stone-200 text-stone-700 font-semibold text-xs uppercase tracking-wide">
                       <tr>
@@ -1594,7 +2019,11 @@ export function PurchaseModal({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">
-                      {lines.map((line, idx) => {
+                      {visibleLineEntries.map(({ line, origIdx, rowNumber, rowId }) => {
+                        const rowErr = activeRowErrorsById[rowId];
+                        const hasRowError = Boolean(rowErr);
+                        const isRowFixed = errorFocusMode && !hasRowError;
+                        const fieldErrors = rowErr?.fields || {};
                         const analysis = analyzeLine(line);
                         const prevRateDisp = getDisplayPreviousRate(line);
                         const activeUnitLabel = line.unit_selection_pending
@@ -1615,89 +2044,163 @@ export function PurchaseModal({
                           Boolean(analysis.warningMessage);
 
                         return (
-                          <React.Fragment key={idx}>
-                            <tr className="hover:bg-amber-50/20 transition-colors">
-                              {/* Particulars (Item & Brand) with tappable brand chip */}
-                              <td className="py-2.5 px-3 align-middle">
-                                <div className="flex items-center gap-2 min-w-0">
+                          <React.Fragment key={rowId}>
+                            <tr
+                              data-purchase-row-id={rowId}
+                              data-purchase-row-number={rowNumber}
+                              data-purchase-row-state={isRowFixed ? 'fixed' : hasRowError ? 'error' : 'valid'}
+                              className={`transition-colors ${
+                                isRowFixed
+                                  ? 'bg-emerald-50/50'
+                                  : hasRowError
+                                  ? `bg-rose-50/25 ${shakeClass}`
+                                  : 'hover:bg-amber-50/20'
+                              }`}
+                            >
+                              {/* Particulars (Row #, Item & Brand) with tappable brand chip */}
+                              <td className="py-2.5 px-3 align-top">
+                                <div className="flex items-center gap-2 min-w-0 min-h-[44px]">
+                                  <span
+                                    className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums shrink-0 ${
+                                      isRowFixed
+                                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                        : hasRowError
+                                        ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                        : 'bg-stone-100 text-stone-600'
+                                    }`}
+                                  >
+                                    #{rowNumber}
+                                  </span>
                                   <span className="font-bold text-stone-900 text-sm truncate">
                                     {line.group_name || line.item_name}
                                   </span>
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenBrandSelector(idx)}
+                                    onClick={() => handleOpenBrandSelector(origIdx)}
                                     className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-semibold shrink-0 flex items-center gap-1 transition-colors cursor-pointer border border-amber-300"
                                     title={t('purchases.bills.selectBrand')}
                                   >
                                     <span>{!line.brand_name || line.brand_name === 'Generic' ? t('purchases.discovery.generic') : line.brand_name}</span>
                                     <ChevronDown className="h-3 w-3 text-amber-700" />
                                   </button>
+                                  {isRowFixed && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-bold shrink-0">
+                                      <Check className="h-3 w-3" />
+                                      <span>{t('purchases.bills.rowFixedBadge')}</span>
+                                    </span>
+                                  )}
                                 </div>
+                                {fieldErrors.item && (
+                                  <p
+                                    data-purchase-field-error="item"
+                                    className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                                  >
+                                    <AlertCircle className="h-3 w-3 shrink-0" />
+                                    <span>{fieldErrors.item}</span>
+                                  </p>
+                                )}
                               </td>
 
                               {/* Quantity Input */}
-                              <td className="py-2.5 px-3 align-middle">
+                              <td className="py-2.5 px-3 align-top">
                                 <input
                                   type="text"
                                   inputMode="decimal"
-                                  data-purchase-qty={idx}
+                                  data-purchase-qty={origIdx}
                                   value={line.use_pack ? (line.pack_quantity ?? '') : (line.quantity ?? '')}
-                                  onChange={(e) => handleQuantityChange(idx, e.target.value)}
+                                  onChange={(e) => handleQuantityChange(origIdx, e.target.value)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
                                       e.preventDefault();
-                                      focusVisibleField(`[data-purchase-rate="${idx}"]`);
+                                      focusVisibleField(`[data-purchase-rate="${origIdx}"]`);
                                     }
                                   }}
                                   placeholder={t('purchases.bills.enterQty')}
-                                  className="w-full h-11 rounded-lg border border-stone-300 px-2.5 text-stone-900 text-base font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 bg-white"
+                                  className={`w-full h-11 rounded-lg border px-2.5 text-stone-900 text-base font-semibold tabular-nums focus:outline-none ${
+                                    fieldErrors.qty
+                                      ? `border-rose-500 bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
+                                      : 'border-stone-300 focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 bg-white'
+                                  }`}
                                 />
+                                {fieldErrors.qty && (
+                                  <p
+                                    data-purchase-field-error="qty"
+                                    className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                                  >
+                                    <AlertCircle className="h-3 w-3 shrink-0" />
+                                    <span>{fieldErrors.qty}</span>
+                                  </p>
+                                )}
                               </td>
 
                               {/* Unit Selector Button */}
-                              <td className="py-2.5 px-3 align-middle">
+                              <td className="py-2.5 px-3 align-top">
                                 <button
                                   type="button"
-                                  data-purchase-unit={idx}
-                                  onClick={() => setUnitSelectLineIndex(idx)}
+                                  data-purchase-unit={origIdx}
+                                  onClick={() => setUnitSelectLineIndex(origIdx)}
                                   className={`w-full h-11 px-2.5 rounded-lg border text-sm font-semibold flex items-center justify-between transition-colors ${
-                                    line.unit_selection_pending
+                                    fieldErrors.unit
+                                      ? `border-rose-600 bg-rose-50 text-rose-950 ring-2 ring-rose-500/35 ${flashClass}`
+                                      : line.unit_selection_pending
                                       ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-400/40 animate-pulse'
                                       : 'border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100'
                                   }`}
                                 >
                                   <span className="truncate">{activeUnitLabel}</span>
-                                  <ChevronDown className="h-3.5 w-3.5 text-amber-700 shrink-0 ml-1" />
+                                  <ChevronDown className={`h-3.5 w-3.5 shrink-0 ml-1 ${fieldErrors.unit ? 'text-rose-600' : 'text-amber-700'}`} />
                                 </button>
+                                {fieldErrors.unit && (
+                                  <p
+                                    data-purchase-field-error="unit"
+                                    className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                                  >
+                                    <AlertCircle className="h-3 w-3 shrink-0" />
+                                    <span>{fieldErrors.unit}</span>
+                                  </p>
+                                )}
                               </td>
 
                               {/* Rate Input */}
-                              <td className="py-2.5 px-3 align-middle">
+                              <td className="py-2.5 px-3 align-top">
                                 <input
                                   type="text"
                                   inputMode="decimal"
-                                  data-purchase-rate={idx}
+                                  data-purchase-rate={origIdx}
                                   value={line.use_pack ? (line.pack_rate ?? '') : (line.rate ?? '')}
-                                  onChange={(e) => handleRateChange(idx, e.target.value)}
+                                  onChange={(e) => handleRateChange(origIdx, e.target.value)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
                                       e.preventDefault();
-                                      focusVisibleField(`[data-purchase-amount="${idx}"]`);
+                                      focusVisibleField(`[data-purchase-amount="${origIdx}"]`);
                                     }
                                   }}
                                   placeholder={t('purchases.bills.enterRate')}
-                                  className="w-full h-11 rounded-lg border border-stone-300 px-2.5 text-stone-900 text-base font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 bg-white"
+                                  className={`w-full h-11 rounded-lg border px-2.5 text-stone-900 text-base font-semibold tabular-nums focus:outline-none ${
+                                    fieldErrors.rate
+                                      ? `border-rose-500 bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
+                                      : 'border-stone-300 focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 bg-white'
+                                  }`}
                                 />
+                                {fieldErrors.rate && (
+                                  <p
+                                    data-purchase-field-error="rate"
+                                    className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                                  >
+                                    <AlertCircle className="h-3 w-3 shrink-0" />
+                                    <span>{fieldErrors.rate}</span>
+                                  </p>
+                                )}
                               </td>
 
                               {/* Line Amount Input (Editable!) */}
-                              <td className="py-2.5 px-3 align-middle">
+                              <td className="py-2.5 px-3 align-top">
                                 <input
                                   type="text"
                                   inputMode="decimal"
-                                  data-purchase-amount={idx}
+                                  data-purchase-amount={origIdx}
                                   value={line.line_total ?? ''}
-                                  onChange={(e) => handleTotalChange(idx, e.target.value)}
+                                  onChange={(e) => handleTotalChange(origIdx, e.target.value)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
                                       e.preventDefault();
@@ -1705,20 +2208,35 @@ export function PurchaseModal({
                                     }
                                   }}
                                   placeholder="0.00"
-                                  className="w-full h-11 rounded-lg border border-amber-300 bg-amber-50/30 px-2.5 text-stone-900 text-base font-bold tabular-nums text-right focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                                  className={`w-full h-11 rounded-lg border px-2.5 text-stone-900 text-base font-bold tabular-nums text-right focus:outline-none ${
+                                    fieldErrors.amount
+                                      ? `border-rose-500 bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
+                                      : 'border-amber-300 bg-amber-50/30 focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500'
+                                  }`}
                                 />
+                                {fieldErrors.amount && (
+                                  <p
+                                    data-purchase-field-error="amount"
+                                    className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                                  >
+                                    <AlertCircle className="h-3 w-3 shrink-0" />
+                                    <span>{fieldErrors.amount}</span>
+                                  </p>
+                                )}
                               </td>
 
                               {/* Delete Action */}
-                              <td className="py-2.5 px-2 align-middle text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                                  className="text-stone-400 hover:text-rose-600 p-1.5 rounded transition-colors"
-                                  title={t('purchases.bills.delete')}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
+                              <td className="py-2.5 px-2 align-top text-center">
+                                <div className="min-h-[44px] flex items-center justify-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteLine(rowId, origIdx)}
+                                    className="text-stone-400 hover:text-rose-600 p-1.5 rounded transition-colors"
+                                    title={t('purchases.bills.delete')}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
 
@@ -1761,7 +2279,7 @@ export function PurchaseModal({
                                         {analysis.suggestedUnitSwitch && (
                                           <button
                                             type="button"
-                                            onClick={() => handleOneTapSwitchUnit(idx, analysis.suggestedUnitSwitch!)}
+                                            onClick={() => handleOneTapSwitchUnit(origIdx, analysis.suggestedUnitSwitch!)}
                                             className="px-2.5 py-1 rounded-md bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
                                           >
                                             {t('purchases.bills.switchUnitBtn', { unit: analysis.suggestedUnitSwitch.targetSymbol })}
@@ -1781,8 +2299,12 @@ export function PurchaseModal({
                 </div>
 
                 {/* 2. Mobile 2x2 Grid View (Screen < 640px) */}
-                <div className="block sm:hidden divide-y divide-stone-200 border border-stone-200 rounded-xl bg-stone-50/40 overflow-hidden">
-                  {lines.map((line, idx) => {
+                <div className={`block sm:hidden divide-y divide-stone-200 border border-stone-200 rounded-xl bg-stone-50/40 overflow-hidden ${revealAllTransition && !errorFocusMode ? 'yatra-reveal-fade' : ''}`}>
+                  {visibleLineEntries.map(({ line, origIdx, rowNumber, rowId }) => {
+                    const rowErr = activeRowErrorsById[rowId];
+                    const hasRowError = Boolean(rowErr);
+                    const isRowFixed = errorFocusMode && !hasRowError;
+                    const fieldErrors = rowErr?.fields || {};
                     const analysis = analyzeLine(line);
                     const prevRateDisp = getDisplayPreviousRate(line);
                     const activeUnitLabel = line.unit_selection_pending
@@ -1798,31 +2320,70 @@ export function PurchaseModal({
                         : null;
 
                     return (
-                      <div key={idx} className="p-3.5 space-y-2.5 bg-white">
-                        {/* Row 1: Item Name + Brand chip + Delete button */}
+                      <div
+                        key={rowId}
+                        data-purchase-row-id={rowId}
+                        data-purchase-row-number={rowNumber}
+                        data-purchase-row-state={isRowFixed ? 'fixed' : hasRowError ? 'error' : 'valid'}
+                        className={`p-3.5 space-y-2.5 transition-colors ${
+                          isRowFixed
+                            ? 'bg-emerald-50/55 border-l-4 border-l-emerald-500'
+                            : hasRowError
+                            ? `bg-rose-50/25 border-l-4 border-l-rose-500 ${shakeClass}`
+                            : 'bg-white'
+                        }`}
+                      >
+                        {/* Row 1: Original Row Badge + Item Name + Brand chip + Fixed badge / Delete button */}
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 truncate flex-1 min-w-0">
-                            <span className="font-bold text-stone-900 text-sm truncate">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1 flex-wrap">
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums shrink-0 ${
+                                isRowFixed
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : hasRowError
+                                  ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                  : 'bg-stone-100 text-stone-600'
+                              }`}
+                            >
+                              #{rowNumber}
+                            </span>
+                            <span className="font-bold text-stone-900 text-sm truncate max-w-full">
                               {line.group_name || line.item_name}
                             </span>
                             <button
                               type="button"
-                              onClick={() => handleOpenBrandSelector(idx)}
+                              onClick={() => handleOpenBrandSelector(origIdx)}
                               className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-semibold shrink-0 flex items-center gap-1 transition-colors cursor-pointer border border-amber-300"
                             >
                               <span>{!line.brand_name || line.brand_name === 'Generic' ? t('purchases.discovery.generic') : line.brand_name}</span>
                               <ChevronDown className="h-3 w-3 text-amber-700" />
                             </button>
+                            {isRowFixed && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-bold shrink-0">
+                                <Check className="h-3 w-3" />
+                                <span>{t('purchases.bills.rowFixedBadge')}</span>
+                              </span>
+                            )}
                           </div>
                           <button
                             type="button"
-                            onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                            onClick={() => handleDeleteLine(rowId, origIdx)}
                             className="text-stone-400 hover:text-rose-600 p-1.5 rounded transition-colors shrink-0"
                             title={t('purchases.bills.delete')}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
+
+                        {fieldErrors.item && (
+                          <p
+                            data-purchase-field-error="item"
+                            className="text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                          >
+                            <AlertCircle className="h-3 w-3 shrink-0" />
+                            <span>{fieldErrors.item}</span>
+                          </p>
+                        )}
 
                         {/* Row 2: 2x2 grid (Qty + Unit; Rate + Total) with 48px touch targets */}
                         <div className="grid grid-cols-2 gap-2.5 pt-0.5">
@@ -1833,12 +2394,25 @@ export function PurchaseModal({
                             <input
                               type="text"
                               inputMode="decimal"
-                              data-purchase-qty={idx}
+                              data-purchase-qty={origIdx}
                               value={line.use_pack ? (line.pack_quantity ?? '') : (line.quantity ?? '')}
-                              onChange={(e) => handleQuantityChange(idx, e.target.value)}
+                              onChange={(e) => handleQuantityChange(origIdx, e.target.value)}
                               placeholder="0"
-                              className="w-full min-h-[48px] rounded-lg border border-stone-300 px-3 text-stone-900 text-base font-semibold tabular-nums focus:outline-none focus:border-amber-500 bg-white"
+                              className={`w-full min-h-[48px] rounded-lg border px-3 text-stone-900 text-base font-semibold tabular-nums focus:outline-none ${
+                                fieldErrors.qty
+                                  ? `border-rose-500 bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
+                                  : 'border-stone-300 focus:border-amber-500 bg-white'
+                              }`}
                             />
+                            {fieldErrors.qty && (
+                              <p
+                                data-purchase-field-error="qty"
+                                className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                              >
+                                <AlertCircle className="h-3 w-3 shrink-0" />
+                                <span>{fieldErrors.qty}</span>
+                              </p>
+                            )}
                           </div>
 
                           <div>
@@ -1847,17 +2421,28 @@ export function PurchaseModal({
                             </label>
                             <button
                               type="button"
-                              data-purchase-unit={idx}
-                              onClick={() => setUnitSelectLineIndex(idx)}
+                              data-purchase-unit={origIdx}
+                              onClick={() => setUnitSelectLineIndex(origIdx)}
                               className={`w-full min-h-[48px] px-3 rounded-lg border text-base font-semibold flex items-center justify-between transition-colors ${
-                                line.unit_selection_pending
+                                fieldErrors.unit
+                                  ? `border-rose-600 bg-rose-50 text-rose-950 ring-2 ring-rose-500/35 ${flashClass}`
+                                  : line.unit_selection_pending
                                   ? 'border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-400/40'
                                   : 'border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100'
                               }`}
                             >
                               <span className="truncate">{activeUnitLabel}</span>
-                              <ChevronDown className="h-4 w-4 text-amber-700 shrink-0 ml-1" />
+                              <ChevronDown className={`h-4 w-4 shrink-0 ml-1 ${fieldErrors.unit ? 'text-rose-600' : 'text-amber-700'}`} />
                             </button>
+                            {fieldErrors.unit && (
+                              <p
+                                data-purchase-field-error="unit"
+                                className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                              >
+                                <AlertCircle className="h-3 w-3 shrink-0" />
+                                <span>{fieldErrors.unit}</span>
+                              </p>
+                            )}
                           </div>
 
                           <div>
@@ -1867,12 +2452,25 @@ export function PurchaseModal({
                             <input
                               type="text"
                               inputMode="decimal"
-                              data-purchase-rate={idx}
+                              data-purchase-rate={origIdx}
                               value={line.use_pack ? (line.pack_rate ?? '') : (line.rate ?? '')}
-                              onChange={(e) => handleRateChange(idx, e.target.value)}
+                              onChange={(e) => handleRateChange(origIdx, e.target.value)}
                               placeholder="0.00"
-                              className="w-full min-h-[48px] rounded-lg border border-stone-300 px-3 text-stone-900 text-base font-semibold tabular-nums focus:outline-none focus:border-amber-500 bg-white"
+                              className={`w-full min-h-[48px] rounded-lg border px-3 text-stone-900 text-base font-semibold tabular-nums focus:outline-none ${
+                                fieldErrors.rate
+                                  ? `border-rose-500 bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
+                                  : 'border-stone-300 focus:border-amber-500 bg-white'
+                              }`}
                             />
+                            {fieldErrors.rate && (
+                              <p
+                                data-purchase-field-error="rate"
+                                className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                              >
+                                <AlertCircle className="h-3 w-3 shrink-0" />
+                                <span>{fieldErrors.rate}</span>
+                              </p>
+                            )}
                           </div>
 
                           <div>
@@ -1882,12 +2480,25 @@ export function PurchaseModal({
                             <input
                               type="text"
                               inputMode="decimal"
-                              data-purchase-amount={idx}
+                              data-purchase-amount={origIdx}
                               value={line.line_total ?? ''}
-                              onChange={(e) => handleTotalChange(idx, e.target.value)}
+                              onChange={(e) => handleTotalChange(origIdx, e.target.value)}
                               placeholder="0.00"
-                              className="w-full min-h-[48px] rounded-lg border border-amber-300 bg-amber-50/30 px-3 text-stone-900 text-base font-bold tabular-nums text-right focus:outline-none focus:border-amber-500"
+                              className={`w-full min-h-[48px] rounded-lg border px-3 text-stone-900 text-base font-bold tabular-nums text-right focus:outline-none ${
+                                fieldErrors.amount
+                                  ? `border-rose-500 bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
+                                  : 'border-amber-300 bg-amber-50/30 focus:border-amber-500'
+                              }`}
                             />
+                            {fieldErrors.amount && (
+                              <p
+                                data-purchase-field-error="amount"
+                                className="mt-1 text-[11px] font-bold text-rose-600 flex items-center gap-1 leading-tight"
+                              >
+                                <AlertCircle className="h-3 w-3 shrink-0" />
+                                <span>{fieldErrors.amount}</span>
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -1928,7 +2539,7 @@ export function PurchaseModal({
                                 {analysis.suggestedUnitSwitch && (
                                   <button
                                     type="button"
-                                    onClick={() => handleOneTapSwitchUnit(idx, analysis.suggestedUnitSwitch!)}
+                                    onClick={() => handleOneTapSwitchUnit(origIdx, analysis.suggestedUnitSwitch!)}
                                     className="px-3 py-1.5 rounded-md bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold shadow-2xs transition-colors"
                                   >
                                     {t('purchases.bills.switchUnitBtn', { unit: analysis.suggestedUnitSwitch.targetSymbol })}
@@ -1948,10 +2559,7 @@ export function PurchaseModal({
                       type="button"
                       variant="amber"
                       size="sm"
-                      onClick={() => {
-                        setActiveLineIndex(lines.length);
-                        setShowItemSearch(true);
-                      }}
+                      onClick={() => handleOpenAddItem(lines.length)}
                       className="w-full justify-center gap-1.5 min-h-[44px] text-sm font-bold shadow-xs"
                     >
                       <Plus className="h-4 w-4" /> {t('purchases.bills.addItem')}
@@ -1967,18 +2575,39 @@ export function PurchaseModal({
               <span className="text-stone-600 font-medium">{t('purchases.discovery.subtotal')}</span>
               <strong className="text-stone-900 tabular-nums">{formatINR(invoiceTotal)}</strong>
             </div>
-            <label className="flex items-center justify-between sm:justify-end gap-2">
-              <span className="text-stone-700 font-semibold">{t('purchases.discovery.freight')}</span>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={freight}
-                onChange={e => setFreight(e.target.value)}
-                placeholder="0"
-                className="w-32 sm:w-28 min-h-[44px] sm:min-h-[38px] rounded-lg border border-stone-300 px-3 py-1.5 text-base sm:text-sm font-semibold text-right tabular-nums bg-white focus:outline-none focus:border-amber-500"
-              />
-            </label>
+            <div
+              data-purchase-error-field="conveyance"
+              className={`flex flex-col items-stretch sm:items-end ${activeHeaderErrors.conveyance ? shakeClass : ''}`}
+            >
+              <label className="flex items-center justify-between sm:justify-end gap-2">
+                <span className="text-stone-700 font-semibold">{t('purchases.discovery.freight')}</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={freight}
+                  onChange={e => {
+                    dismissReadyNotice();
+                    setFreight(e.target.value);
+                  }}
+                  placeholder="0"
+                  className={`w-32 sm:w-28 min-h-[44px] sm:min-h-[38px] rounded-lg border px-3 py-1.5 text-base sm:text-sm font-semibold text-right tabular-nums focus:outline-none ${
+                    activeHeaderErrors.conveyance
+                      ? `border-rose-500 bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
+                      : 'border-stone-300 bg-white focus:border-amber-500'
+                  }`}
+                />
+              </label>
+              {activeHeaderErrors.conveyance && (
+                <p
+                  data-purchase-field-error="conveyance"
+                  className="mt-1 text-[11px] font-bold text-rose-600 flex items-center justify-end gap-1 leading-tight"
+                >
+                  <AlertCircle className="h-3 w-3 shrink-0" />
+                  <span>{activeHeaderErrors.conveyance}</span>
+                </p>
+              )}
+            </div>
           </div>
           {matches.length > 0 && <aside className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3" role="alert">
             <strong>{t('purchases.discovery.duplicate')}</strong>
@@ -1995,10 +2624,7 @@ export function PurchaseModal({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setActiveLineIndex(lines.length);
-                  setShowItemSearch(true);
-                }}
+                onClick={() => handleOpenAddItem(lines.length)}
                 className="hidden sm:inline-flex items-center gap-1 border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100 font-bold text-xs"
               >
                 <Plus className="h-3.5 w-3.5" />
