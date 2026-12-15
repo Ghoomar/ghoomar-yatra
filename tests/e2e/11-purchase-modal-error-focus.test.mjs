@@ -294,8 +294,11 @@ test('PurchaseModal.tsx and globals.css implement error-focus mode contracts wit
   assert.ok(modalSrc.includes('data-purchase-show-all="true"'));
   assert.ok(modalSrc.includes('data-purchase-row-id={rowId}'));
   assert.ok(modalSrc.includes('data-purchase-field-error='));
+  assert.ok(modalSrc.includes('focusBarRowsFixedHeaderPending'));
+  assert.equal(/!(?:border|bg)-rose-/.test(modalSrc), false, 'Header triggers must not use !important rose utilities that block @keyframes yatra-field-flash');
 
   assert.ok(cssSrc.includes('@keyframes yatra-error-shake'));
   assert.ok(cssSrc.includes('@keyframes yatra-field-flash'));
   assert.ok(cssSrc.includes('prefers-reduced-motion: reduce'));
+  assert.ok(cssSrc.includes('#fff1f2'));
 });

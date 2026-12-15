@@ -174,6 +174,7 @@ export function PurchaseModal({
   const modalBodyRef = useRef<HTMLDivElement>(null);
   const autoUnhideTimerRef = useRef<number | null>(null);
   const readyNoticeTimerRef = useRef<number | null>(null);
+  const pendingScrollTargetRef = useRef<PurchaseValidationResult['firstErrorTarget']>(null);
 
   const clearAutoUnhideTimer = () => {
     if (autoUnhideTimerRef.current !== null) {
@@ -632,6 +633,7 @@ export function PurchaseModal({
       .eq('item_id', variantItem.id).order('purchase_date', { ascending: false })
       .order('posted_at', { ascending: false }).order('line_id').limit(1).maybeSingle();
     if (version !== selectionVersion.current) return;
+    dismissReadyNotice();
     const prevMemory = data;
     const nextLines = [...lines];
     const vendorMemory = vendorPriceMemory[variantItem.id];
@@ -713,6 +715,7 @@ export function PurchaseModal({
     }
 
     let landedIdx = targetIndex ?? 0;
+    const isAppendingNewRow = targetIndex === null || targetIndex < 0 || targetIndex >= nextLines.length;
     if (targetIndex !== null && targetIndex >= 0 && targetIndex < nextLines.length) {
       const existingLine = nextLines[targetIndex];
       if (existingLine.quantity) newLine.quantity = existingLine.quantity;
@@ -727,6 +730,10 @@ export function PurchaseModal({
       landedIdx = nextLines.length - 1;
     }
 
+    if (isAppendingNewRow && validationAttempted) {
+      setValidationAttempted(false);
+      setErrorMessage(null);
+    }
     setLines(nextLines);
     setShowItemSearch(false);
     setBrandSelectGroup(null);
@@ -1196,8 +1203,12 @@ export function PurchaseModal({
         onPackagingUpdated?.(createdPkg);
       }
 
+      dismissReadyNotice();
       const nextLines = [...lines];
-      const target = nextLines[lineIdx];
+      const existingTarget = nextLines[lineIdx];
+      if (!existingTarget) return;
+      const target = { ...existingTarget };
+      nextLines[lineIdx] = target;
       const prevQty = target.use_pack ? target.pack_quantity : target.quantity;
       const prevRate = target.use_pack ? target.pack_rate : target.rate;
       const effConv = Number(createdPkg?.pack_size_in_base_units) || computedBaseFactor;
@@ -1366,10 +1377,21 @@ export function PurchaseModal({
         candidates.find((el) => el.offsetParent !== null || el.getClientRects().length > 0) ||
         candidates[0];
       if (visible && typeof visible.scrollIntoView === 'function') {
-        visible.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const reducedMotion =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        visible.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
       }
     });
   };
+
+  useEffect(() => {
+    if (errorAttentionNonce <= 0) return;
+    const target = pendingScrollTargetRef.current;
+    if (!target) return;
+    pendingScrollTargetRef.current = null;
+    scrollFirstErrorIntoView(target);
+  }, [errorAttentionNonce]);
 
   const handleOpenAddItem = (targetIdx: number = lines.length) => {
     clearAutoUnhideTimer();
@@ -1420,12 +1442,19 @@ export function PurchaseModal({
   // Live error resolution lifecycle: updates top error banner, flips fixed rows to emerald,
   // shows emerald success banner when 0 errors remain, and auto-unhides all rows after ~1,100ms.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      clearAutoUnhideTimer();
+      clearReadyNoticeTimer();
+      return;
+    }
     if (lines.length === 0) {
       clearAutoUnhideTimer();
       if (errorFocusMode) {
         setErrorFocusMode(false);
         setFocusRowIds([]);
+      }
+      if (validationAttempted) {
+        setErrorMessage(liveValidation.summaryMessage || liveValidation.firstErrorMessage);
       }
       return;
     }
@@ -1512,6 +1541,7 @@ export function PurchaseModal({
     if (!validation.isValid) {
       setValidationAttempted(true);
       setErrorMessage(validation.summaryMessage || validation.firstErrorMessage);
+      pendingScrollTargetRef.current = validation.firstErrorTarget;
       setErrorAttentionNonce((n) => n + 1);
       if (validation.errorRowIds.length >= 1) {
         setFocusRowIds(validation.errorRowIds);
@@ -1520,7 +1550,6 @@ export function PurchaseModal({
         setFocusRowIds([]);
         setErrorFocusMode(false);
       }
-      scrollFirstErrorIntoView(validation.firstErrorTarget);
       return;
     }
 
@@ -1701,11 +1730,19 @@ export function PurchaseModal({
   ).length;
   const isErrorFocusAllFixed =
     errorFocusMode && lines.length > 0 && liveValidation.isValid;
+  const isErrorFocusRowsFixedHeaderPending =
+    errorFocusMode &&
+    lines.length > 0 &&
+    !liveValidation.isValid &&
+    errorFocusRemainingCount === 0;
 
   const errorFocusBarText = (() => {
     if (!errorFocusMode) return '';
     if (isErrorFocusAllFixed) {
       return t('purchases.bills.allIssuesFixedShowingAll', { count: errorFocusTotalCount });
+    }
+    if (isErrorFocusRowsFixedHeaderPending) {
+      return t('purchases.bills.focusBarRowsFixedHeaderPending');
     }
     if (errorFocusHiddenCount === 0) {
       return errorFocusRemainingCount <= 1
@@ -1867,7 +1904,7 @@ export function PurchaseModal({
                 placeholder={t('purchases.bills.selectVendor')}
                 triggerClassName={
                   activeHeaderErrors.vendor
-                    ? `!border-rose-500 !bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
+                    ? `border-rose-500 bg-rose-50/75 ring-2 ring-rose-500/30 ${flashClass}`
                     : ''
                 }
                 options={vendors
@@ -1907,7 +1944,7 @@ export function PurchaseModal({
                   className="w-full"
                   triggerClassName={
                     activeHeaderErrors.purchaseDate
-                      ? `w-full rounded-md border !border-rose-500 !bg-rose-50/75 p-0.5 text-stone-900 text-xs ring-2 ring-rose-500/30 ${flashClass}`
+                      ? `w-full rounded-md border border-rose-500 bg-rose-50/75 p-0.5 text-stone-900 text-xs ring-2 ring-rose-500/30 ${flashClass}`
                       : 'w-full rounded-md border border-stone-300 p-0.5 text-stone-900 text-xs bg-white'
                   }
                 />
@@ -1929,7 +1966,10 @@ export function PurchaseModal({
                 <input
                   type="text"
                   value={invoiceNumber}
-                  onChange={(e) => setInvoiceNumber(e.target.value)}
+                  onChange={(e) => {
+                    dismissReadyNotice();
+                    setInvoiceNumber(e.target.value);
+                  }}
                   placeholder="e.g. 1042"
                   className="w-full rounded-md border border-stone-300 p-2 text-stone-900 text-xs focus:outline-none focus:border-amber-500 bg-white"
                 />
@@ -1963,11 +2003,13 @@ export function PurchaseModal({
                 className={`mb-2.5 rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 transition-colors ${
                   isErrorFocusAllFixed
                     ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : isErrorFocusRowsFixedHeaderPending
+                    ? 'bg-amber-50 border-amber-300 text-amber-950'
                     : 'bg-rose-50/95 border-rose-200 text-rose-950'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                  {isErrorFocusAllFixed ? (
+                  {isErrorFocusAllFixed || isErrorFocusRowsFixedHeaderPending ? (
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                   ) : (
                     <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
@@ -1984,6 +2026,8 @@ export function PurchaseModal({
                     className={`inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-lg border text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                       isErrorFocusAllFixed
                         ? 'border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100'
+                        : isErrorFocusRowsFixedHeaderPending
+                        ? 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100 shadow-2xs'
                         : 'border-rose-300 bg-white text-rose-800 hover:bg-rose-100 shadow-2xs'
                     }`}
                   >

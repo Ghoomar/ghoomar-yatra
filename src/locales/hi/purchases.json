@@ -217,6 +217,7 @@
     "focusBarRemainingMultipleOneHidden": "ठीक करने के लिए {count} आइटम बाकी · 1 सही आइटम सुरक्षित रूप से छुपा है",
     "focusBarNoHiddenSingle": "1 आइटम ठीक करना बाकी है",
     "focusBarNoHiddenMultiple": "{count} आइटम ठीक करना बाकी हैं",
+    "focusBarRowsFixedHeaderPending": "सभी आइटम ठीक हो गए · हाइलाइट किए गए बिल विवरण ठीक करें",
     "showAllItemsBtn": "सभी दिखाएं ({count})",
     "rowFixedBadge": "ठीक हो गया",
     "allIssuesFixedShowingAll": "सभी त्रुटियां ठीक हो गईं — सभी {count} आइटम दिखाए जा रहे हैं",

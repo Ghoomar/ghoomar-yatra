@@ -217,6 +217,7 @@
     "focusBarRemainingMultipleOneHidden": "{count} items left to fix · 1 valid item safely hidden",
     "focusBarNoHiddenSingle": "1 item needs fixing",
     "focusBarNoHiddenMultiple": "{count} items need fixing",
+    "focusBarRowsFixedHeaderPending": "All item rows fixed · Fix highlighted bill details",
     "showAllItemsBtn": "Show all ({count})",
     "rowFixedBadge": "Fixed",
     "allIssuesFixedShowingAll": "All issues fixed — showing all {count} items",
