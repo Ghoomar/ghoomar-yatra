@@ -8,6 +8,11 @@ import { formatDisplayDate } from '@/components/ui/DatePicker';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, formatNumber } from '@/lib/utils';
 import {
+  formatUtilityError,
+  SetUtilityMessage,
+  withTransientRetry,
+} from '@/lib/utilities/supabase-retry';
+import {
   Flame,
   Plus,
   AlertTriangle,
@@ -26,7 +31,7 @@ import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 interface LpgTabProps {
   businessDate: string;
   onRefresh: () => void;
-  setMessage: (msg: { type: 'success' | 'error' | 'warning' | 'info'; text: string }) => void;
+  setMessage: SetUtilityMessage;
 }
 
 const LPG_ITEM_ID = '195c1900-0002-4000-a000-000000000002';
@@ -45,7 +50,7 @@ function getCurrentTimeHHMM(): string {
 
 export function LpgTab({ businessDate, onRefresh, setMessage }: LpgTabProps) {
   const { t, locale } = useI18n();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [lpgItem, setLpgItem] = useState<any>(null);
   const [storeStock, setStoreStock] = useState<number>(0);
@@ -88,19 +93,27 @@ export function LpgTab({ businessDate, onRefresh, setMessage }: LpgTabProps) {
     setKitchenLocationId(null);
     try {
       const [itemRes, vRes, movsRes, locationsRes] = await Promise.all([
-        supabase.from('inventory_items').select('*').eq('id', LPG_ITEM_ID).single(),
-        supabase.from('vendors').select('id, name, name_hi').eq('is_active', true).order('name'),
-        supabase
-          .from('stock_movements')
-          .select('*')
-          .eq('item_id', LPG_ITEM_ID)
-          .order('created_at', { ascending: false })
-          .limit(50),
-        supabase
-          .from('inventory_locations')
-          .select('id, code')
-          .in('code', ['STORE', 'KITCHEN-MAIN'])
-          .eq('is_active', true),
+        withTransientRetry(() =>
+          supabase.from('inventory_items').select('*').eq('id', LPG_ITEM_ID).single()
+        ),
+        withTransientRetry(() =>
+          supabase.from('vendors').select('id, name, name_hi').eq('is_active', true).order('name')
+        ),
+        withTransientRetry(() =>
+          supabase
+            .from('stock_movements')
+            .select('*')
+            .eq('item_id', LPG_ITEM_ID)
+            .order('created_at', { ascending: false })
+            .limit(50)
+        ),
+        withTransientRetry(() =>
+          supabase
+            .from('inventory_locations')
+            .select('id, code')
+            .in('code', ['STORE', 'KITCHEN-MAIN'])
+            .eq('is_active', true)
+        ),
       ]);
 
       if (locationsRes.error) throw locationsRes.error;
@@ -119,12 +132,14 @@ export function LpgTab({ businessDate, onRefresh, setMessage }: LpgTabProps) {
       }
 
       const locRes = resolvedStoreId
-        ? await supabase
-            .from('item_location_stocks')
-            .select('quantity')
-            .eq('item_id', LPG_ITEM_ID)
-            .eq('location_id', resolvedStoreId)
-            .maybeSingle()
+        ? await withTransientRetry(() =>
+            supabase
+              .from('item_location_stocks')
+              .select('quantity')
+              .eq('item_id', LPG_ITEM_ID)
+              .eq('location_id', resolvedStoreId)
+              .maybeSingle()
+          )
         : { data: null, error: null };
 
       if (itemRes.error) {
@@ -143,9 +158,12 @@ export function LpgTab({ businessDate, onRefresh, setMessage }: LpgTabProps) {
       const todayVal = todayMovs.reduce((sum: number, m: any) => sum + (Number(m.total_value) || 0), 0);
       setTodayIssuesCylinders(todayCyls);
       setTodayIssuesValue(todayVal);
+      if (resolvedStoreId && !itemRes.error) {
+        setMessage((prev) => (prev?.type === 'error' ? null : prev));
+      }
     } catch (err: any) {
       console.error('Failed to load LPG inventory:', err);
-      setMessage({ type: 'error', text: err.message || 'Error loading LPG data.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.loadFailed') });
     } finally {
       setLoading(false);
     }
@@ -193,6 +211,7 @@ export function LpgTab({ businessDate, onRefresh, setMessage }: LpgTabProps) {
       return;
     }
 
+    setMessage((prev) => (prev?.type === 'error' ? null : prev));
     setSaving(true);
     try {
       const { error } = await supabase.rpc('execute_inventory_transaction', {
@@ -229,7 +248,7 @@ export function LpgTab({ businessDate, onRefresh, setMessage }: LpgTabProps) {
       loadLpgData();
       onRefresh();
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to issue LPG cylinders.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.saveFailed') });
     } finally {
       setSaving(false);
     }
@@ -257,6 +276,7 @@ export function LpgTab({ businessDate, onRefresh, setMessage }: LpgTabProps) {
       return;
     }
 
+    setMessage((prev) => (prev?.type === 'error' ? null : prev));
     setSaving(true);
     try {
       const purchaseDatePart = purchaseDateTime ? purchaseDateTime.split('T')[0] : businessDate;
@@ -311,7 +331,7 @@ export function LpgTab({ businessDate, onRefresh, setMessage }: LpgTabProps) {
       loadLpgData();
       onRefresh();
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to record LPG purchase.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.saveFailed') });
     } finally {
       setSaving(false);
     }

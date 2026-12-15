@@ -6,6 +6,7 @@ import { DatePicker } from '@/components/ui/DatePicker';
 import { createClient } from '@/lib/supabase/client';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
+import { formatUtilityError, UtilityMessage, withTransientRetry } from '@/lib/utilities/supabase-retry';
 import {
   Zap,
   Flame,
@@ -33,7 +34,7 @@ function shiftDate(dateStr: string, days: number): string {
 }
 
 export default function UtilitiesPage() {
-  const supabase = createClient();
+  const supabase = React.useMemo(() => createClient(), []);
   const { t } = useI18n();
   const todayStr = getTodayBusinessDate();
   const [businessDate, setBusinessDate] = useState(todayStr);
@@ -45,32 +46,43 @@ export default function UtilitiesPage() {
   const [selectedMeterId, setSelectedMeterId] = useState('');
 
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<{ type: 'success' | 'error' | 'warning' | 'info'; text: string } | null>(null);
+  const [message, setMessage] = useState<UtilityMessage | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: mData } = await supabase.from('meters').select('*').order('meter_name');
+      const { data: mData, error: mError } = await withTransientRetry(() =>
+        supabase.from('meters').select('*').order('meter_name')
+      );
+      if (mError) throw mError;
       const effectiveMeterId = selectedMeterId || mData?.[0]?.id || '';
 
-      let recentQuery = supabase
-        .from('meter_readings_ledger')
-        .select('*, meter:meters(meter_name, unit)')
-        .order('reading_timestamp', { ascending: false })
-        .limit(30);
+      const [{ data: rData, error: rError }, { data: recentData, error: recentError }] =
+        await Promise.all([
+          withTransientRetry(() =>
+            supabase
+              .from('meter_readings_ledger')
+              .select('*, meter:meters(meter_name, unit)')
+              .eq('business_date', businessDate)
+              .order('reading_timestamp', { ascending: true })
+          ),
+          withTransientRetry(() => {
+            let recentQuery = supabase
+              .from('meter_readings_ledger')
+              .select('*, meter:meters(meter_name, unit)')
+              .order('reading_timestamp', { ascending: false })
+              .limit(30);
 
-      if (effectiveMeterId) {
-        recentQuery = recentQuery.eq('meter_id', effectiveMeterId);
-      }
+            if (effectiveMeterId) {
+              recentQuery = recentQuery.eq('meter_id', effectiveMeterId);
+            }
 
-      const [{ data: rData }, { data: recentData }] = await Promise.all([
-        supabase
-          .from('meter_readings_ledger')
-          .select('*, meter:meters(meter_name, unit)')
-          .eq('business_date', businessDate)
-          .order('reading_timestamp', { ascending: true }),
-        recentQuery,
-      ]);
+            return recentQuery;
+          }),
+        ]);
+
+      if (rError) throw rError;
+      if (recentError) throw recentError;
 
       setMeters(mData || []);
       setReadings(rData || []);
@@ -78,12 +90,17 @@ export default function UtilitiesPage() {
       if (mData && mData.length > 0 && !selectedMeterId) {
         setSelectedMeterId(mData[0].id);
       }
-    } catch (err: any) {
+      setMessage((prev) => (prev?.type === 'error' ? null : prev));
+    } catch (err: unknown) {
       console.error('Failed to load utilities data:', err);
+      setMessage({
+        type: 'error',
+        text: formatUtilityError(err, t, 'errors.loadFailed'),
+      });
     } finally {
       setLoading(false);
     }
-  }, [supabase, businessDate, selectedMeterId]);
+  }, [supabase, businessDate, selectedMeterId, t]);
 
   useEffect(() => {
     loadData();

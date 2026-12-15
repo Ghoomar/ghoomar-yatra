@@ -9,6 +9,11 @@ import { formatDisplayDate } from '@/components/ui/DatePicker';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, formatNumber } from '@/lib/utils';
 import {
+  formatUtilityError,
+  SetUtilityMessage,
+  withTransientRetry,
+} from '@/lib/utilities/supabase-retry';
+import {
   Fuel,
   Plus,
   AlertTriangle,
@@ -30,7 +35,7 @@ import type { GeneratorDiagnosticLog } from '@/lib/types/database';
 interface DieselTabProps {
   businessDate: string;
   onRefresh: () => void;
-  setMessage: (msg: { type: 'success' | 'error' | 'warning' | 'info'; text: string }) => void;
+  setMessage: SetUtilityMessage;
 }
 
 const DIESEL_ITEM_ID = 'd1e5e100-0001-4000-a000-000000000001';
@@ -47,7 +52,7 @@ function getCurrentTimeHHMM(): string {
 
 export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProps) {
   const { t, locale } = useI18n();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [dieselItem, setDieselItem] = useState<any>(null);
   const [storeStock, setStoreStock] = useState<number>(0);
@@ -107,20 +112,28 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
     setCentralStoreLocationId(null);
     try {
       const [itemRes, vRes, movsRes, locationsRes] = await Promise.all([
-        supabase.from('inventory_items').select('*').eq('id', DIESEL_ITEM_ID).single(),
-        supabase.from('vendors').select('id, name, name_hi').eq('is_active', true).order('name'),
-        supabase
-          .from('stock_movements')
-          .select('*')
-          .eq('item_id', DIESEL_ITEM_ID)
-          .order('created_at', { ascending: false })
-          .limit(50),
-        supabase
-          .from('inventory_locations')
-          .select('id')
-          .eq('code', 'STORE')
-          .eq('is_active', true)
-          .maybeSingle(),
+        withTransientRetry(() =>
+          supabase.from('inventory_items').select('*').eq('id', DIESEL_ITEM_ID).single()
+        ),
+        withTransientRetry(() =>
+          supabase.from('vendors').select('id, name, name_hi').eq('is_active', true).order('name')
+        ),
+        withTransientRetry(() =>
+          supabase
+            .from('stock_movements')
+            .select('*')
+            .eq('item_id', DIESEL_ITEM_ID)
+            .order('created_at', { ascending: false })
+            .limit(50)
+        ),
+        withTransientRetry(() =>
+          supabase
+            .from('inventory_locations')
+            .select('id')
+            .eq('code', 'STORE')
+            .eq('is_active', true)
+            .maybeSingle()
+        ),
       ]);
 
       if (locationsRes.error) throw locationsRes.error;
@@ -134,12 +147,14 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
       }
 
       const locRes = resolvedStoreId
-        ? await supabase
-            .from('item_location_stocks')
-            .select('quantity')
-            .eq('item_id', DIESEL_ITEM_ID)
-            .eq('location_id', resolvedStoreId)
-            .maybeSingle()
+        ? await withTransientRetry(() =>
+            supabase
+              .from('item_location_stocks')
+              .select('quantity')
+              .eq('item_id', DIESEL_ITEM_ID)
+              .eq('location_id', resolvedStoreId)
+              .maybeSingle()
+          )
         : { data: null, error: null };
 
       if (itemRes.error) {
@@ -158,9 +173,12 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
       const todayVal = todayMovs.reduce((sum: number, m: any) => sum + (Number(m.total_value) || 0), 0);
       setTodayConsumptionLiters(todayLiters);
       setTodayConsumptionValue(todayVal);
+      if (resolvedStoreId && !itemRes.error) {
+        setMessage((prev) => (prev?.type === 'error' ? null : prev));
+      }
     } catch (err: any) {
       console.error('Failed to load diesel inventory:', err);
-      setMessage({ type: 'error', text: err.message || 'Error loading diesel data.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.loadFailed') });
     } finally {
       setLoading(false);
     }
@@ -169,11 +187,13 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
   // Load recent 30 Generator Diagnostic Logs across all dates (newest first)
   const loadGenLogs = useCallback(async () => {
     try {
-      const recentLogsRes = await supabase
-        .from('generator_diagnostic_logs')
-        .select('*')
-        .order('recorded_at', { ascending: false })
-        .limit(30);
+      const recentLogsRes = await withTransientRetry(() =>
+        supabase
+          .from('generator_diagnostic_logs')
+          .select('*')
+          .order('recorded_at', { ascending: false })
+          .limit(30)
+      );
 
       if (recentLogsRes.error) {
         const err = recentLogsRes.error;
@@ -195,10 +215,12 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
       setGenLogs(rows);
       setMigrationPending(false);
       setLatestPriorLog(rows.length > 0 ? rows[0] : null);
+      setMessage((prev) => (prev?.type === 'error' ? null : prev));
     } catch (err) {
       console.error('Failed to load generator diagnostic logs:', err);
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.loadFailed') });
     }
-  }, [supabase]);
+  }, [supabase, setMessage, t]);
 
   useEffect(() => {
     loadDieselData();
@@ -236,6 +258,7 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
       return;
     }
 
+    setMessage((prev) => (prev?.type === 'error' ? null : prev));
     setSaving(true);
     try {
       const finalNotes = refillNotes.trim();
@@ -274,7 +297,7 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
       loadDieselData();
       onRefresh();
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to record generator refill.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.saveFailed') });
     } finally {
       setSaving(false);
     }
@@ -302,6 +325,7 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
       return;
     }
 
+    setMessage((prev) => (prev?.type === 'error' ? null : prev));
     setSaving(true);
     try {
       const purchaseDatePart = purchaseDateTime ? purchaseDateTime.split('T')[0] : businessDate;
@@ -356,7 +380,7 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
       loadDieselData();
       onRefresh();
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to record diesel purchase.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.saveFailed') });
     } finally {
       setSaving(false);
     }
@@ -402,10 +426,11 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
       return;
     }
 
+    setMessage((prev) => (prev?.type === 'error' ? null : prev));
     setSaving(true);
     try {
       const time24 = time12To24(logTime);
-      const localIso = `${businessDate}T${time24}:00`;
+      const localIso = `${businessDate}T${time24}:00+05:30`;
       const recordedAt = new Date(localIso).toISOString();
 
       const { error } = await supabase.from('generator_diagnostic_logs').insert({
@@ -455,7 +480,7 @@ export function DieselTab({ businessDate, onRefresh, setMessage }: DieselTabProp
       loadGenLogs();
       onRefresh();
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to save generator log.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.saveFailed') });
     } finally {
       setSaving(false);
     }

@@ -9,6 +9,11 @@ import { formatDisplayDate } from '@/components/ui/DatePicker';
 import { createClient } from '@/lib/supabase/client';
 import { formatNumber, formatINR } from '@/lib/utils';
 import {
+  formatUtilityError,
+  SetUtilityMessage,
+  withTransientRetry,
+} from '@/lib/utilities/supabase-retry';
+import {
   computeHistoricalDailyKvahAvg,
   validateMeterReadingSubmission,
 } from '@/lib/utilities/meter-validation';
@@ -47,7 +52,7 @@ interface ElectricityTabProps {
   selectedMeterId: string;
   setSelectedMeterId: (id: string) => void;
   onRefresh: () => void;
-  setMessage: (msg: { type: 'success' | 'error' | 'warning' | 'info'; text: string }) => void;
+  setMessage: SetUtilityMessage;
 }
 
 function pad2(n: number): string {
@@ -69,7 +74,7 @@ export function ElectricityTab({
   onRefresh,
   setMessage,
 }: ElectricityTabProps) {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const { t, locale } = useI18n();
 
   // Top sub-tab mode: 'readings' (meter readings log) or 'reconciliation' (monthly bill reconciliation)
@@ -140,13 +145,16 @@ export function ElectricityTab({
   useEffect(() => {
     const fetchCostRule = async () => {
       try {
-        const { data } = await supabase
-          .from('financial_cost_rules')
-          .select('amount_or_rate')
-          .eq('category', 'Utilities')
-          .eq('calculation_method', 'meter_based')
-          .eq('is_active', true)
-          .maybeSingle();
+        const { data, error } = await withTransientRetry(() =>
+          supabase
+            .from('financial_cost_rules')
+            .select('amount_or_rate')
+            .eq('category', 'Utilities')
+            .eq('calculation_method', 'meter_based')
+            .eq('is_active', true)
+            .maybeSingle()
+        );
+        if (error) throw error;
 
         if (data?.amount_or_rate) {
           setCostPerUnit(Number(data.amount_or_rate));
@@ -168,13 +176,16 @@ export function ElectricityTab({
         const istDateTimeStr = `${businessDate}T${timePart}:00+05:30`;
         const proposedTimestamp = new Date(istDateTimeStr).toISOString();
 
-        const { data } = await supabase
-          .from('meter_readings')
-          .select('reading_value, reading_timestamp, business_date, is_reset')
-          .eq('meter_id', selectedMeter.id)
-          .lt('reading_timestamp', proposedTimestamp)
-          .order('reading_timestamp', { ascending: false })
-          .limit(1);
+        const { data, error } = await withTransientRetry(() =>
+          supabase
+            .from('meter_readings')
+            .select('reading_value, reading_timestamp, business_date, is_reset')
+            .eq('meter_id', selectedMeter.id)
+            .lt('reading_timestamp', proposedTimestamp)
+            .order('reading_timestamp', { ascending: false })
+            .limit(1)
+        );
+        if (error) throw error;
 
         if (data && data.length > 0) {
           setLatestPriorReading(Number(data[0].reading_value));
@@ -196,11 +207,14 @@ export function ElectricityTab({
   // 3. Fetch Proportional Daily Allocation for Current Date
   const fetchDailyAllocation = async () => {
     try {
-      const { data } = await supabase
-        .from('daily_electricity_allocations')
-        .select('*')
-        .eq('business_date', businessDate)
-        .maybeSingle();
+      const { data, error } = await withTransientRetry(() =>
+        supabase
+          .from('daily_electricity_allocations')
+          .select('*')
+          .eq('business_date', businessDate)
+          .maybeSingle()
+      );
+      if (error) throw error;
 
       setDailyAllocation(data || null);
     } catch (err) {
@@ -216,10 +230,13 @@ export function ElectricityTab({
   const fetchBills = async () => {
     setLoadingBills(true);
     try {
-      const { data } = await supabase
-        .from('electricity_bill_reconciliations')
-        .select('*')
-        .order('billing_period_start', { ascending: false });
+      const { data, error } = await withTransientRetry(() =>
+        supabase
+          .from('electricity_bill_reconciliations')
+          .select('*')
+          .order('billing_period_start', { ascending: false })
+      );
+      if (error) throw error;
 
       setBills(data || []);
     } catch (err) {
@@ -370,6 +387,7 @@ export function ElectricityTab({
 
   const handleDeleteReading = async () => {
     if (!deleteModalReading?.id) return;
+    setMessage((prev) => (prev?.type === 'error' ? null : prev));
     setDeletingReading(true);
     try {
       const { error } = await supabase
@@ -387,7 +405,7 @@ export function ElectricityTab({
       onRefresh();
       fetchDailyAllocation();
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to delete meter reading.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.deleteFailed') });
     } finally {
       setDeletingReading(false);
     }
@@ -467,6 +485,7 @@ export function ElectricityTab({
     }
 
     setSubmitError(null);
+    setMessage((prev) => (prev?.type === 'error' ? null : prev));
     setSaving(true);
 
     try {
@@ -495,7 +514,7 @@ export function ElectricityTab({
       onRefresh();
       fetchDailyAllocation();
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to save reading.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.saveFailed') });
     } finally {
       setSaving(false);
     }
@@ -524,6 +543,7 @@ export function ElectricityTab({
       return;
     }
 
+    setMessage((prev) => (prev?.type === 'error' ? null : prev));
     setBillSaving(true);
     try {
       const { error } = await supabase.from('electricity_bill_reconciliations').insert({
@@ -567,7 +587,7 @@ export function ElectricityTab({
       fetchDailyAllocation();
       onRefresh();
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to save bill reconciliation.' });
+      setMessage({ type: 'error', text: formatUtilityError(err, t, 'errors.saveFailed') });
     } finally {
       setBillSaving(false);
     }

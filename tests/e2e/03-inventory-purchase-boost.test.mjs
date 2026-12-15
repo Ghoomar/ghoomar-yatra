@@ -281,7 +281,7 @@ test('Live Supabase DB corrections, packaging trigger & purchase_lines sort_orde
     assert.equal(Number(byCode['AAT-007'].current_stock), 75000);
     assert.equal(Number(byCode['AAT-007'].current_weighted_average_cost), 0.034);
     assert.equal(byCode['ITM-TIN-127223-534'].brand_name, 'Golden Crown');
-    assert.equal(Number(byCode['ITM-TIN-127223-534'].current_stock), 15600);
+    assert.equal(Number(byCode['ITM-TIN-127223-534'].current_stock), 8000);
 
     // B. Verify November 2026 month_end_consumption values (query under service_role view guard)
     await client.query('BEGIN');

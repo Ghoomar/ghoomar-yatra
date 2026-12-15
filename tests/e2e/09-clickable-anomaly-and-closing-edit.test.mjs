@@ -933,3 +933,254 @@ test('Job E UI & API contract: All anomaly/median pills are accessible clickable
   assert.ok(enPur.invoices.viewItemHistory, 'EN viewItemHistory translation required');
   assert.ok(hiPur.invoices.viewItemHistory, 'HI viewItemHistory translation required');
 });
+
+function assertZeroUnqualifiedWrites(sql, label) {
+  const stripped = sql
+    .replace(/--[^\n]*/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/'(?:''|[^'])*'/g, "''");
+
+  for (const rawStmt of stripped.split(';')) {
+    const stmt = rawStmt.trim();
+    if (!stmt) continue;
+    // Ignore ON CONFLICT ... DO UPDATE SET (subclause of INSERT) and FOR UPDATE clauses
+    if (/^\s*INSERT\b/i.test(stmt)) continue;
+    const m = stmt.match(/^(?:[\s\S]*?\bBEGIN\b[\s\S]*?)?\b(UPDATE\s+[a-zA-Z0-9_."]+(?:\s+[a-zA-Z_][a-zA-Z0-9_]*)?\s+SET\b[\s\S]*|DELETE\s+FROM\s+[a-zA-Z0-9_."]+[\s\S]*)$/i);
+    if (!m) continue;
+    const tail = m[1];
+    if (!/\bWHERE\b/i.test(tail)) {
+      assert.fail(`${label} contains unqualified UPDATE/DELETE without WHERE: ${tail.replace(/\s+/g, ' ').slice(0, 180)}`);
+    }
+  }
+}
+
+test('Static pg-safeupdate guard: follow-up migrations contain zero unqualified UPDATE/DELETE statements', () => {
+  const migSafe = readMigration('20261215193000_fix_safeupdate_where_clauses.sql');
+  const migMushroom = readMigration('20261215194000_merge_button_mushroom_golden_crown.sql');
+
+  assertZeroUnqualifiedWrites(migSafe, '20261215193000_fix_safeupdate_where_clauses.sql');
+  assertZeroUnqualifiedWrites(migMushroom, '20261215194000_merge_button_mushroom_golden_crown.sql');
+
+  // Verify the 3 temp-table updates explicitly include WHERE TRUE
+  assert.match(migSafe, /UPDATE tmp_edit_sides s[\s\S]*?\bWHERE TRUE;/);
+  assert.match(migSafe, /UPDATE tmp_cancel_req t[\s\S]*?\bWHERE TRUE;/);
+  assert.match(migSafe, /UPDATE tmp_del_loc_req t[\s\S]*?\bWHERE TRUE;/);
+
+  // Also verify effective functions across 20261214120000 after 20261215193000 overrides
+  const migA = readMigration('20261214120000_closing_aware_purchase_and_wac_fixes.sql');
+  for (const fnSig of [
+    'public.recalculate_item_wac',
+    'public.recompute_vendor_item_memory',
+    'public.reconcile_closing_count_item',
+    'public.month_end_count',
+    'public.admin_edit_finalized_month_end_count',
+  ]) {
+    const marker = fnSig.includes('month_end_count') ? '$function$;' : '$$;';
+    let body;
+    try {
+      body = extractFunction(migA, fnSig, marker);
+    } catch {
+      body = extractFunction(migA, fnSig, '$function$;');
+    }
+    assertZeroUnqualifiedWrites(body, `20261214120000 -> ${fnSig}`);
+  }
+});
+
+test('PGlite (PG 17): Pre-closing Item Swap (Chara -> Bhusa) + Button Mushroom consolidation idempotency', async (t) => {
+  const ctx = await createPgliteInventoryFixture();
+  const { db, adminUserId, locStoreId, unitKgId, unitGId, catVegId } = ctx;
+  t.after(() => db.close());
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS public.inventory_item_aliases (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      item_id uuid NOT NULL REFERENCES public.inventory_items(id),
+      group_id uuid,
+      alias text NOT NULL,
+      normalized_alias text NOT NULL,
+      alias_type text,
+      notes text,
+      UNIQUE (item_id, normalized_alias)
+    );
+  `);
+
+  const migASql = readMigration('20261214120000_closing_aware_purchase_and_wac_fixes.sql');
+  const migSafeSql = readMigration('20261215193000_fix_safeupdate_where_clauses.sql');
+  const migMushroomSql = readMigration('20261215194000_merge_button_mushroom_golden_crown.sql');
+
+  await db.exec(migASql);
+  await db.exec(migSafeSql);
+  await db.exec(migSafeSql); // double-run idempotency
+
+  const vendorId = randomUUID();
+  await db.query(`INSERT INTO public.vendors (id, vendor_code, name) VALUES ($1, 'V-TEST', 'Mandi')`, [vendorId]);
+
+  // 1. Pre-closing item swap scenario: PO on 30 Nov buying 13 kg Chara -> swapped to 13 kg Bhusa (₹200)
+  const charaId = randomUUID();
+  const bhusaId = randomUUID();
+  await db.query(
+    `INSERT INTO public.inventory_items (id, item_code, name, category_id, unit_id)
+     VALUES ($1, 'CAM-001', 'Chara', $3, $4), ($2, 'CAM-002', 'Bhusa', $3, $4)`,
+    [charaId, bhusaId, catVegId, unitKgId]
+  );
+
+  // Earlier open Chara purchase (20 kg @ 5 = 100) + 30 Nov bill (13 kg @ ~15.384615 = 200) + Dec Chara purchase (20 kg @ 5 = 100)
+  const poCharaOld = randomUUID();
+  const poSwapId = randomUUID();
+  const poCharaDec = randomUUID();
+  for (const bill of [
+    { id: poCharaOld, date: '2026-11-20', qty: 20, total: 100 },
+    { id: poSwapId, date: '2026-11-30', qty: 13, total: 200 },
+    { id: poCharaDec, date: '2026-12-07', qty: 20, total: 100 },
+  ]) {
+    await db.query(
+      `SELECT public.save_purchase_bill($1, true, $2, $3::date, null, null, $4::jsonb, 0, $5, '{}'::uuid[])`,
+      [
+        bill.id,
+        vendorId,
+        bill.date,
+        JSON.stringify([{ item_id: charaId, unit_id: unitKgId, quantity: bill.qty, rate: Number((bill.total / bill.qty).toFixed(6)), total_amount: bill.total, pack_unit_snapshot: 'kg' }]),
+        adminUserId,
+      ]
+    );
+  }
+
+  // Finalize 30 Nov closing count covering Chara (physical 25 kg)
+  const novSwapCountId = randomUUID();
+  await db.query(
+    `INSERT INTO public.inventory_counts (id, business_date, status, closing_period, closing_location, closing_class, closing_scope, closing_totals, closing_snapshot, approved_by, approved_at)
+     VALUES ($1, '2026-11-30', 'approved', '2026-11-01', $2, 'Food Raw Material', $3::jsonb, $4::jsonb, $5::jsonb, $6, now())`,
+    [
+      novSwapCountId,
+      locStoreId,
+      JSON.stringify({ [charaId]: unitKgId }),
+      JSON.stringify({ [charaId]: '25' }),
+      JSON.stringify([{ item_id: charaId, sku: 'CAM-001', opening: 0, expected: 33, physical: 25, scale: 1, entered: true, wac_cost: 9.090909 }]),
+      adminUserId,
+    ]
+  );
+  await db.query(
+    `INSERT INTO public.inventory_count_items (count_id, item_id, expected_quantity, physical_quantity, variance_quantity, variance_value)
+     VALUES ($1, $2, 33, 25, -8, -72.73)`,
+    [novSwapCountId, charaId]
+  );
+  await db.query(
+    `INSERT INTO public.stock_movements (business_date, item_id, movement_type, quantity, unit_cost, total_value, destination_location_id, reference_id, reference_type)
+     VALUES ('2026-11-30', $1, 'count_adjustment', -8, 9.090909, 72.73, $2, $3, 'inventory_counts')`,
+    [charaId, locStoreId, novSwapCountId]
+  );
+  // Set Chara live stock to 25 (closing) + 20 (Dec purchase) = 45
+  await db.query(`UPDATE public.item_location_stocks SET quantity = 45 WHERE item_id = $1 AND location_id = $2`, [charaId, locStoreId]);
+
+  // Swap 30 Nov bill: Chara 13 kg -> Bhusa 13 kg (₹200)
+  await db.query(
+    `SELECT public.edit_purchase_invoice($1, $2, '2026-11-30'::date, null, 'Swapped Chara to Bhusa', $3::jsonb, $4)`,
+    [
+      poSwapId,
+      vendorId,
+      JSON.stringify([{ item_id: bhusaId, quantity: 13, rate: Number((200 / 13).toFixed(6)), total_amount: 200, pack_unit_snapshot: 'kg' }]),
+      adminUserId,
+    ]
+  );
+
+  // Chara: live stock stays 45 kg (25 closing + 20 Dec purchase), closing expected drops 33 -> 20, variance -8 -> +5, WAC returns to 5.00
+  const charaRow = (await db.query(`SELECT ils.quantity, ii.current_weighted_average_cost FROM public.item_location_stocks ils JOIN public.inventory_items ii ON ii.id = ils.item_id WHERE ii.id = $1`, [charaId])).rows[0];
+  assert.equal(Number(charaRow.quantity), 45, 'Chara live stock must stay protected at 45 kg');
+  assert.equal(Number(charaRow.current_weighted_average_cost), 5, 'Chara WAC must recompute cleanly to 5.00');
+  const charaIci = (await db.query(`SELECT expected_quantity, physical_quantity, variance_quantity FROM public.inventory_count_items WHERE count_id = $1 AND item_id = $2`, [novSwapCountId, charaId])).rows[0];
+  assert.equal(Number(charaIci.expected_quantity), 20);
+  assert.equal(Number(charaIci.variance_quantity), 5);
+
+  // Bhusa (uncovered in Nov count): live stock becomes +13 kg, WAC = 200/13 = 15.384615
+  const bhusaRow = (await db.query(`SELECT ils.quantity, ii.current_weighted_average_cost FROM public.item_location_stocks ils JOIN public.inventory_items ii ON ii.id = ils.item_id WHERE ii.id = $1`, [bhusaId])).rows[0];
+  assert.equal(Number(bhusaRow.quantity), 13, 'Uncovered Bhusa must gain 13 kg');
+  assert.ok(Math.abs(Number(bhusaRow.current_weighted_average_cost) - 15.384615) < 0.001);
+
+  // 2. Button Mushroom consolidation scenario (CAN-002 -> ITM-TIN-127223-534)
+  const mushGroupId = randomUUID();
+  const can002Id = '6865ab93-87b3-4c2e-a622-56ebcc70c5de';
+  const goldenId = '5a08bb46-3a7c-470a-aabc-d468b4b5a8d3';
+  const tinPkgId = randomUUID();
+
+  await db.query(
+    `INSERT INTO public.logical_ingredient_groups (id, group_code, name, category_id, base_unit_id)
+     VALUES ($1, 'GRP-CAN-002', 'Button Mushroom', $2, $3)`,
+    [mushGroupId, catVegId, unitGId]
+  );
+  await db.query(
+    `INSERT INTO public.inventory_items (id, item_code, name, name_hi, category_id, unit_id, group_id, default_purchase_unit_key)
+     VALUES
+       ($1, 'CAN-002', 'Button Mushroom', 'बटन मशरूम', $3, $4, $5, 'unit:kg'),
+       ($2, 'ITM-TIN-127223-534', 'Button Mushroom — Golden Crown', 'बटन मशरूम — गोल्डन क्राउन', $3, $4, $5, $6)`,
+    [can002Id, goldenId, catVegId, unitGId, mushGroupId, `pkg:${tinPkgId}`]
+  );
+  await db.query(
+    `INSERT INTO public.item_packaging_units (id, inventory_item_id, pack_unit_name, pack_size_in_base_units, is_default, is_active)
+     VALUES ($1, $2, 'Tin (650 g)', 650, true, true)`,
+    [tinPkgId, goldenId]
+  );
+
+  // Oct 31 opening + Nov purchases: 1000 g opening + 5000 g on CAN-002 + 15600 g on Golden Crown = 21600 g
+  await db.query(
+    `INSERT INTO public.stock_movements (business_date, item_id, group_id, movement_type, quantity, unit_cost, total_value, destination_location_id, reference_id, reference_type)
+     VALUES ('2026-10-31', $1, $2, 'count_adjustment', 1000, 0, 0, $3, $4, 'inventory_counts')`,
+    [can002Id, mushGroupId, locStoreId, randomUUID()]
+  );
+  await db.query(
+    `SELECT public.save_purchase_bill($1, true, $2, '2026-11-15'::date, null, null, $3::jsonb, 0, $4, '{}'::uuid[])`,
+    [randomUUID(), vendorId, JSON.stringify([{ item_id: can002Id, unit_id: unitGId, quantity: 5000, rate: 0.21, total_amount: 1050 }]), adminUserId]
+  );
+  await db.query(
+    `SELECT public.save_purchase_bill($1, true, $2, '2026-11-12'::date, null, null, $3::jsonb, 0, $4, '{}'::uuid[])`,
+    [randomUUID(), vendorId, JSON.stringify([{ item_id: goldenId, unit_id: unitGId, quantity: 15600, rate: 0.246154, total_amount: 3840 }]), adminUserId]
+  );
+
+  // Nov 30 closing recorded 8,000 g under CAN-002 only (+2,000 variance over 6,000)
+  const mushCountId = randomUUID();
+  await db.query(
+    `INSERT INTO public.inventory_counts (id, business_date, status, closing_period, closing_location, closing_class, closing_scope, closing_totals, closing_snapshot, approved_by, approved_at)
+     VALUES ($1, '2026-11-30', 'approved', '2026-11-01', $2, 'Canned Foods', $3::jsonb, $4::jsonb, $5::jsonb, $6, now())`,
+    [
+      mushCountId,
+      locStoreId,
+      JSON.stringify({ [can002Id]: unitGId }),
+      JSON.stringify({ [can002Id]: '8000' }),
+      JSON.stringify([{ item_id: can002Id, sku: 'CAN-002', name: 'Button Mushroom', opening: 1000, expected: 6000, physical: 8000, scale: 1, symbol: 'g', entered: true, wac_cost: 0.21 }]),
+      adminUserId,
+    ]
+  );
+  await db.query(
+    `INSERT INTO public.inventory_count_items (count_id, item_id, expected_quantity, physical_quantity, variance_quantity, variance_value)
+     VALUES ($1, $2, 6000, 8000, 2000, 420)`,
+    [mushCountId, can002Id]
+  );
+  await db.query(
+    `INSERT INTO public.stock_movements (business_date, item_id, group_id, movement_type, quantity, unit_cost, total_value, destination_location_id, reference_id, reference_type)
+     VALUES ('2026-11-30', $1, $2, 'count_adjustment', 2000, 0.21, 420, $3, $4, 'inventory_counts')`,
+    [can002Id, mushGroupId, locStoreId, mushCountId]
+  );
+  await db.query(`UPDATE public.item_location_stocks SET quantity = 8000 WHERE item_id = $1 AND location_id = $2`, [can002Id, locStoreId]);
+
+  await db.exec(migMushroomSql);
+
+  const srcAfter = (await db.query(`SELECT id FROM public.inventory_items WHERE id = $1`, [can002Id])).rows;
+  assert.equal(srcAfter.length, 0, 'CAN-002 must be removed cleanly');
+
+  const goldenAfter = (await db.query(`SELECT ii.current_stock, ii.current_weighted_average_cost, ils.quantity AS loc_qty FROM public.inventory_items ii JOIN public.item_location_stocks ils ON ils.item_id = ii.id WHERE ii.id = $1`, [goldenId])).rows[0];
+  assert.equal(Number(goldenAfter.current_stock), 8000, 'Live stock after consolidation must be authoritative 8,000 g (NOT 23,600 g)');
+  assert.equal(Number(goldenAfter.loc_qty), 8000);
+
+  const goldenIci = (await db.query(`SELECT expected_quantity, physical_quantity, variance_quantity FROM public.inventory_count_items WHERE count_id = $1 AND item_id = $2`, [mushCountId, goldenId])).rows[0];
+  assert.equal(Number(goldenIci.expected_quantity), 21600);
+  assert.equal(Number(goldenIci.physical_quantity), 8000);
+  assert.equal(Number(goldenIci.variance_quantity), -13600);
+
+  const goldenAdj = (await db.query(`SELECT quantity FROM public.stock_movements WHERE item_id = $1 AND reference_id = $2 AND movement_type = 'count_adjustment'`, [goldenId, mushCountId])).rows;
+  assert.equal(goldenAdj.length, 1);
+  assert.equal(Number(goldenAdj[0].quantity), -13600);
+
+  const auditBefore2 = Number((await db.query(`SELECT COUNT(*) AS c FROM public.audit_logs`)).rows[0].c);
+  await db.exec(migMushroomSql); // 2nd run must be pure no-op
+  const auditAfter2 = Number((await db.query(`SELECT COUNT(*) AS c FROM public.audit_logs`)).rows[0].c);
+  assert.equal(auditAfter2, auditBefore2, 'Second run of Button Mushroom merge migration must be a no-op');
+});
