@@ -12,7 +12,7 @@ test('telemetry suppression requires explicit local opt-in and cannot apply on V
   for (const env of [{}, { YATRA_LOCAL_PERF_NO_TELEMETRY: 'true' }, { ...optedIn, VERCEL: '1' }, { ...optedIn, VERCEL_ENV: 'production' }]) {
     assert.equal(suppressProfilingTelemetry('http://localhost:3101/api', env), false);
   }
-  for (const url of ['https://yatra-ecru.vercel.app/api', 'http://localhost.example/api', 'invalid']) {
+  for (const url of ['https://ghoomaryatra.vercel.app/api', 'http://localhost.example/api', 'invalid']) {
     assert.equal(suppressProfilingTelemetry(url, optedIn), false);
   }
 });
@@ -23,7 +23,7 @@ for (const endpoint of ['heartbeat', 'reliability']) {
     const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
     for (const scenario of [
       { user: true, url: 'http://localhost:3101/api', env: { YATRA_LOCAL_PERF_NO_TELEMETRY: '1' }, writes: 0, status: 200 },
-      { user: true, url: 'https://yatra-ecru.vercel.app/api', env: {}, writes: 1, status: 200 },
+      { user: true, url: 'https://ghoomaryatra.vercel.app/api', env: {}, writes: 1, status: 200 },
       { user: false, url: 'http://localhost:3101/api', env: { YATRA_LOCAL_PERF_NO_TELEMETRY: '1' }, writes: 0, status: 401 },
     ]) {
       let writes = 0;

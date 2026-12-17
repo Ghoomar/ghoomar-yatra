@@ -37,6 +37,12 @@ import {
 } from '@/lib/petpooja/client-detect';
 import { formatShortCalendarDate } from '@/lib/sales/petpooja-completeness';
 import type { MultidayDiffPreview } from '@/lib/sales/multiday-diff';
+import {
+  shouldAutoApplyMultidayPreview,
+  buildMultidayAutoApplyPayload,
+  type DateOverlapDiffEntry,
+  type ImportConflictMode,
+} from '@/lib/sales/smart-import-diff';
 
 interface SalesImportSectionProps {
   onImportSuccess?: () => void;
@@ -46,6 +52,8 @@ type QueueItemStatus =
   | 'queued'
   | 'importing'
   | 'imported'
+  | 'up_to_date'
+  | 'diff_detected'
   | 'skipped'
   | 'diff_ready'
   | 'applied'
@@ -74,6 +82,8 @@ interface QueuedImportItem {
   statusBadgeText?: string;
   detailText?: string;
   importedDates?: string[];
+  preservedDates?: string[];
+  diffDates?: DateOverlapDiffEntry[];
   conflict?: QueueConflictInfo;
   diffPreview?: MultidayDiffPreview;
   unmappedEmployees?: any[];
@@ -286,7 +296,8 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
   const processSingleItem = useCallback(
     async (
       item: QueuedImportItem,
-      conflictMode: 'fail' | 'missing_only' | 'overwrite' = 'fail'
+      conflictMode: ImportConflictMode = 'smart',
+      targetDates?: string[]
     ): Promise<boolean> => {
       // Ensure detection completed if user hit Enter ultra-fast
       let resolvedCategory = item.category;
@@ -313,7 +324,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
       updateItem(item.id, { status: 'importing', detailText: undefined, conflict: undefined });
 
       try {
-        // 1. Multi-Day Audit Reports -> Preview Diff
+        // 1. Multi-Day Audit Reports -> Preview Diff (auto-apply when zero changed rows)
         if (resolvedCategory === 'multiday') {
           const formData = new FormData();
           formData.append('file', item.file);
@@ -327,6 +338,47 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
             throw new Error(data.error || t('finance.sales.multidayImport.previewFailed'));
           }
           const preview = (data.preview || data) as MultidayDiffPreview;
+
+          if (shouldAutoApplyMultidayPreview(preview)) {
+            const payload = buildMultidayAutoApplyPayload(preview);
+            const applyRes = await fetch('/api/finance/sales/multiday-import/apply', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify(payload),
+            });
+            const applyData = await applyRes.json();
+            if (!applyRes.ok || !applyData.success) {
+              throw new Error(applyData.error || t('finance.sales.multidayImport.applyFailed'));
+            }
+            const inserted = applyData.insertedCount ?? preview.summary.newCount;
+            const unchanged = applyData.unchangedCount ?? preview.summary.unchangedCount;
+            if (inserted > 0) {
+              updateItem(item.id, {
+                status: 'applied',
+                diffDates: undefined,
+                statusBadgeText: t('finance.sales.import.queue.statuses.applied', {
+                  inserted,
+                  updated: 0,
+                }),
+                detailText: t('finance.sales.import.queue.multidayAutoAppliedDetail', {
+                  newCount: inserted,
+                  unchangedCount: unchanged,
+                }),
+              });
+            } else {
+              updateItem(item.id, {
+                status: 'up_to_date',
+                diffDates: undefined,
+                statusBadgeText: t('finance.sales.import.queue.statuses.upToDate'),
+                detailText: t('finance.sales.import.queue.multidayUpToDateDetail', {
+                  unchangedCount: unchanged,
+                }),
+              });
+            }
+            return true;
+          }
+
           updateItem(item.id, {
             status: 'diff_ready',
             diffPreview: preview,
@@ -341,9 +393,10 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
         if (resolvedCategory === 'attendance') {
           const formData = new FormData();
           formData.append('file', item.file);
-          if (conflictMode !== 'fail') {
-            formData.append('conflict_mode', conflictMode);
-            if (conflictMode === 'overwrite') formData.append('overwrite', 'true');
+          formData.append('conflict_mode', conflictMode);
+          if (conflictMode === 'overwrite') formData.append('overwrite', 'true');
+          if (targetDates && targetDates.length > 0) {
+            formData.append('target_dates', JSON.stringify(targetDates));
           }
           const res = await fetch('/api/people/attendance/import', {
             method: 'POST',
@@ -390,20 +443,77 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
             throw new Error(data.error || data.message || t('finance.sales.import.failedImport'));
           }
 
-          if (data.skippedAll) {
+          const preserved: string[] = data.preservedDates || [];
+          const diffs: DateOverlapDiffEntry[] = Array.isArray(data.diffDates) ? data.diffDates : [];
+          const rawDates: string[] = data.importedDates || (data.businessDate ? [data.businessDate] : []);
+          const dates =
+            targetDates && targetDates.length > 0 && item.importedDates?.length
+              ? Array.from(new Set([...item.importedDates, ...rawDates])).sort()
+              : rawDates;
+
+          if (diffs.length > 0) {
+            const rangeText = formatDateRangeShort(dates, shortLocale);
+            const parts: string[] = [];
+            if (dates.length > 0) {
+              parts.push(
+                dates.length > 1
+                  ? t('finance.sales.import.queue.statuses.importedMulti', {
+                      days: dates.length,
+                      range: rangeText,
+                    })
+                  : t('finance.sales.import.queue.statuses.importedSingle', {
+                      date: rangeText || data.businessDate,
+                    })
+              );
+            }
+            if (preserved.length > 0) {
+              parts.push(t('finance.sales.import.queue.preservedNote', { count: preserved.length }));
+            }
             updateItem(item.id, {
-              status: 'skipped',
-              statusBadgeText: t('finance.sales.import.queue.statuses.skippedAll'),
+              status: 'diff_detected',
+              importedDates: dates,
+              preservedDates: preserved,
+              diffDates: diffs,
+              statusBadgeText:
+                diffs.length === 1
+                  ? t('finance.sales.import.queue.statuses.differs', { count: 1 })
+                  : t('finance.sales.import.queue.statuses.differsPlural', { count: diffs.length }),
+              detailText: parts.join(' · ') || undefined,
+            });
+            return rawDates.length > 0;
+          }
+
+          if (data.upToDate || data.skippedAll) {
+            const count = preserved.length || (data.existingDates?.length ?? 1);
+            updateItem(item.id, {
+              status: 'up_to_date',
+              preservedDates: preserved.length > 0 ? preserved : data.existingDates,
+              diffDates: undefined,
+              statusBadgeText: t('finance.sales.import.queue.statuses.upToDate'),
+              detailText: t('finance.sales.import.queue.upToDateDetail', { count }),
             });
             return false;
           }
 
-          const dates: string[] = data.importedDates || (data.businessDate ? [data.businessDate] : []);
           const rangeText = formatDateRangeShort(dates, shortLocale);
           const isDailyPunch = data.reportType === 'DAILY_PUNCH_REPORT';
+          const baseDetail = isDailyPunch
+            ? t('attendance.import.punchImportedSummary', {
+                inserted: data.insertedCount ?? 0,
+                skipped: data.skippedExistingCount ?? 0,
+              })
+            : t('finance.sales.import.recordsCount', {
+                count: data.mappedCount ?? data.recordCount ?? 0,
+              });
+          const detailText =
+            preserved.length > 0
+              ? `${baseDetail} · ${t('finance.sales.import.queue.preservedNote', { count: preserved.length })}`
+              : baseDetail;
           updateItem(item.id, {
             status: 'imported',
             importedDates: dates,
+            preservedDates: preserved,
+            diffDates: undefined,
             statusBadgeText:
               dates.length > 1
                 ? t('finance.sales.import.queue.statuses.importedMulti', {
@@ -413,14 +523,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                 : t('finance.sales.import.queue.statuses.importedSingle', {
                     date: rangeText || data.businessDate,
                   }),
-            detailText: isDailyPunch
-              ? t('attendance.import.punchImportedSummary', {
-                  inserted: data.insertedCount ?? 0,
-                  skipped: data.skippedExistingCount ?? 0,
-                })
-              : t('finance.sales.import.recordsCount', {
-                  count: data.mappedCount ?? data.recordCount ?? 0,
-                }),
+            detailText,
           });
           return true;
         }
@@ -431,12 +534,16 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
         formData.append('request_id', crypto.randomUUID());
         const expectedRev =
           conflictMode === 'overwrite'
-            ? (item.conflict?.expectedRevision ?? item.conflict?.existingBatch?.revision ?? 0)
+            ? (item.conflict?.expectedRevision ??
+                item.conflict?.existingBatch?.revision ??
+                item.diffDates?.[0]?.expectedRevision ??
+                0)
             : (item.conflict?.expectedRevision ?? 0);
         formData.append('expected_revision', String(expectedRev));
-        if (conflictMode !== 'fail') {
-          formData.append('conflict_mode', conflictMode);
-          if (conflictMode === 'overwrite') formData.append('overwrite', 'true');
+        formData.append('conflict_mode', conflictMode);
+        if (conflictMode === 'overwrite') formData.append('overwrite', 'true');
+        if (targetDates && targetDates.length > 0) {
+          formData.append('target_dates', JSON.stringify(targetDates));
         }
 
         const res = await fetch('/api/finance/sales/import', {
@@ -478,29 +585,82 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
 
         if (data.streamlined) {
           updateItem(item.id, {
-            status: 'skipped',
-            statusBadgeText: t('finance.sales.import.queue.statuses.skippedAll'),
+            status: 'up_to_date',
+            diffDates: undefined,
+            statusBadgeText: t('finance.sales.import.queue.statuses.upToDate'),
             detailText: data.message,
           });
           return false;
         }
 
-        if (data.skippedAll) {
+        const preserved: string[] = data.preservedDates || [];
+        const diffs: DateOverlapDiffEntry[] = Array.isArray(data.diffDates) ? data.diffDates : [];
+        const rawDates: string[] =
+          data.importedDates || (data.batch?.business_date ? [data.batch.business_date] : data.businessDate ? [data.businessDate] : []);
+        const dates =
+          targetDates && targetDates.length > 0 && item.importedDates?.length
+            ? Array.from(new Set([...item.importedDates, ...rawDates])).sort()
+            : rawDates;
+
+        if (diffs.length > 0) {
+          const rangeText = formatDateRangeShort(dates, shortLocale);
+          const parts: string[] = [];
+          if (dates.length > 0) {
+            parts.push(
+              dates.length > 1
+                ? t('finance.sales.import.queue.statuses.importedMulti', {
+                    days: dates.length,
+                    range: rangeText,
+                  })
+                : t('finance.sales.import.queue.statuses.importedSingle', {
+                    date: rangeText || data.businessDate || '—',
+                  })
+            );
+          }
+          if (preserved.length > 0) {
+            parts.push(t('finance.sales.import.queue.preservedNote', { count: preserved.length }));
+          }
           updateItem(item.id, {
-            status: 'skipped',
-            statusBadgeText: t('finance.sales.import.queue.statuses.skippedAll'),
+            status: 'diff_detected',
+            importedDates: dates,
+            preservedDates: preserved,
+            diffDates: diffs,
+            statusBadgeText:
+              diffs.length === 1
+                ? t('finance.sales.import.queue.statuses.differs', { count: 1 })
+                : t('finance.sales.import.queue.statuses.differsPlural', { count: diffs.length }),
+            detailText: parts.join(' · ') || undefined,
+          });
+          return rawDates.length > 0;
+        }
+
+        if (data.upToDate || data.skippedAll) {
+          const count = preserved.length || (data.existingDates?.length ?? 1);
+          updateItem(item.id, {
+            status: 'up_to_date',
+            preservedDates: preserved.length > 0 ? preserved : data.existingDates,
+            diffDates: undefined,
+            statusBadgeText: t('finance.sales.import.queue.statuses.upToDate'),
+            detailText: t('finance.sales.import.queue.upToDateDetail', { count }),
           });
           return false;
         }
 
-        const dates: string[] =
-          data.importedDates || (data.batch?.business_date ? [data.batch.business_date] : data.businessDate ? [data.businessDate] : []);
         const rangeText = formatDateRangeShort(dates, shortLocale);
         const isMenu = data.reportType === 'MENU_MASTER' || data.batch?.report_type === 'MENU_MASTER';
+        const baseDetail = t('finance.sales.import.recordsCount', {
+          count: data.recordCount ?? data.batch?.record_count ?? 0,
+        });
+        const detailText =
+          preserved.length > 0
+            ? `${baseDetail} · ${t('finance.sales.import.queue.preservedNote', { count: preserved.length })}`
+            : baseDetail;
 
         updateItem(item.id, {
           status: 'imported',
           importedDates: dates,
+          preservedDates: preserved,
+          diffDates: undefined,
           statusBadgeText: isMenu
             ? t('finance.sales.import.queue.statuses.importedSingle', {
                 date: t('finance.sales.import.reportTypes.menuMaster'),
@@ -513,9 +673,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
             : t('finance.sales.import.queue.statuses.importedSingle', {
                 date: rangeText || data.businessDate || '—',
               }),
-          detailText: t('finance.sales.import.recordsCount', {
-            count: data.recordCount ?? data.batch?.record_count ?? 0,
-          }),
+          detailText,
         });
         return true;
       } catch (err: any) {
@@ -540,7 +698,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
 
     try {
       for (const item of readyItems) {
-        const ok = await processSingleItem(item, 'fail');
+        const ok = await processSingleItem(item, 'smart');
         if (ok) anyImported = true;
       }
       if (anyImported) {
@@ -578,11 +736,84 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
     async (item: QueuedImportItem) => {
       setIsProcessingQueue(true);
       try {
-        const ok = await processSingleItem(item, 'fail');
+        const ok = await processSingleItem(item, 'smart');
         if (ok) {
           setUnmappedModal({ isOpen: false, itemId: null, fileName: '', unmapped: [] });
           refreshAfterSuccess();
         }
+      } finally {
+        setIsProcessingQueue(false);
+      }
+    },
+    [processSingleItem, refreshAfterSuccess]
+  );
+
+  const handleOverwriteDiffDates = useCallback(
+    async (item: QueuedImportItem) => {
+      const targets = (item.diffDates || []).map((d) => d.date);
+      if (targets.length === 0) return;
+      setIsProcessingQueue(true);
+      try {
+        const ok = await processSingleItem(item, 'overwrite', targets);
+        if (ok) refreshAfterSuccess();
+      } finally {
+        setIsProcessingQueue(false);
+      }
+    },
+    [processSingleItem, refreshAfterSuccess]
+  );
+
+  const handleKeepSavedDiff = useCallback(
+    (item: QueuedImportItem) => {
+      const imported = item.importedDates || [];
+      const preserved = item.preservedDates || [];
+      const diffOnlyDates = (item.diffDates || []).map((d) => d.date);
+      const totalPreserved = preserved.length + diffOnlyDates.length;
+      if (imported.length > 0) {
+        const rangeText = formatDateRangeShort(imported, shortLocale);
+        updateItem(item.id, {
+          status: 'imported',
+          diffDates: undefined,
+          preservedDates: Array.from(new Set([...preserved, ...diffOnlyDates])),
+          statusBadgeText:
+            imported.length > 1
+              ? t('finance.sales.import.queue.statuses.importedMulti', {
+                  days: imported.length,
+                  range: rangeText,
+                })
+              : t('finance.sales.import.queue.statuses.importedSingle', {
+                  date: rangeText || '—',
+                }),
+          detailText:
+            totalPreserved > 0
+              ? t('finance.sales.import.queue.preservedNote', { count: totalPreserved })
+              : undefined,
+        });
+      } else {
+        updateItem(item.id, {
+          status: 'up_to_date',
+          diffDates: undefined,
+          preservedDates: Array.from(new Set([...preserved, ...diffOnlyDates])),
+          statusBadgeText: t('finance.sales.import.queue.statuses.upToDate'),
+          detailText: t('finance.sales.import.queue.upToDateDetail', {
+            count: totalPreserved || 1,
+          }),
+        });
+      }
+    },
+    [shortLocale, t, updateItem]
+  );
+
+  const handleOverwriteUpToDate = useCallback(
+    async (item: QueuedImportItem) => {
+      setIsProcessingQueue(true);
+      try {
+        const ok = await processSingleItem(
+          item,
+          'overwrite',
+          item.preservedDates && item.preservedDates.length > 0 ? item.preservedDates : undefined
+        );
+        if (ok) refreshAfterSuccess();
       } finally {
         setIsProcessingQueue(false);
       }
@@ -979,6 +1210,30 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                               {item.statusBadgeText}
                             </span>
                           )}
+                          {item.status === 'up_to_date' && (
+                            <div className="flex items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <CheckCircle2 className="h-3 w-3" />
+                                {item.statusBadgeText}
+                              </span>
+                              {item.category !== 'multiday' && item.detectedType !== 'MENU_MASTER' && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessingQueue}
+                                  onClick={() => handleOverwriteUpToDate(item)}
+                                  className="px-2 py-0.5 rounded-lg text-[10px] font-semibold text-stone-500 hover:text-stone-800 hover:bg-stone-100 border border-stone-200 cursor-pointer disabled:opacity-40"
+                                >
+                                  {t('finance.sales.import.queue.forceOverwrite')}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          {item.status === 'diff_detected' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                              <AlertTriangle className="h-3 w-3" />
+                              {item.statusBadgeText}
+                            </span>
+                          )}
                           {item.status === 'skipped' && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-stone-600 border border-stone-200">
                               {item.statusBadgeText}
@@ -1028,6 +1283,76 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                           </button>
                         </div>
                       </div>
+
+                      {/* Inline Smart Diff Notice & 1-Click Update Bar */}
+                      {item.status === 'diff_detected' && item.diffDates && item.diffDates.length > 0 && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                          <div className="text-amber-950 font-medium space-y-0.5 min-w-0">
+                            {item.diffDates.slice(0, 4).map((d) => {
+                              const dateLabel = formatShortCalendarDate(d.date, shortLocale);
+                              let line: string;
+                              if (
+                                d.storedSummary.netSales !== undefined &&
+                                d.incomingSummary.netSales !== undefined
+                              ) {
+                                line = t('finance.sales.import.queue.diffDateSalesLine', {
+                                  date: dateLabel,
+                                  stored: d.storedSummary.recordCount,
+                                  incoming: d.incomingSummary.recordCount,
+                                  storedNet: Math.round(d.storedSummary.netSales).toLocaleString('en-IN'),
+                                  incomingNet: Math.round(d.incomingSummary.netSales).toLocaleString('en-IN'),
+                                });
+                              } else if (d.incomingSummary.changedEmployeeCount !== undefined) {
+                                line = t('finance.sales.import.queue.diffDateAttendanceLine', {
+                                  date: dateLabel,
+                                  changed: d.incomingSummary.changedEmployeeCount,
+                                  stored: d.storedSummary.recordCount,
+                                  incoming: d.incomingSummary.recordCount,
+                                });
+                              } else {
+                                line = t('finance.sales.import.queue.diffDateSalesCountLine', {
+                                  date: dateLabel,
+                                  stored: d.storedSummary.recordCount,
+                                  incoming: d.incomingSummary.recordCount,
+                                });
+                              }
+                              return (
+                                <div key={d.date} className="truncate" title={line}>
+                                  {line}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isProcessingQueue}
+                              onClick={() => handleOverwriteDiffDates(item)}
+                              className="h-7 px-2.5 text-[11px] bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                            >
+                              {item.diffDates.length === 1
+                                ? t('finance.sales.import.queue.updateDiffSingle', {
+                                    date: formatShortCalendarDate(item.diffDates[0].date, shortLocale),
+                                  })
+                                : t('finance.sales.import.queue.updateDiffPlural', {
+                                    count: item.diffDates.length,
+                                  })}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isProcessingQueue}
+                              onClick={() => handleKeepSavedDiff(item)}
+                              className="h-7 px-2 text-[11px] text-stone-600 bg-white"
+                            >
+                              {t('finance.sales.import.queue.keepSaved')}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Inline Conflict Resolution Action Bar */}
                       {item.status === 'conflict' && item.conflict && (

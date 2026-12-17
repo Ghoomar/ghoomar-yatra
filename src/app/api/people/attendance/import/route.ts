@@ -14,8 +14,12 @@ import {
 } from '@/lib/sales/petpooja-completeness';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { syncMonthAttendanceToPeriods } from '@/lib/salary-engine';
-
-type ImportConflictMode = 'fail' | 'missing_only' | 'overwrite';
+import {
+  classifyAttendanceOverlap,
+  parseTargetDatesField,
+  type ImportConflictMode,
+  type DateOverlapDiffEntry,
+} from '@/lib/sales/smart-import-diff';
 
 export async function GET(request: NextRequest) {
   try {
@@ -104,11 +108,15 @@ export async function POST(request: NextRequest) {
     const overwriteStr = formData.get('overwrite');
     const overwrite = overwriteStr === 'true' || overwriteStr === '1';
     const conflictModeRaw = String(formData.get('conflict_mode') || '').trim();
+    const targetDatesSet = parseTargetDatesField(formData.get('target_dates'));
     const conflictMode: ImportConflictMode = overwrite
       ? 'overwrite'
-      : conflictModeRaw === 'missing_only' || conflictModeRaw === 'overwrite'
+      : conflictModeRaw === 'missing_only' ||
+        conflictModeRaw === 'overwrite' ||
+        conflictModeRaw === 'fail' ||
+        conflictModeRaw === 'smart'
       ? conflictModeRaw
-      : 'fail';
+      : 'smart';
 
     if (!file) {
       return NextResponse.json({ error: 'No file uploaded.' }, { status: 400 });
@@ -400,19 +408,56 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let preservedDates: string[] = [];
+    let diffDates: DateOverlapDiffEntry[] = [];
+
+    if (conflictMode === 'smart' && existingDates.length > 0) {
+      const { data: storedAtt } = await admin
+        .from('attendance')
+        .select('employee_id, business_date, status, shift_multiplier, is_admin_override')
+        .in('business_date', existingDates);
+
+      const storedAttByDate = new Map<string, any[]>();
+      for (const row of storedAtt || []) {
+        const d = String(row.business_date || '').slice(0, 10);
+        if (!d) continue;
+        const list = storedAttByDate.get(d) || [];
+        list.push(row);
+        storedAttByDate.set(d, list);
+      }
+
+      const overlap = classifyAttendanceOverlap(
+        existingDates,
+        mappedByDate,
+        storedAttByDate,
+        existingByDate
+      );
+      preservedDates = overlap.preservedDates;
+      diffDates = overlap.diffDates;
+    } else if (conflictMode === 'missing_only') {
+      preservedDates = existingDates;
+    }
+
     const targetDates =
-      conflictMode === 'missing_only'
+      conflictMode === 'missing_only' || conflictMode === 'smart'
         ? missingDates
+        : targetDatesSet
+        ? allDates.filter((d) => targetDatesSet.has(d))
         : allDates;
 
     if (targetDates.length === 0) {
+      const isUpToDate = diffDates.length === 0;
       return NextResponse.json({
         success: true,
-        skippedAll: true,
+        skippedAll: isUpToDate,
+        upToDate: isUpToDate,
+        hasDiffs: diffDates.length > 0,
         isMultiDay,
         businessDate: allDates[0],
         importedDates: [],
-        skippedDates: existingDates,
+        skippedDates: preservedDates,
+        preservedDates,
+        diffDates,
         fileChecksum,
         recordCount: 0,
         mappedCount: 0,
@@ -421,7 +466,10 @@ export async function POST(request: NextRequest) {
         hdCount: 0,
         absentCount: 0,
         batches: [],
-        message: `All ${existingDates.length} attendance date(s) in ${file.name} were already imported and skipped.`,
+        message:
+          diffDates.length > 0
+            ? `${diffDates.length} attendance date(s) differ from saved data.`
+            : `All ${preservedDates.length} attendance date(s) in ${file.name} are already up to date.`,
       });
     }
 
@@ -489,7 +537,8 @@ export async function POST(request: NextRequest) {
       salarySyncResults.push({ month: salaryMonth, ...syncRes });
     }
 
-    const skippedDates = conflictMode === 'missing_only' ? existingDates : [];
+    const skippedDates =
+      conflictMode === 'missing_only' || conflictMode === 'smart' ? preservedDates : [];
 
     return NextResponse.json({
       success: true,
@@ -497,6 +546,10 @@ export async function POST(request: NextRequest) {
       businessDate: targetDates[0],
       importedDates: targetDates,
       skippedDates,
+      preservedDates,
+      diffDates,
+      upToDate: false,
+      hasDiffs: diffDates.length > 0,
       fileChecksum,
       recordCount: totalMapped,
       mappedCount: totalMapped,

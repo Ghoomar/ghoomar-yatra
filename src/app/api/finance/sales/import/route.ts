@@ -11,8 +11,15 @@ import { marketingError } from '@/lib/marketing/http';
 import { runAutoGradingForDate } from '@/lib/forecasting/auto-grade';
 import { reapplyManualBillEditsForDate } from '@/lib/sales/manual-bill-edits';
 import { partitionDatesByExisting } from '@/lib/sales/petpooja-completeness';
-
-type ImportConflictMode = 'fail' | 'missing_only' | 'overwrite';
+import {
+  classifyOrdersOverlap,
+  classifyItemOrderDetailsOverlap,
+  classifyKotOverlap,
+  classifyExecutiveSummaryOverlap,
+  parseTargetDatesField,
+  type ImportConflictMode,
+  type DateOverlapDiffEntry,
+} from '@/lib/sales/smart-import-diff';
 
 function derivePerDateRequestId(baseUuid: string, businessDate: string): string {
   const hex = crypto.createHash('sha256').update(`${baseUuid}:${businessDate}`).digest('hex');
@@ -110,11 +117,15 @@ export async function POST(request: NextRequest) {
     const overwriteStr = formData.get('overwrite');
     const overwrite = overwriteStr === 'true' || overwriteStr === '1';
     const conflictModeRaw = String(formData.get('conflict_mode') || '').trim();
+    const targetDatesSet = parseTargetDatesField(formData.get('target_dates'));
     const conflictMode: ImportConflictMode = overwrite
       ? 'overwrite'
-      : conflictModeRaw === 'missing_only' || conflictModeRaw === 'overwrite'
+      : conflictModeRaw === 'missing_only' ||
+        conflictModeRaw === 'overwrite' ||
+        conflictModeRaw === 'fail' ||
+        conflictModeRaw === 'smart'
       ? conflictModeRaw
-      : 'fail';
+      : 'smart';
 
     if (!file) {
       return NextResponse.json({ error: 'No file uploaded.' }, { status: 400 });
@@ -171,8 +182,12 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ code: 'INVALID_REQUEST' }, { status: 400 });
         }
 
-        // Single-day ORDERS_MASTER preserves exact legacy marketing_orders_import RPC flow
-        if (!isMultiDay && conflictMode !== 'missing_only') {
+        // Single-day ORDERS_MASTER legacy direct RPC path (only for explicit 'fail' or full single-day 'overwrite')
+        if (
+          !isMultiDay &&
+          (conflictMode === 'fail' ||
+            (conflictMode === 'overwrite' && (!targetDatesSet || targetDatesSet.has(allDates[0]))))
+        ) {
           const singleDate = allDates[0];
           const { data: result, error } = await supabase.rpc('marketing_orders_import', {
             p_request: requestId,
@@ -202,11 +217,11 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(result, { status: result?.code ? 409 : 200 });
         }
 
-        // Multi-day ORDERS_MASTER: batched existing batch check + per-date atomic RPC
+        // Batched existing batch check + smart overlap/diff comparison + per-date atomic RPC
         const admin = createAdminClient();
         const { data: existingBatches } = await admin
           .from('sales_import_batches')
-          .select('id, file_name, file_checksum, business_date, report_type, created_at, total_net_sales, revision')
+          .select('id, file_name, file_checksum, business_date, report_type, created_at, record_count, total_net_sales, total_gross_sales, revision')
           .eq('report_type', 'ORDERS_MASTER')
           .in('business_date', allDates);
 
@@ -230,25 +245,81 @@ export async function POST(request: NextRequest) {
           );
         }
 
+        let preservedDates: string[] = [];
+        let diffDates: DateOverlapDiffEntry[] = [];
+
+        if (conflictMode === 'smart' && existingDates.length > 0) {
+          const [storedOrders, revExistingRows] = await Promise.all([
+            fetchAllPaginated<any>((from, to) =>
+              admin
+                .from('sales_orders')
+                .select('business_date, invoice_no, net_sales, grand_total, status, order_timestamp')
+                .in('business_date', existingDates)
+                .order('id', { ascending: true })
+                .range(from, to)
+            ),
+            admin
+              .from('sales_import_revisions')
+              .select('business_date, revision')
+              .in('business_date', existingDates),
+          ]);
+
+          const storedOrdersByDate = new Map<string, any[]>();
+          for (const row of storedOrders) {
+            const d = String(row.business_date || '').slice(0, 10);
+            if (!d) continue;
+            const list = storedOrdersByDate.get(d) || [];
+            list.push(row);
+            storedOrdersByDate.set(d, list);
+          }
+
+          const existingRevMap = new Map<string, number>();
+          for (const r of revExistingRows.data || []) {
+            const prev = existingRevMap.get(r.business_date) ?? 0;
+            if (Number(r.revision) > prev) existingRevMap.set(r.business_date, Number(r.revision));
+          }
+
+          const overlap = classifyOrdersOverlap(
+            dateGroups,
+            existingByDate,
+            storedOrdersByDate,
+            existingRevMap
+          );
+          preservedDates = overlap.preservedDates;
+          diffDates = overlap.diffDates;
+        } else if (conflictMode === 'missing_only') {
+          preservedDates = existingDates;
+        }
+
         const targetGroups =
-          conflictMode === 'missing_only'
+          conflictMode === 'missing_only' || conflictMode === 'smart'
             ? dateGroups.filter((g) => !existingByDate.has(g.businessDate))
+            : targetDatesSet
+            ? dateGroups.filter((g) => targetDatesSet.has(g.businessDate))
             : dateGroups;
 
         if (targetGroups.length === 0) {
+          const isUpToDate = diffDates.length === 0;
           return NextResponse.json({
             success: true,
-            skippedAll: true,
+            skippedAll: isUpToDate,
+            upToDate: isUpToDate,
+            hasDiffs: diffDates.length > 0,
             reportType,
             isMultiDay,
             businessDate: allDates[0],
             importedDates: [],
-            skippedDates: existingDates,
+            skippedDates: preservedDates,
+            preservedDates,
+            diffDates,
             recordCount: 0,
             totalNetSales: 0,
             totalGrossSales: 0,
             batches: [],
-            message: `All ${existingDates.length} date(s) in ${file.name} were already imported and skipped.`,
+            message:
+              diffDates.length > 0
+                ? `${diffDates.length} date(s) differ from saved Orders Master data.`
+                : `All ${preservedDates.length} date(s) in ${file.name} are already up to date.`,
           });
         }
 
@@ -309,7 +380,8 @@ export async function POST(request: NextRequest) {
         }
 
         const importedDates = targetGroups.map((g) => g.businessDate);
-        const skippedDates = conflictMode === 'missing_only' ? existingDates : [];
+        const skippedDates =
+          conflictMode === 'missing_only' || conflictMode === 'smart' ? preservedDates : [];
 
         return NextResponse.json({
           success: true,
@@ -318,6 +390,10 @@ export async function POST(request: NextRequest) {
           businessDate: importedDates[0],
           importedDates,
           skippedDates,
+          preservedDates,
+          diffDates,
+          upToDate: false,
+          hasDiffs: diffDates.length > 0,
           recordCount: totalImportedRecords,
           totalNetSales: Math.round(sumNetSales * 100) / 100,
           totalGrossSales: Math.round(sumGrossSales * 100) / 100,
@@ -346,7 +422,7 @@ export async function POST(request: NextRequest) {
       // Single batched duplicate check across all dates in file
       const { data: existingBatches } = await db
         .from('sales_import_batches')
-        .select('id, file_name, file_checksum, business_date, report_type, created_at, total_net_sales')
+        .select('id, file_name, file_checksum, business_date, report_type, created_at, record_count, total_net_sales, total_gross_sales')
         .eq('report_type', reportType)
         .in('business_date', allDates);
 
@@ -388,25 +464,84 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      let preservedDates: string[] = [];
+      let diffDates: DateOverlapDiffEntry[] = [];
+
+      if (conflictMode === 'smart' && existingDates.length > 0) {
+        if (reportType === 'ITEM_ORDER_DETAILS') {
+          const storedItems = await fetchAllPaginated<any>((from, to) =>
+            db
+              .from('sales_order_items')
+              .select('business_date, invoice_no, item_name, quantity, net_sales, status')
+              .in('business_date', existingDates)
+              .order('id', { ascending: true })
+              .range(from, to)
+          );
+          const byDate = new Map<string, any[]>();
+          for (const row of storedItems) {
+            const d = String(row.business_date || '').slice(0, 10);
+            if (!d) continue;
+            const list = byDate.get(d) || [];
+            list.push(row);
+            byDate.set(d, list);
+          }
+          const overlap = classifyItemOrderDetailsOverlap(dateGroups, existingByDate, byDate);
+          preservedDates = overlap.preservedDates;
+          diffDates = overlap.diffDates;
+        } else {
+          const storedKot = await fetchAllPaginated<any>((from, to) =>
+            db
+              .from('sales_kot_items')
+              .select('business_date, kot_id, item_name, qty, price, item_status')
+              .in('business_date', existingDates)
+              .order('id', { ascending: true })
+              .range(from, to)
+          );
+          const byDate = new Map<string, any[]>();
+          for (const row of storedKot) {
+            const d = String(row.business_date || '').slice(0, 10);
+            if (!d) continue;
+            const list = byDate.get(d) || [];
+            list.push(row);
+            byDate.set(d, list);
+          }
+          const overlap = classifyKotOverlap(dateGroups, existingByDate, byDate);
+          preservedDates = overlap.preservedDates;
+          diffDates = overlap.diffDates;
+        }
+      } else if (conflictMode === 'missing_only') {
+        preservedDates = existingDates;
+      }
+
       const targetGroups =
-        conflictMode === 'missing_only'
+        conflictMode === 'missing_only' || conflictMode === 'smart'
           ? dateGroups.filter((g) => !existingByDate.has(g.businessDate))
+          : targetDatesSet
+          ? dateGroups.filter((g) => targetDatesSet.has(g.businessDate))
           : dateGroups;
 
       if (targetGroups.length === 0) {
+        const isUpToDate = diffDates.length === 0;
         return NextResponse.json({
           success: true,
-          skippedAll: true,
+          skippedAll: isUpToDate,
+          upToDate: isUpToDate,
+          hasDiffs: diffDates.length > 0,
           reportType,
           isMultiDay,
           businessDate: allDates[0],
           importedDates: [],
-          skippedDates: existingDates,
+          skippedDates: preservedDates,
+          preservedDates,
+          diffDates,
           recordCount: 0,
           totalNetSales: 0,
           totalGrossSales: 0,
           batches: [],
-          message: `All ${existingDates.length} date(s) in ${file.name} were already imported and skipped.`,
+          message:
+            diffDates.length > 0
+              ? `${diffDates.length} date(s) differ from saved ${reportType} data.`
+              : `All ${preservedDates.length} date(s) in ${file.name} are already up to date.`,
         });
       }
 
@@ -643,7 +778,8 @@ export async function POST(request: NextRequest) {
         }
 
         const importedDates = targetGroups.map((g) => g.businessDate);
-        const skippedDates = conflictMode === 'missing_only' ? existingDates : [];
+        const skippedDates =
+          conflictMode === 'missing_only' || conflictMode === 'smart' ? preservedDates : [];
 
         try {
           await db.from('audit_logs').insert(
@@ -670,6 +806,10 @@ export async function POST(request: NextRequest) {
           businessDate: importedDates[0],
           importedDates,
           skippedDates,
+          preservedDates,
+          diffDates,
+          upToDate: false,
+          hasDiffs: diffDates.length > 0,
           recordCount: totalImportedRecords,
           totalNetSales: Math.round(sumNetSales * 100) / 100,
           totalGrossSales: Math.round(sumGrossSales * 100) / 100,
@@ -783,7 +923,8 @@ export async function POST(request: NextRequest) {
       }
 
       const importedDates = targetGroups.map((g) => g.businessDate);
-      const skippedDates = conflictMode === 'missing_only' ? existingDates : [];
+      const skippedDates =
+        conflictMode === 'missing_only' || conflictMode === 'smart' ? preservedDates : [];
 
       try {
         await db.from('audit_logs').insert(
@@ -810,6 +951,10 @@ export async function POST(request: NextRequest) {
         businessDate: importedDates[0],
         importedDates,
         skippedDates,
+        preservedDates,
+        diffDates,
+        upToDate: false,
+        hasDiffs: diffDates.length > 0,
         recordCount: totalImportedRecords,
         totalNetSales: Math.round(sumNetSales * 100) / 100,
         totalGrossSales: Math.round(sumGrossSales * 100) / 100,
@@ -838,10 +983,61 @@ export async function POST(request: NextRequest) {
     if (reportType !== 'MENU_MASTER') {
       const { data: existingBatch } = await db
         .from('sales_import_batches')
-        .select('id, file_name, file_checksum, business_date, report_type, created_at, total_net_sales')
+        .select('id, file_name, file_checksum, business_date, report_type, created_at, record_count, total_net_sales, total_gross_sales')
         .eq('business_date', businessDate)
         .eq('report_type', reportType)
         .maybeSingle();
+
+      if (existingBatch && conflictMode === 'smart') {
+        const { data: storedExec } = await db
+          .from('sales_executive_summaries')
+          .select('successful_bills_count, cancelled_bills_count, net_sales, grand_total')
+          .eq('business_date', businessDate)
+          .maybeSingle();
+
+        const execOverlap = classifyExecutiveSummaryOverlap(
+          businessDate,
+          data?.[0] || {},
+          existingBatch,
+          storedExec
+        );
+
+        if (execOverlap.diffDates.length === 0) {
+          return NextResponse.json({
+            success: true,
+            skippedAll: true,
+            upToDate: true,
+            hasDiffs: false,
+            reportType,
+            businessDate,
+            importedDates: [],
+            skippedDates: execOverlap.preservedDates,
+            preservedDates: execOverlap.preservedDates,
+            diffDates: [],
+            recordCount: 0,
+            totalNetSales: 0,
+            totalGrossSales: 0,
+            message: `Executive Summary for ${businessDate} is already up to date.`,
+          });
+        }
+
+        return NextResponse.json({
+          success: true,
+          skippedAll: false,
+          upToDate: false,
+          hasDiffs: true,
+          reportType,
+          businessDate,
+          importedDates: [],
+          skippedDates: [],
+          preservedDates: [],
+          diffDates: execOverlap.diffDates,
+          recordCount: 0,
+          totalNetSales: 0,
+          totalGrossSales: 0,
+          message: `Executive Summary for ${businessDate} differs from saved data.`,
+        });
+      }
 
       if (existingBatch && conflictMode !== 'overwrite') {
         return NextResponse.json(

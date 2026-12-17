@@ -588,3 +588,293 @@ test('(i) Unmapped staff prefill normalizes names via Title Case, infers hierarc
   assert.equal(full.pendingCount, 0);
   assert.equal(full.allResolved, true);
 });
+
+test('(j) smart automatic import overlap & diff classification helpers', () => {
+  const {
+    parseTargetDatesField,
+    classifyOrdersOverlap,
+    classifyItemOrderDetailsOverlap,
+    classifyKotOverlap,
+    classifyExecutiveSummaryOverlap,
+    classifyAttendanceOverlap,
+    shouldAutoApplyMultidayPreview,
+    buildMultidayAutoApplyPayload,
+  } = loadTsModule('src/lib/sales/smart-import-diff.ts');
+
+  // 1. parseTargetDatesField
+  assert.deepEqual([...parseTargetDatesField('["2026-12-16","2026-12-17"]')], ['2026-12-16', '2026-12-17']);
+  assert.deepEqual([...parseTargetDatesField('2026-12-16, 2026-12-17')], ['2026-12-16', '2026-12-17']);
+  assert.equal(parseTargetDatesField(''), null);
+  assert.equal(parseTargetDatesField(null), null);
+
+  // 2. ORDERS_MASTER overlap: identical, spillover subset, and partial->full diff
+  const existingOrdersBatches = new Map([
+    ['2026-12-14', { record_count: 3, total_net_sales: 1500, revision: 1 }],
+    ['2026-12-15', { record_count: 3, total_net_sales: 2100, revision: 2 }],
+    ['2026-12-16', { record_count: 40, total_net_sales: 18500, revision: 1 }],
+  ]);
+  const storedOrders = new Map([
+    [
+      '2026-12-14',
+      [
+        { invoice_no: '101', net_sales: 500, status: 'Success' },
+        { invoice_no: '102', net_sales: 500, status: 'Success' },
+        { invoice_no: '103', net_sales: 500, status: 'Success' },
+      ],
+    ],
+    [
+      '2026-12-15',
+      [
+        { invoice_no: '201', net_sales: 700, status: 'Success' },
+        { invoice_no: '202', net_sales: 700, status: 'Success' },
+        { invoice_no: '203', net_sales: 700, status: 'Success' },
+      ],
+    ],
+    ['2026-12-16', []],
+  ]);
+  const ordersRev = new Map([['2026-12-16', 4]]);
+  const ordersRes = classifyOrdersOverlap(
+    [
+      {
+        businessDate: '2026-12-14',
+        recordCount: 3,
+        totalNetSales: 1500,
+        data: [],
+      },
+      {
+        // Harmless spillover subset (e.g. 00:15 AM invoice already saved in 2026-12-15)
+        businessDate: '2026-12-15',
+        recordCount: 1,
+        totalNetSales: 700,
+        data: [{ invoice_no: '203', net_sales: 700, status: 'Success' }],
+      },
+      {
+        // Genuine mid-day partial -> end-of-day expansion
+        businessDate: '2026-12-16',
+        recordCount: 95,
+        totalNetSales: 44200,
+        data: [],
+      },
+      {
+        // New date not in existingBatches
+        businessDate: '2026-12-17',
+        recordCount: 12,
+        totalNetSales: 5200,
+        data: [],
+      },
+    ],
+    existingOrdersBatches,
+    storedOrders,
+    ordersRev
+  );
+  assert.deepEqual(ordersRes.preservedDates, ['2026-12-14', '2026-12-15']);
+  assert.equal(ordersRes.diffDates.length, 1);
+  assert.equal(ordersRes.diffDates[0].date, '2026-12-16');
+  assert.equal(ordersRes.diffDates[0].storedSummary.recordCount, 40);
+  assert.equal(ordersRes.diffDates[0].incomingSummary.recordCount, 95);
+  assert.equal(ordersRes.diffDates[0].expectedRevision, 4);
+
+  // 3. ITEM_ORDER_DETAILS overlap
+  const itemRes = classifyItemOrderDetailsOverlap(
+    [
+      {
+        businessDate: '2026-12-15',
+        recordCount: 1,
+        totalNetSales: 250,
+        data: [{ invoice_no: '203', item_name: 'Dal Tadka', quantity: 1, status: 'Success' }],
+      },
+      {
+        businessDate: '2026-12-16',
+        recordCount: 15,
+        totalNetSales: 4500,
+        data: [],
+      },
+    ],
+    new Map([
+      ['2026-12-15', { record_count: 2, total_net_sales: 550 }],
+      ['2026-12-16', { record_count: 10, total_net_sales: 3000 }],
+    ]),
+    new Map([
+      [
+        '2026-12-15',
+        [
+          { invoice_no: '202', item_name: 'Paneer Tikka', quantity: 1, status: 'Success' },
+          { invoice_no: '203', item_name: 'Dal Tadka', quantity: 1, status: 'Success' },
+        ],
+      ],
+      ['2026-12-16', []],
+    ])
+  );
+  assert.deepEqual(itemRes.preservedDates, ['2026-12-15']);
+  assert.equal(itemRes.diffDates.length, 1);
+  assert.equal(itemRes.diffDates[0].date, '2026-12-16');
+
+  // 4. KOT_ITEMWISE overlap
+  const kotRes = classifyKotOverlap(
+    [
+      {
+        businessDate: '2026-12-15',
+        recordCount: 1,
+        totalNetSales: 200,
+        data: [{ kot_id: 'K-1', item_name: 'Tea', qty: 2, item_status: 'Success' }],
+      },
+      {
+        businessDate: '2026-12-16',
+        recordCount: 2,
+        totalNetSales: 400,
+        data: [
+          { kot_id: 'K-2', item_name: 'Coffee', qty: 1, item_status: 'Cancelled' },
+          { kot_id: 'K-3', item_name: 'Samosa', qty: 2, item_status: 'Success' },
+        ],
+      },
+    ],
+    new Map([
+      ['2026-12-15', { record_count: 2, total_net_sales: 450 }],
+      ['2026-12-16', { record_count: 2, total_net_sales: 400 }],
+    ]),
+    new Map([
+      [
+        '2026-12-15',
+        [
+          { kot_id: 'K-0', item_name: 'Lassi', qty: 1, item_status: 'Success' },
+          { kot_id: 'K-1', item_name: 'Tea', qty: 2, item_status: 'Success' },
+        ],
+      ],
+      [
+        '2026-12-16',
+        [
+          { kot_id: 'K-2', item_name: 'Coffee', qty: 1, item_status: 'Success' },
+          { kot_id: 'K-3', item_name: 'Samosa', qty: 2, item_status: 'Success' },
+        ],
+      ],
+    ])
+  );
+  assert.deepEqual(kotRes.preservedDates, ['2026-12-15']);
+  assert.equal(kotRes.diffDates.length, 1);
+  assert.equal(kotRes.diffDates[0].date, '2026-12-16');
+
+  // 5. EXECUTIVE_SUMMARY overlap
+  const execSame = classifyExecutiveSummaryOverlap(
+    '2026-12-15',
+    { successful_bills_count: 50, cancelled_bills_count: 1, net_sales: 25000, grand_total: 26250 },
+    { record_count: 1, total_net_sales: 25000 },
+    { successful_bills_count: 50, cancelled_bills_count: 1, net_sales: 25000, grand_total: 26250 }
+  );
+  assert.deepEqual(execSame.preservedDates, ['2026-12-15']);
+  assert.equal(execSame.diffDates.length, 0);
+
+  const execDiff = classifyExecutiveSummaryOverlap(
+    '2026-12-16',
+    { successful_bills_count: 85, cancelled_bills_count: 2, net_sales: 41500, grand_total: 43575 },
+    { record_count: 1, total_net_sales: 18500 },
+    { successful_bills_count: 40, cancelled_bills_count: 1, net_sales: 18500, grand_total: 19425 }
+  );
+  assert.equal(execDiff.diffDates.length, 1);
+  assert.equal(execDiff.diffDates[0].storedSummary.recordCount, 40);
+  assert.equal(execDiff.diffDates[0].incomingSummary.recordCount, 85);
+
+  // 6. ATTENDANCE_MASTER overlap (protected admin overrides must not trigger diffs)
+  const attRes = classifyAttendanceOverlap(
+    ['2026-12-14', '2026-12-15', '2026-12-16'],
+    new Map([
+      [
+        '2026-12-14',
+        {
+          rows: [
+            { employee_id: 'e1', status: 'FD', shift_multiplier: 1 },
+            { employee_id: 'e2', status: 'Absent', shift_multiplier: 0 },
+          ],
+          fdCount: 1,
+          hdCount: 0,
+          absentCount: 1,
+        },
+      ],
+      [
+        '2026-12-15',
+        {
+          rows: [
+            { employee_id: 'e1', status: 'Absent', shift_multiplier: 0 },
+          ],
+          fdCount: 0,
+          hdCount: 0,
+          absentCount: 1,
+        },
+      ],
+      [
+        '2026-12-16',
+        {
+          rows: [
+            { employee_id: 'e1', status: 'FD', shift_multiplier: 1 },
+            { employee_id: 'e2', status: 'FD', shift_multiplier: 1 },
+          ],
+          fdCount: 2,
+          hdCount: 0,
+          absentCount: 0,
+        },
+      ],
+    ]),
+    new Map([
+      [
+        '2026-12-14',
+        [
+          { employee_id: 'e1', status: 'FD', shift_multiplier: 1, is_admin_override: false },
+          { employee_id: 'e2', status: 'Absent', shift_multiplier: 0, is_admin_override: false },
+        ],
+      ],
+      [
+        '2026-12-15',
+        [
+          // Admin overrode e1 to FD; file has Absent -> must be preserved silently
+          { employee_id: 'e1', status: 'FD', shift_multiplier: 1, is_admin_override: true },
+        ],
+      ],
+      [
+        '2026-12-16',
+        [
+          { employee_id: 'e1', status: 'FD', shift_multiplier: 1, is_admin_override: false },
+          { employee_id: 'e2', status: 'Absent', shift_multiplier: 0, is_admin_override: false },
+        ],
+      ],
+    ]),
+    new Map([
+      ['2026-12-14', { mapped_count: 2 }],
+      ['2026-12-15', { mapped_count: 1 }],
+      ['2026-12-16', { mapped_count: 2 }],
+    ])
+  );
+  assert.deepEqual(attRes.preservedDates, ['2026-12-14', '2026-12-15']);
+  assert.equal(attRes.diffDates.length, 1);
+  assert.equal(attRes.diffDates[0].date, '2026-12-16');
+  assert.equal(attRes.diffDates[0].incomingSummary.changedEmployeeCount, 1);
+
+  // 7. Multi-day audit auto-apply decision & payload builder
+  const noChangePreview = {
+    reportType: 'DISCOUNTED_ORDERS',
+    fileName: 'discounted.xlsx',
+    fileChecksum: 'abc',
+    dateFrom: '2026-12-10',
+    dateTo: '2026-12-16',
+    summary: { totalParsed: 10, newCount: 3, changedCount: 0, unchangedCount: 7 },
+    newRecords: [{ key: 'k1' }, { key: 'k2' }, { naturalKey: 'k3' }],
+    changedRecords: [],
+    unchangedRecords: [],
+  };
+  assert.equal(shouldAutoApplyMultidayPreview(noChangePreview), true);
+  const autoPayload = buildMultidayAutoApplyPayload(noChangePreview);
+  assert.deepEqual(autoPayload.selectedNewKeys, ['k1', 'k2', 'k3']);
+  assert.equal(autoPayload.confirmCoverageOnly, false);
+
+  const coverageOnlyPreview = {
+    ...noChangePreview,
+    summary: { totalParsed: 7, newCount: 0, changedCount: 0, unchangedCount: 7 },
+    newRecords: [],
+  };
+  assert.equal(shouldAutoApplyMultidayPreview(coverageOnlyPreview), true);
+  assert.equal(buildMultidayAutoApplyPayload(coverageOnlyPreview).confirmCoverageOnly, true);
+
+  const manualReviewPreview = {
+    ...noChangePreview,
+    summary: { totalParsed: 10, newCount: 2, changedCount: 1, unchangedCount: 7 },
+  };
+  assert.equal(shouldAutoApplyMultidayPreview(manualReviewPreview), false);
+});
