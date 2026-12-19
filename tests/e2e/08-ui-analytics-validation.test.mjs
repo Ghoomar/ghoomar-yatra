@@ -1,5 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+  buildEmployeeActivityStrip,
+  buildMonthCalendarGrid,
+  buildMonthDateList,
+  classifyAttendanceCellCode,
+  computeEmployeeMonthlyTotals,
+  getAdjacentEmployeeIds,
+  groupMonthlyEmployeesByDepartment,
+  shiftYearMonth,
+} from '../../src/lib/people/attendance-matrix.ts';
 
 import {
   PURCHASE_CLASSIFICATIONS,
@@ -276,4 +289,185 @@ test('Attendance table column sorting and filtering handle times, durations, nul
     filtered.map((r) => r.name),
     ['Ramesh']
   );
+});
+
+test('Monthly attendance matrix helpers group departments, compute tallies, and build 31-day strips without treating unmarked as absent', () => {
+  const monthDates = buildMonthDateList('2026-12');
+  assert.equal(monthDates.length, 31);
+  assert.equal(monthDates[0], '2026-12-01');
+  assert.equal(monthDates[30], '2026-12-31');
+  assert.equal(shiftYearMonth('2026-12', 1), '2027-01');
+  assert.equal(shiftYearMonth('2026-01', -1), '2025-12');
+
+  const calGrid = buildMonthCalendarGrid('2026-12');
+  assert.equal(calGrid.length % 7, 0);
+  const numberedDays = calGrid.filter((c) => c.date !== null);
+  assert.equal(numberedDays.length, 31);
+  assert.equal(numberedDays[0].date, '2026-12-01');
+
+  assert.equal(classifyAttendanceCellCode(null), 'UNMARKED');
+  assert.equal(classifyAttendanceCellCode({ status: 'FD', shift_multiplier: 1 }), 'P');
+  assert.equal(classifyAttendanceCellCode({ status: 'FD', shift_multiplier: 2 }), '2P');
+  assert.equal(classifyAttendanceCellCode({ status: '2P', shift_multiplier: 2 }), '2P');
+  assert.equal(classifyAttendanceCellCode({ status: 'HD', shift_multiplier: 0.5 }), 'HD');
+  assert.equal(classifyAttendanceCellCode({ status: 'Absent', shift_multiplier: 0 }), 'A');
+  assert.equal(classifyAttendanceCellCode({ status: 'Weekly Off', shift_multiplier: 0 }), 'WO');
+  assert.equal(classifyAttendanceCellCode({ status: 'Leave', shift_multiplier: 0 }), 'L');
+
+  const mkCell = (date, status, mult, extra = {}) => ({
+    business_date: date,
+    attendance_id: `a-${date}`,
+    status,
+    shift_multiplier: mult,
+    punch_in: '10:00 AM',
+    punch_out: '07:00 PM',
+    working_hours: '9h 0m',
+    break_hours: null,
+    overtime_hours: 0,
+    source: 'petpooja_biometric',
+    source_display_mode: 'petpooja_biometric',
+    is_admin_override: false,
+    ignore_break_gap: false,
+    notes: null,
+    original_status: null,
+    original_shift_multiplier: null,
+    original_punch_in: null,
+    original_punch_out: null,
+    original_working_hours: null,
+    override_reason: null,
+    overridden_at: null,
+    scheduled_start_time: '10:00:00',
+    arrival_delta_minutes: 0,
+    issue_codes: [],
+    issue_count: 0,
+    ...extra,
+  });
+
+  const employees = [
+    {
+      employee_id: 'e1',
+      petpooja_emp_id: 11,
+      employee_code: 'EMP-11',
+      name: 'Ramesh',
+      employment_status: 'Active',
+      department_id: 'd-kit',
+      department_name: 'Kitchen',
+      department_name_hi: 'रसोई',
+      role_name: 'Chef',
+      role_name_hi: 'शेफ',
+      shift_id: null,
+      shift_name: null,
+      shift_name_hi: null,
+      scheduled_start_time: null,
+      days: {
+        '2026-12-01': mkCell('2026-12-01', 'FD', 1),
+        '2026-12-02': mkCell('2026-12-02', 'HD', 0.5, { is_admin_override: true }),
+        '2026-12-03': mkCell('2026-12-03', 'Absent', 0),
+        '2026-12-04': mkCell('2026-12-04', '2P', 2, { issue_codes: ['EXTENDED_DOUBLE_SHIFT'], issue_count: 1 }),
+        '2026-12-05': mkCell('2026-12-05', 'Weekly Off', 0),
+        '2026-12-06': mkCell('2026-12-06', 'Leave', 0),
+      },
+    },
+    {
+      employee_id: 'e2',
+      petpooja_emp_id: 12,
+      employee_code: 'EMP-12',
+      name: 'Anita',
+      employment_status: 'Left',
+      department_id: null,
+      department_name: null,
+      department_name_hi: null,
+      role_name: 'Helper',
+      role_name_hi: null,
+      shift_id: null,
+      shift_name: null,
+      shift_name_hi: null,
+      scheduled_start_time: null,
+      days: {
+        '2026-12-01': mkCell('2026-12-01', 'FD', 1),
+      },
+    },
+    {
+      employee_id: 'e3',
+      petpooja_emp_id: 13,
+      employee_code: 'EMP-13',
+      name: 'Aman',
+      employment_status: 'Active',
+      department_id: 'd-kit',
+      department_name: 'Kitchen',
+      department_name_hi: 'रसोई',
+      role_name: 'Cook',
+      role_name_hi: null,
+      shift_id: null,
+      shift_name: null,
+      shift_name_hi: null,
+      scheduled_start_time: null,
+      days: {},
+    },
+  ];
+
+  const totals = computeEmployeeMonthlyTotals(employees[0], monthDates);
+  assert.equal(totals.presentDays, 2); // 1 FD + 1 2P
+  assert.equal(totals.doubleShiftDays, 1);
+  assert.equal(totals.halfDays, 1);
+  assert.equal(totals.absentDays, 1);
+  assert.equal(totals.weeklyOffDays, 1);
+  assert.equal(totals.leaveDays, 1);
+  assert.equal(totals.unmarkedDays, 25); // unmarked never counts as Absent!
+  assert.equal(totals.effectiveDays, 3.5);
+  assert.equal(totals.overrideCount, 1);
+  assert.equal(totals.issueCount, 1);
+
+  const strip = buildEmployeeActivityStrip(employees[0], monthDates);
+  assert.equal(strip.length, 31);
+  assert.equal(strip[0].code, 'P');
+  assert.equal(strip[1].isAdminOverride, true);
+  assert.equal(strip[3].hasIssue, true);
+  assert.equal(strip[10].code, 'UNMARKED');
+
+  // Groups sort alphabetically with Unassigned last; employees inside sort alphabetically
+  const groups = groupMonthlyEmployeesByDepartment(employees, 'en', 'Unassigned');
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].label, 'Kitchen');
+  assert.equal(groups[0].headcount, 2);
+  assert.deepEqual(groups[0].employees.map((e) => e.name), ['Aman', 'Ramesh']);
+  assert.equal(groups[1].label, 'Unassigned');
+  assert.equal(groups[1].headcount, 1);
+
+  const adj = getAdjacentEmployeeIds(employees, 'e2');
+  assert.equal(adj.prevId, 'e1');
+  assert.equal(adj.nextId, 'e3');
+});
+
+test('Wide register layout contracts: full-width AppShell, sticky left columns, zero native <select>, and mid-month leaver query', () => {
+  const appShell = fs.readFileSync(path.resolve('src/components/layout/AppShell.tsx'), 'utf8');
+  assert.match(appShell, /\/people\/attendance/);
+  assert.match(appShell, /\/people\/financials/);
+
+  const route = fs.readFileSync(path.resolve('src/app/api/people/attendance/route.ts'), 'utf8');
+  assert.match(route, /mode.*===.*'monthly'/);
+  assert.match(route, /employment_status\.eq\.Active,id\.in\./);
+
+  const files = [
+    'src/components/people/MonthlyAttendanceMatrix.tsx',
+    'src/components/people/EmployeeAttendanceDrawer.tsx',
+    'src/components/people/MultiMonthSalarySummary.tsx',
+    'src/app/people/attendance/page.tsx',
+  ];
+  for (const rel of files) {
+    const src = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.equal(/<select[\s>]/i.test(src), false, `${rel} must not use native <select>`);
+  }
+
+  for (const rel of [
+    'src/components/people/MonthlyAttendanceMatrix.tsx',
+    'src/components/people/MultiMonthSalarySummary.tsx',
+    'src/app/people/attendance/page.tsx',
+  ]) {
+    const src = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.match(src, /sticky left-0/, `${rel} must pin left column with sticky left-0`);
+  }
+
+  const drawer = fs.readFileSync(path.resolve('src/components/people/EmployeeAttendanceDrawer.tsx'), 'utf8');
+  assert.match(drawer, /useModalKeyboard/);
 });

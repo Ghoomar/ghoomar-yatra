@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronUp,
   RotateCcw,
+  CalendarDays,
 } from 'lucide-react';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
@@ -33,6 +34,13 @@ import { useAppRole } from '@/components/layout/AppShell';
 import { PunchReconciliationModal } from '@/components/people/PunchReconciliationModal';
 import type { AttendanceRowForOverride } from '@/components/people/AttendanceOverrideModal';
 import { ShiftConfigDrawer } from '@/components/people/ShiftConfigDrawer';
+import { MonthlyAttendanceMatrix } from '@/components/people/MonthlyAttendanceMatrix';
+import { EmployeeAttendanceDrawer } from '@/components/people/EmployeeAttendanceDrawer';
+import {
+  resolveEmployeeDepartmentLabel,
+  type MonthlyAttendanceDayCell,
+  type MonthlyAttendanceEmployee,
+} from '@/lib/people/attendance-matrix';
 import {
   AttendanceColumnHeader,
   type AttendanceColumnOptionItem,
@@ -115,8 +123,23 @@ export default function BiometricAttendancePage() {
   const { role } = useAppRole();
   const isAdmin = role === 'Admin';
 
-  const [activeView, setActiveView] = useState<'daily' | 'monitoring'>('daily');
+  const [activeView, setActiveView] = useState<'monthly' | 'daily' | 'monitoring'>('monthly');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    getTodayBusinessDate().slice(0, 7)
+  );
   const [businessDate, setBusinessDate] = useState<string>(() => getTodayBusinessDate());
+
+  // Monthly Overview states
+  const [monthlyEmployees, setMonthlyEmployees] = useState<MonthlyAttendanceEmployee[]>([]);
+  const [monthlyLoading, setMonthlyLoading] = useState<boolean>(true);
+  const [monthlySearch, setMonthlySearch] = useState<string>('');
+  const [monthlyDepartment, setMonthlyDepartment] = useState<string>('ALL');
+  const [drawerEmployeeId, setDrawerEmployeeId] = useState<string | null>(null);
+  const [drawerFocusDate, setDrawerFocusDate] = useState<string | null>(null);
+  const [reconcileDate, setReconcileDate] = useState<string>(() => getTodayBusinessDate());
+
+  // Mobile Daily card expansion state
+  const [expandedMobileDailyId, setExpandedMobileDailyId] = useState<string | null>(null);
 
   // Daily Attendance states
   const [rows, setRows] = useState<AttendanceReviewRow[]>([]);
@@ -158,6 +181,25 @@ export default function BiometricAttendancePage() {
   const [expandedMonEmpId, setExpandedMonEmpId] = useState<string | null>(null);
 
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
+
+  // 0. Fetch monthly overview data (batched endpoint)
+  const loadMonthlyAttendance = useCallback(async () => {
+    setMonthlyLoading(true);
+    try {
+      const res = await fetch(
+        `/api/people/attendance?mode=monthly&month=${encodeURIComponent(selectedMonth)}`,
+        { cache: 'no-store' }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load monthly attendance.');
+      setMonthlyEmployees(Array.isArray(data.employees) ? data.employees : []);
+    } catch (err: any) {
+      console.error(err);
+      setMessage({ type: 'error', text: t('people.attendance.monthly.loadFailed') });
+    } finally {
+      setMonthlyLoading(false);
+    }
+  }, [selectedMonth, t]);
 
   // 1. Fetch attendance review data for selected date
   const loadDailyAttendance = useCallback(async () => {
@@ -218,8 +260,16 @@ export default function BiometricAttendancePage() {
   }, [monFromDate, monToDate, t]);
 
   useEffect(() => {
-    loadDailyAttendance();
-  }, [loadDailyAttendance]);
+    if (activeView === 'monthly') {
+      loadMonthlyAttendance();
+    }
+  }, [activeView, loadMonthlyAttendance]);
+
+  useEffect(() => {
+    if (activeView === 'daily') {
+      loadDailyAttendance();
+    }
+  }, [activeView, loadDailyAttendance]);
 
   useEffect(() => {
     if (activeView === 'monitoring') {
@@ -503,7 +553,166 @@ export default function BiometricAttendancePage() {
     };
   })();
 
-  const tableColSpan = isAdmin ? 12 : 11;
+  const renderStatusCreditBadge = (statusVal: string, shiftMultiplier?: number | null) => {
+    const multText = Number(shiftMultiplier ?? 0).toFixed(1);
+    const isDoubleShift =
+      statusVal === '2P' ||
+      ((statusVal === 'FD' || statusVal === 'Present') && Number(shiftMultiplier) >= 2);
+    const isFD = statusVal === 'FD' || statusVal === 'Present' || isDoubleShift;
+    const isHD = statusVal === 'HD' || statusVal === 'Half Day';
+    if (isDoubleShift) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200 whitespace-nowrap tabular-nums">
+          2P · {multText}
+        </span>
+      );
+    }
+    if (isFD) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap tabular-nums">
+          FD · {multText}
+        </span>
+      );
+    }
+    if (isHD) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap tabular-nums">
+          HD · {multText}
+        </span>
+      );
+    }
+    if (statusVal === 'Weekly Off') {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap tabular-nums">
+          WO · {multText}
+        </span>
+      );
+    }
+    if (statusVal === 'Leave') {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 text-stone-700 border border-stone-200 whitespace-nowrap tabular-nums">
+          L · {multText}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap tabular-nums">
+        A · {multText}
+      </span>
+    );
+  };
+
+  const renderCompactSourceIcon = (r: AttendanceReviewRow) => {
+    const isOverridden = Boolean(r.is_admin_override);
+    const label = getSourceLabel(r);
+    if (r.source_display_mode === 'biometric_adjusted' || (r.source === 'petpooja_biometric' && isOverridden)) {
+      return (
+        <span
+          title={label}
+          aria-label={label}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold whitespace-nowrap"
+        >
+          <Fingerprint className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+          <span>{t('people.attendance.overrideShortBadge')}</span>
+        </span>
+      );
+    }
+    if (r.source_display_mode === 'admin_manual' || isOverridden) {
+      return (
+        <span
+          title={label}
+          aria-label={label}
+          className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold whitespace-nowrap"
+        >
+          {t('people.attendance.overrideShortBadge')}
+        </span>
+      );
+    }
+    if (r.source_display_mode === 'petpooja_biometric' || r.source === 'petpooja_biometric') {
+      return (
+        <span
+          title={label}
+          aria-label={label}
+          className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"
+        >
+          <Fingerprint className="h-3.5 w-3.5" />
+        </span>
+      );
+    }
+    return (
+      <span
+        title={label}
+        aria-label={label}
+        className="inline-flex items-center px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[10px] whitespace-nowrap"
+      >
+        —
+      </span>
+    );
+  };
+
+  // Filtered monthly employees in exact display order for drawer Prev/Next navigation
+  const filteredMonthlyEmployees = useMemo(() => {
+    const shortLocale = locale === 'hi' ? 'hi' : 'en';
+    const unassignedLabel = t('people.employees.unassigned');
+    const q = monthlySearch.trim().toLowerCase();
+    return monthlyEmployees.filter((emp) => {
+      if (monthlyDepartment !== 'ALL') {
+        const label = resolveEmployeeDepartmentLabel(emp, shortLocale, unassignedLabel);
+        const isUnassigned = !emp.department_name && !emp.department_name_hi;
+        const key = isUnassigned ? '__unassigned__' : emp.department_id || label.toLowerCase();
+        if (key !== monthlyDepartment) return false;
+      }
+      if (!q) return true;
+      return (
+        emp.name.toLowerCase().includes(q) ||
+        (emp.department_name || '').toLowerCase().includes(q) ||
+        (emp.department_name_hi || '').toLowerCase().includes(q) ||
+        (emp.role_name || '').toLowerCase().includes(q) ||
+        (emp.role_name_hi || '').toLowerCase().includes(q) ||
+        (emp.petpooja_emp_id !== null && String(emp.petpooja_emp_id).includes(q)) ||
+        (emp.employee_code && emp.employee_code.toLowerCase().includes(q))
+      );
+    });
+  }, [monthlyEmployees, monthlySearch, monthlyDepartment, locale, t]);
+
+  const handleOpenReconcileFromDrawer = useCallback(
+    (
+      emp: MonthlyAttendanceEmployee,
+      date: string,
+      cell: MonthlyAttendanceDayCell | undefined
+    ) => {
+      setReconcileDate(date);
+      setOverrideRow({
+        employee_id: emp.employee_id,
+        petpooja_emp_id: emp.petpooja_emp_id,
+        employee_code: emp.employee_code,
+        name: emp.name,
+        status: cell?.status && cell.status !== 'Unmarked' ? cell.status : 'Absent',
+        shift_multiplier: cell?.shift_multiplier ?? 0,
+        punch_in: cell?.punch_in || null,
+        punch_out: cell?.punch_out || null,
+        working_hours: cell?.working_hours || null,
+        break_hours: cell?.break_hours || null,
+        overtime_hours: cell?.overtime_hours ?? 0,
+        source: cell?.source || 'unrecorded',
+        source_display_mode: cell?.source_display_mode || 'unrecorded',
+        notes: cell?.notes || null,
+        is_admin_override: Boolean(cell?.is_admin_override),
+        ignore_break_gap: Boolean(cell?.ignore_break_gap),
+        original_status: cell?.original_status || null,
+        original_punch_in: cell?.original_punch_in || null,
+        original_punch_out: cell?.original_punch_out || null,
+        original_working_hours: cell?.original_working_hours || null,
+        override_reason: cell?.override_reason || null,
+        overridden_at: cell?.overridden_at || null,
+        scheduled_start_time: cell?.scheduled_start_time || emp.scheduled_start_time || null,
+        arrival_delta_minutes: cell?.arrival_delta_minutes ?? null,
+      });
+    },
+    []
+  );
+
+  const tableColSpan = isAdmin ? 9 : 8;
 
   return (
     <div className="space-y-6 max-w-full overflow-x-hidden">
@@ -594,10 +803,30 @@ export default function BiometricAttendancePage() {
         role="tablist"
         aria-label={t('attendance.title')}
         onKeyDown={(e) =>
-          handleTabListKeyDown(e, ['daily', 'monitoring'] as const, activeView, setActiveView)
+          handleTabListKeyDown(
+            e,
+            ['monthly', 'daily', 'monitoring'] as const,
+            activeView,
+            setActiveView
+          )
         }
         className="flex items-center gap-1 border-b border-stone-200 overflow-x-auto scrollbar-none"
       >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === 'monthly'}
+          onClick={() => setActiveView('monthly')}
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1.5 transition-colors ${
+            activeView === 'monthly'
+              ? 'border-amber-600 text-amber-800 bg-white rounded-t-lg'
+              : 'border-transparent text-stone-500 hover:text-stone-800'
+          }`}
+        >
+          <CalendarDays className="h-3.5 w-3.5" />
+          {t('people.attendance.tabs.monthlyOverview')}
+        </button>
+
         <button
           type="button"
           role="tab"
@@ -663,7 +892,28 @@ export default function BiometricAttendancePage() {
         </div>
       )}
 
-      {/* TAB 1: DAILY ATTENDANCE */}
+      {/* TAB 1: MONTHLY OVERVIEW (DEFAULT) */}
+      {activeView === 'monthly' && (
+        <div role="tabpanel">
+          <MonthlyAttendanceMatrix
+            month={selectedMonth}
+            onMonthChange={setSelectedMonth}
+            employees={monthlyEmployees}
+            loading={monthlyLoading}
+            searchQuery={monthlySearch}
+            onSearchQueryChange={setMonthlySearch}
+            selectedDepartment={monthlyDepartment}
+            onSelectedDepartmentChange={setMonthlyDepartment}
+            onSelectEmployee={(empId, focusDt) => {
+              setDrawerEmployeeId(empId);
+              setDrawerFocusDate(focusDt || null);
+            }}
+            onRefresh={loadMonthlyAttendance}
+          />
+        </div>
+      )}
+
+      {/* TAB 2: DAILY ATTENDANCE */}
       {activeView === 'daily' && (
         <div role="tabpanel" className="space-y-6">
           {/* Daily Attendance Review & Admin Override */}
@@ -801,476 +1051,555 @@ export default function BiometricAttendancePage() {
                   {t('people.attendance.loadingDaily')}
                 </div>
               ) : (
-                <div
-                  tabIndex={0}
-                  role="region"
-                  aria-label={t('people.attendance.reviewTitle', { date: businessDate })}
-                  className={`overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-                    openFilterCol ? 'pb-64' : ''
-                  }`}
-                >
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50/50">
-                        <AttendanceColumnHeader
-                          columnKey="petpoojaId"
-                          label={t('attendance.table.petpoojaId')}
-                          align="left"
-                          popoverAlign="left"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'petpoojaId'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="staffMember"
-                          label={t('attendance.table.staffMember')}
-                          align="left"
-                          popoverAlign="left"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'staffMember'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="deptRole"
-                          label={t('attendance.table.deptRole')}
-                          align="left"
-                          popoverAlign="left"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'deptRole'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="shiftTiming"
-                          label={t('people.attendance.shiftCol')}
-                          align="left"
-                          popoverAlign="left"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'shiftTiming'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="status"
-                          label={t('attendance.table.status')}
-                          align="center"
-                          popoverAlign="left"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'status'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="punchIn"
-                          label={t('attendance.table.punchIn')}
-                          align="center"
-                          popoverAlign="left"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'punchIn'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="punchOut"
-                          label={t('attendance.table.punchOut')}
-                          align="center"
-                          popoverAlign="left"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'punchOut'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="workingHours"
-                          label={t('attendance.table.workingHours')}
-                          align="center"
-                          popoverAlign="right"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'workingHours'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="breakHours"
-                          label={t('attendance.table.breakHours')}
-                          align="center"
-                          popoverAlign="right"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'breakHours'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="attendance"
-                          label={t('attendance.table.attendance')}
-                          align="center"
-                          popoverAlign="right"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'attendance'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        <AttendanceColumnHeader
-                          columnKey="source"
-                          label={t('attendance.table.source')}
-                          align="right"
-                          popoverAlign="right"
-                          sort={sortState}
-                          onToggleSort={handleToggleSort}
-                          filters={colFilters}
-                          onUpdateFilters={setColFilters}
-                          isOpen={openFilterCol === 'source'}
-                          onOpenChange={setOpenFilterCol}
-                          departmentOptions={departmentOptions}
-                          shiftOptions={shiftOptions}
-                          statusOptions={statusOptions}
-                          multiplierOptions={multiplierOptions}
-                          sourceOptions={sourceOptions}
-                        />
-                        {isAdmin && (
-                          <th scope="col" className="py-2.5 px-3 text-right">
-                            {t('people.attendance.actionsCol')}
-                          </th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-100">
-                      {filteredRows.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={tableColSpan}
-                            className="py-14 text-center text-xs text-stone-400"
-                          >
-                            <div>{t('attendance.messages.notReported', { date: businessDate })}</div>
-                            {hasAnyActiveFilter && (
-                              <button
-                                type="button"
-                                onClick={handleClearAllFilters}
-                                className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold text-[11px] cursor-pointer hover:bg-amber-100"
-                              >
-                                <RotateCcw className="h-3 w-3" />
-                                {t('people.attendance.tableFilters.clearAllFilters')}
-                              </button>
-                            )}
-                          </td>
+                <>
+                  {/* DESKTOP DAILY TABLE (md+) */}
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label={t('people.attendance.reviewTitle', { date: businessDate })}
+                    className={`hidden md:block overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                      openFilterCol ? 'pb-64' : ''
+                    }`}
+                  >
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-stone-200 text-stone-500 font-semibold bg-stone-50">
+                          <AttendanceColumnHeader
+                            columnKey="staffMember"
+                            label={t('attendance.table.staffMember')}
+                            align="left"
+                            popoverAlign="left"
+                            className="sticky left-0 z-20 bg-stone-50 border-r border-stone-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] min-w-[210px] max-w-[260px]"
+                            sort={sortState}
+                            onToggleSort={handleToggleSort}
+                            filters={colFilters}
+                            onUpdateFilters={setColFilters}
+                            isOpen={openFilterCol === 'staffMember'}
+                            onOpenChange={setOpenFilterCol}
+                            departmentOptions={departmentOptions}
+                            shiftOptions={shiftOptions}
+                            statusOptions={statusOptions}
+                            multiplierOptions={multiplierOptions}
+                            sourceOptions={sourceOptions}
+                          />
+                          <AttendanceColumnHeader
+                            columnKey="shiftTiming"
+                            label={t('people.attendance.shiftCol')}
+                            align="left"
+                            popoverAlign="left"
+                            className="min-w-[128px]"
+                            sort={sortState}
+                            onToggleSort={handleToggleSort}
+                            filters={colFilters}
+                            onUpdateFilters={setColFilters}
+                            isOpen={openFilterCol === 'shiftTiming'}
+                            onOpenChange={setOpenFilterCol}
+                            departmentOptions={departmentOptions}
+                            shiftOptions={shiftOptions}
+                            statusOptions={statusOptions}
+                            multiplierOptions={multiplierOptions}
+                            sourceOptions={sourceOptions}
+                          />
+                          <AttendanceColumnHeader
+                            columnKey="status"
+                            label={t('people.attendance.statusCreditCol')}
+                            align="center"
+                            popoverAlign="left"
+                            className="min-w-[92px]"
+                            sort={sortState}
+                            onToggleSort={handleToggleSort}
+                            filters={colFilters}
+                            onUpdateFilters={setColFilters}
+                            isOpen={openFilterCol === 'status'}
+                            onOpenChange={setOpenFilterCol}
+                            departmentOptions={departmentOptions}
+                            shiftOptions={shiftOptions}
+                            statusOptions={statusOptions}
+                            multiplierOptions={multiplierOptions}
+                            sourceOptions={sourceOptions}
+                          />
+                          <AttendanceColumnHeader
+                            columnKey="punchIn"
+                            label={t('attendance.table.punchIn')}
+                            align="center"
+                            popoverAlign="left"
+                            className="min-w-[78px]"
+                            sort={sortState}
+                            onToggleSort={handleToggleSort}
+                            filters={colFilters}
+                            onUpdateFilters={setColFilters}
+                            isOpen={openFilterCol === 'punchIn'}
+                            onOpenChange={setOpenFilterCol}
+                            departmentOptions={departmentOptions}
+                            shiftOptions={shiftOptions}
+                            statusOptions={statusOptions}
+                            multiplierOptions={multiplierOptions}
+                            sourceOptions={sourceOptions}
+                          />
+                          <AttendanceColumnHeader
+                            columnKey="punchOut"
+                            label={t('attendance.table.punchOut')}
+                            align="center"
+                            popoverAlign="left"
+                            className="min-w-[78px]"
+                            sort={sortState}
+                            onToggleSort={handleToggleSort}
+                            filters={colFilters}
+                            onUpdateFilters={setColFilters}
+                            isOpen={openFilterCol === 'punchOut'}
+                            onOpenChange={setOpenFilterCol}
+                            departmentOptions={departmentOptions}
+                            shiftOptions={shiftOptions}
+                            statusOptions={statusOptions}
+                            multiplierOptions={multiplierOptions}
+                            sourceOptions={sourceOptions}
+                          />
+                          <AttendanceColumnHeader
+                            columnKey="workingHours"
+                            label={t('attendance.table.workingHours')}
+                            align="center"
+                            popoverAlign="right"
+                            className="min-w-[68px]"
+                            sort={sortState}
+                            onToggleSort={handleToggleSort}
+                            filters={colFilters}
+                            onUpdateFilters={setColFilters}
+                            isOpen={openFilterCol === 'workingHours'}
+                            onOpenChange={setOpenFilterCol}
+                            departmentOptions={departmentOptions}
+                            shiftOptions={shiftOptions}
+                            statusOptions={statusOptions}
+                            multiplierOptions={multiplierOptions}
+                            sourceOptions={sourceOptions}
+                          />
+                          <AttendanceColumnHeader
+                            columnKey="breakHours"
+                            label={t('attendance.table.breakHours')}
+                            align="center"
+                            popoverAlign="right"
+                            className="min-w-[62px]"
+                            sort={sortState}
+                            onToggleSort={handleToggleSort}
+                            filters={colFilters}
+                            onUpdateFilters={setColFilters}
+                            isOpen={openFilterCol === 'breakHours'}
+                            onOpenChange={setOpenFilterCol}
+                            departmentOptions={departmentOptions}
+                            shiftOptions={shiftOptions}
+                            statusOptions={statusOptions}
+                            multiplierOptions={multiplierOptions}
+                            sourceOptions={sourceOptions}
+                          />
+                          <AttendanceColumnHeader
+                            columnKey="source"
+                            label={t('attendance.table.source')}
+                            align="center"
+                            popoverAlign="right"
+                            className="min-w-[68px]"
+                            sort={sortState}
+                            onToggleSort={handleToggleSort}
+                            filters={colFilters}
+                            onUpdateFilters={setColFilters}
+                            isOpen={openFilterCol === 'source'}
+                            onOpenChange={setOpenFilterCol}
+                            departmentOptions={departmentOptions}
+                            shiftOptions={shiftOptions}
+                            statusOptions={statusOptions}
+                            multiplierOptions={multiplierOptions}
+                            sourceOptions={sourceOptions}
+                          />
+                          {isAdmin && (
+                            <th scope="col" className="py-2.5 px-2 text-right whitespace-nowrap min-w-[96px]">
+                              {t('people.attendance.actionsCol')}
+                            </th>
+                          )}
                         </tr>
-                      ) : (
-                        filteredRows.map((r) => {
+                      </thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {filteredRows.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={tableColSpan}
+                              className="py-14 text-center text-xs text-stone-400"
+                            >
+                              <div>{t('attendance.messages.notReported', { date: businessDate })}</div>
+                              {hasAnyActiveFilter && (
+                                <button
+                                  type="button"
+                                  onClick={handleClearAllFilters}
+                                  className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold text-[11px] cursor-pointer hover:bg-amber-100"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  {t('people.attendance.tableFilters.clearAllFilters')}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredRows.map((r) => {
+                            const isOverridden = Boolean(r.is_admin_override);
+                            const isExpandedOriginal = expandedOriginalId === r.employee_id;
+                            const shiftDisplay =
+                              locale === 'hi'
+                                ? r.shift_name_hi || r.shift_name
+                                : r.shift_name;
+                            const deptText =
+                              getLocalizedMasterName(r.department, locale) ||
+                              t('people.employees.unassigned');
+                            const roleText =
+                              getLocalizedMasterName(r.role, locale) ||
+                              r.designation ||
+                              t('people.employees.staff');
+
+                            return (
+                              <React.Fragment key={r.employee_id}>
+                                <tr
+                                  data-kbd-row="true"
+                                  tabIndex={0}
+                                  aria-expanded={isOverridden ? isExpandedOriginal : undefined}
+                                  onKeyDown={(e) =>
+                                    handleInteractiveRowKeyDown(
+                                      e,
+                                      isOverridden
+                                        ? () =>
+                                            setExpandedOriginalId(
+                                              isExpandedOriginal ? null : r.employee_id
+                                            )
+                                        : undefined
+                                    )
+                                  }
+                                  className="group hover:bg-stone-50/80 transition-colors"
+                                >
+                                  {/* Sticky Left Merged Staff Column (#ID + Name + Dept · Role) */}
+                                  <td className="sticky left-0 z-10 bg-white group-hover:bg-stone-50 py-2 px-2.5 border-r border-stone-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] max-w-[260px]">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-semibold text-stone-900">
+                                        {r.name}
+                                      </span>
+                                      {r.petpooja_emp_id && (
+                                        <span className="font-mono text-[10px] text-stone-400 font-semibold">
+                                          #{r.petpooja_emp_id}
+                                        </span>
+                                      )}
+                                      {isOverridden && (
+                                        <button
+                                          type="button"
+                                          aria-expanded={isExpandedOriginal}
+                                          onClick={() =>
+                                            setExpandedOriginalId(
+                                              isExpandedOriginal ? null : r.employee_id
+                                            )
+                                          }
+                                          title={t('people.attendance.inspectOriginal')}
+                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[9.5px] font-bold hover:bg-amber-200 cursor-pointer"
+                                        >
+                                          <span>{t('people.attendance.overrideShortBadge')}</span>
+                                          {isExpandedOriginal ? (
+                                            <ChevronUp className="h-2.5 w-2.5" />
+                                          ) : (
+                                            <ChevronDown className="h-2.5 w-2.5" />
+                                          )}
+                                        </button>
+                                      )}
+                                      {r.punch_summary &&
+                                        r.punch_summary.issueCodes.map((code) => (
+                                          <span
+                                            key={code}
+                                            className="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 text-[9.5px] font-semibold"
+                                          >
+                                            {t(`people.attendance.issueBadges.${code}`)}
+                                          </span>
+                                        ))}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-[10.5px] text-stone-500">
+                                      <span className="truncate">{deptText} · {roleText}</span>
+                                      {r.punch_summary &&
+                                        (r.punch_summary.activeCount > 0 ||
+                                          r.punch_summary.ignoredCount > 0) && (
+                                          <span className="text-[10px] text-stone-400">
+                                            ·{' '}
+                                            {r.punch_summary.ignoredCount > 0
+                                              ? t('people.attendance.punchesSummaryIgnored', {
+                                                  active: r.punch_summary.activeCount,
+                                                  ignored: r.punch_summary.ignoredCount,
+                                                })
+                                              : t('people.attendance.punchesSummary', {
+                                                  active: r.punch_summary.activeCount,
+                                                })}
+                                          </span>
+                                        )}
+                                    </div>
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    {shiftDisplay ? (
+                                      <div className="space-y-0.5">
+                                        <div className="font-medium text-stone-800 whitespace-nowrap text-[11px]">
+                                          {shiftDisplay}
+                                          {r.scheduled_start_time && (
+                                            <span className="text-[10px] text-stone-400 font-mono ml-1">
+                                              ({String(r.scheduled_start_time).slice(0, 5)})
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div>{renderDeltaBadge(r.arrival_delta_minutes)}</div>
+                                      </div>
+                                    ) : (
+                                      <span className="text-[11px] text-stone-400">
+                                        {t('people.attendance.noShiftLabel')}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-2 px-2 text-center whitespace-nowrap">
+                                    {renderStatusCreditBadge(r.status, r.shift_multiplier)}
+                                  </td>
+                                  <td className="py-2 px-2 text-center font-mono text-stone-700 text-[11px] whitespace-nowrap tabular-nums">
+                                    {r.punch_in || '—'}
+                                  </td>
+                                  <td className="py-2 px-2 text-center font-mono text-stone-700 text-[11px] whitespace-nowrap tabular-nums">
+                                    {r.punch_out || '—'}
+                                  </td>
+                                  <td className="py-2 px-2 text-center font-mono font-medium text-stone-800 text-[11px] whitespace-nowrap tabular-nums">
+                                    {r.working_hours || '—'}
+                                  </td>
+                                  <td className="py-2 px-2 text-center font-mono text-stone-500 text-[11px] whitespace-nowrap tabular-nums">
+                                    {r.break_hours || '—'}
+                                  </td>
+                                  <td className="py-2 px-2 text-center whitespace-nowrap">
+                                    {renderCompactSourceIcon(r)}
+                                  </td>
+                                  {isAdmin && (
+                                    <td className="py-2 px-2 text-right whitespace-nowrap">
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => {
+                                          setReconcileDate(businessDate);
+                                          setOverrideRow(r);
+                                        }}
+                                        className="h-7 px-2 text-[11px] gap-1"
+                                      >
+                                        <Edit2 className="h-3 w-3" />
+                                        {t('people.attendance.drawer.editReconcileShort')}
+                                      </Button>
+                                    </td>
+                                  )}
+                                </tr>
+
+                                {isOverridden && isExpandedOriginal && (
+                                  <tr className="bg-amber-50/40">
+                                    <td colSpan={tableColSpan} className="px-4 py-3">
+                                      <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2 text-[11px]">
+                                        <div className="font-bold text-amber-900 flex items-center gap-1.5">
+                                          <History className="h-3.5 w-3.5 text-amber-700" />
+                                          {t('people.attendance.originalAttendoValues')}
+                                        </div>
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                          <div>
+                                            <span className="text-stone-400 block">
+                                              {t('people.attendance.origStatus')}
+                                            </span>
+                                            <span className="font-semibold text-stone-800">
+                                              {r.original_status || '—'}
+                                            </span>
+                                          </div>
+                                          <div>
+                                            <span className="text-stone-400 block">
+                                              {t('people.attendance.origPunchIn')}
+                                            </span>
+                                            <span className="font-mono text-stone-800">
+                                              {r.original_punch_in || '—'}
+                                            </span>
+                                          </div>
+                                          <div>
+                                            <span className="text-stone-400 block">
+                                              {t('people.attendance.origPunchOut')}
+                                            </span>
+                                            <span className="font-mono text-stone-800">
+                                              {r.original_punch_out || '—'}
+                                            </span>
+                                          </div>
+                                          <div>
+                                            <span className="text-stone-400 block">
+                                              {t('people.attendance.origHours')}
+                                            </span>
+                                            <span className="font-mono text-stone-800">
+                                              {r.original_working_hours || '—'}
+                                            </span>
+                                          </div>
+                                        </div>
+                                        {(r.override_reason || r.overridden_at) && (
+                                          <div className="pt-2 border-t border-stone-100 flex flex-wrap gap-x-6 gap-y-1 text-stone-600">
+                                            {r.override_reason && (
+                                              <span>
+                                                <strong>{t('people.attendance.overrideReasonLabel')}:</strong>{' '}
+                                                {r.override_reason}
+                                              </span>
+                                            )}
+                                            {r.overridden_at && (
+                                              <span>
+                                                <strong>{t('people.attendance.overriddenAtLabel')}:</strong>{' '}
+                                                {new Date(r.overridden_at).toLocaleString()}
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </React.Fragment>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* MOBILE DAILY EXPANDABLE CARDS (md:hidden) */}
+                  <div className="md:hidden divide-y divide-stone-100">
+                    {filteredRows.length === 0 ? (
+                      <div className="py-14 text-center text-xs text-stone-400">
+                        <div>{t('attendance.messages.notReported', { date: businessDate })}</div>
+                        {hasAnyActiveFilter && (
+                          <button
+                            type="button"
+                            onClick={handleClearAllFilters}
+                            className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold text-[11px] cursor-pointer"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            {t('people.attendance.tableFilters.clearAllFilters')}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      filteredRows.map((r) => {
+                        const isOpen = expandedMobileDailyId === r.employee_id;
                         const isOverridden = Boolean(r.is_admin_override);
-                        const isExpandedOriginal = expandedOriginalId === r.employee_id;
-                        const shiftDisplay =
-                          locale === 'hi'
-                            ? r.shift_name_hi || r.shift_name
-                            : r.shift_name;
+                        const deptText =
+                          getLocalizedMasterName(r.department, locale) ||
+                          t('people.employees.unassigned');
+                        const roleText =
+                          getLocalizedMasterName(r.role, locale) ||
+                          r.designation ||
+                          t('people.employees.staff');
 
                         return (
-                          <React.Fragment key={r.employee_id}>
-                            <tr
-                              data-kbd-row="true"
-                              tabIndex={0}
-                              aria-expanded={isOverridden ? isExpandedOriginal : undefined}
-                              onKeyDown={(e) =>
-                                handleInteractiveRowKeyDown(
-                                  e,
-                                  isOverridden
-                                    ? () =>
-                                        setExpandedOriginalId(
-                                          isExpandedOriginal ? null : r.employee_id
-                                        )
-                                    : undefined
-                                )
+                          <div key={r.employee_id} className="p-3 space-y-2">
+                            <button
+                              type="button"
+                              aria-expanded={isOpen}
+                              onClick={() =>
+                                setExpandedMobileDailyId(isOpen ? null : r.employee_id)
                               }
-                              className="hover:bg-stone-50/80 transition-colors"
+                              className="w-full text-left flex items-start justify-between gap-2 cursor-pointer"
                             >
-                              <td className="py-2.5 px-3 font-mono font-bold text-stone-700 whitespace-nowrap">
-                                {r.petpooja_emp_id ? `#${r.petpooja_emp_id}` : '—'}
-                              </td>
-                              <td className="py-2.5 px-3 font-semibold text-stone-900">
+                              <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span>{r.name}</span>
-                                  {isOverridden && (
-                                    <button
-                                      type="button"
-                                      aria-expanded={isExpandedOriginal}
-                                      onClick={() =>
-                                        setExpandedOriginalId(
-                                          isExpandedOriginal ? null : r.employee_id
-                                        )
-                                      }
-                                      title={t('people.attendance.inspectOriginal')}
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold hover:bg-amber-200 cursor-pointer"
-                                    >
-                                      <span>{t('people.attendance.editedByAdmin')}</span>
-                                      {isExpandedOriginal ? (
-                                        <ChevronUp className="h-2.5 w-2.5" />
-                                      ) : (
-                                        <ChevronDown className="h-2.5 w-2.5" />
-                                      )}
-                                    </button>
-                                  )}
-                                  {r.punch_summary && r.punch_summary.issueCodes.map((code) => (
-                                    <span
-                                      key={code}
-                                      className="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-semibold"
-                                    >
-                                      {t(`people.attendance.issueBadges.${code}`)}
-                                    </span>
-                                  ))}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                                  {r.employee_code && (
-                                    <span className="text-[10px] text-stone-400 font-mono font-normal">
-                                      {r.employee_code}
-                                    </span>
-                                  )}
-                                  {r.punch_summary && (r.punch_summary.activeCount > 0 || r.punch_summary.ignoredCount > 0) && (
-                                    <span className="text-[10px] text-stone-500 font-normal">
-                                      {r.punch_summary.ignoredCount > 0
-                                        ? t('people.attendance.punchesSummaryIgnored', {
-                                            active: r.punch_summary.activeCount,
-                                            ignored: r.punch_summary.ignoredCount,
-                                          })
-                                        : t('people.attendance.punchesSummary', {
-                                            active: r.punch_summary.activeCount,
-                                          })}
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3 text-stone-600">
-                                <div>
-                                  {getLocalizedMasterName(r.department, locale) ||
-                                    t('people.employees.unassigned')}
-                                </div>
-                                <span className="text-[11px] text-stone-400">
-                                  {getLocalizedMasterName(r.role, locale) ||
-                                    r.designation ||
-                                    t('people.employees.staff')}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {shiftDisplay ? (
-                                  <div className="space-y-0.5">
-                                    <div className="font-medium text-stone-800 whitespace-nowrap">
-                                      {shiftDisplay}
-                                      {r.scheduled_start_time && (
-                                        <span className="text-[10px] text-stone-400 font-mono ml-1">
-                                          ({String(r.scheduled_start_time).slice(0, 5)})
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div>{renderDeltaBadge(r.arrival_delta_minutes)}</div>
-                                  </div>
-                                ) : (
-                                  <span className="text-[11px] text-stone-400">
-                                    {t('people.attendance.noShiftLabel')}
+                                  <span className="text-xs font-bold text-stone-900">
+                                    {r.name}
                                   </span>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                {renderStatusBadge(r.status, r.shift_multiplier)}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-mono text-stone-700 text-[11px] whitespace-nowrap">
-                                {r.punch_in || '—'}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-mono text-stone-700 text-[11px] whitespace-nowrap">
-                                {r.punch_out || '—'}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-mono font-medium text-stone-800 text-[11px] whitespace-nowrap">
-                                {r.working_hours || '—'}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-mono text-stone-500 text-[11px] whitespace-nowrap">
-                                {r.break_hours || '—'}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-mono font-bold text-stone-900 text-xs">
-                                {Number(r.shift_multiplier || 0).toFixed(1)}
-                              </td>
-                              <td className="py-2.5 px-3 text-right">
-                                <span
-                                  className={`text-[10px] font-medium px-2 py-0.5 rounded border whitespace-nowrap ${
-                                    r.source_display_mode === 'biometric_adjusted'
-                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                      : r.source_display_mode === 'admin_manual'
-                                      ? 'bg-sky-50 text-sky-800 border-sky-200'
-                                      : r.source_display_mode === 'petpooja_biometric'
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                      : isOverridden
-                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                      : 'bg-stone-100 text-stone-500 border-stone-200'
-                                  }`}
-                                >
-                                  {r.source_display_mode === 'biometric_adjusted'
-                                    ? t('people.attendance.sourceBiometricAdjusted')
-                                    : r.source_display_mode === 'admin_manual'
-                                    ? t('people.attendance.sourceAdminManual')
-                                    : r.source_display_mode === 'petpooja_biometric'
-                                    ? t('people.attendance.sourceBiometric')
-                                    : isOverridden
-                                    ? t('people.attendance.sourceManualOverride')
-                                    : r.source === 'petpooja_biometric'
-                                    ? t('people.attendance.sourceBiometric')
-                                    : r.source === 'unrecorded'
-                                    ? t('people.attendance.sourceUnrecorded')
-                                    : t('people.attendance.sourceLegacyManual')}
-                                </span>
-                              </td>
-                              {isAdmin && (
-                                <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setOverrideRow(r)}
-                                    className="h-7 px-2 text-[11px] gap-1"
-                                  >
-                                    <Edit2 className="h-3 w-3" />
-                                    {t('people.attendance.reconcileBtn')}
-                                  </Button>
-                                </td>
-                              )}
-                            </tr>
+                                  {r.petpooja_emp_id && (
+                                    <span className="font-mono text-[10px] text-stone-400">
+                                      #{r.petpooja_emp_id}
+                                    </span>
+                                  )}
+                                  {isOverridden && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-bold">
+                                      {t('people.attendance.overrideShortBadge')}
+                                    </span>
+                                  )}
+                                  {r.punch_summary &&
+                                    r.punch_summary.issueCodes.map((code) => (
+                                      <span
+                                        key={code}
+                                        className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 text-[9px] font-semibold"
+                                      >
+                                        {t(`people.attendance.issueBadges.${code}`)}
+                                      </span>
+                                    ))}
+                                </div>
+                                <div className="text-[11px] text-stone-500 mt-0.5 truncate">
+                                  {deptText} · {roleText}
+                                </div>
+                              </div>
 
-                            {isOverridden && isExpandedOriginal && (
-                              <tr className="bg-amber-50/40">
-                                <td colSpan={tableColSpan} className="px-4 py-3">
-                                  <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2 text-[11px]">
-                                    <div className="font-bold text-amber-900 flex items-center gap-1.5">
-                                      <History className="h-3.5 w-3.5 text-amber-700" />
-                                      {t('people.attendance.originalAttendoValues')}
-                                    </div>
-                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                      <div>
-                                        <span className="text-stone-400 block">
-                                          {t('people.attendance.origStatus')}
-                                        </span>
-                                        <span className="font-semibold text-stone-800">
-                                          {r.original_status || '—'}
-                                        </span>
-                                      </div>
-                                      <div>
-                                        <span className="text-stone-400 block">
-                                          {t('people.attendance.origPunchIn')}
-                                        </span>
-                                        <span className="font-mono text-stone-800">
-                                          {r.original_punch_in || '—'}
-                                        </span>
-                                      </div>
-                                      <div>
-                                        <span className="text-stone-400 block">
-                                          {t('people.attendance.origPunchOut')}
-                                        </span>
-                                        <span className="font-mono text-stone-800">
-                                          {r.original_punch_out || '—'}
-                                        </span>
-                                      </div>
-                                      <div>
-                                        <span className="text-stone-400 block">
-                                          {t('people.attendance.origHours')}
-                                        </span>
-                                        <span className="font-mono text-stone-800">
-                                          {r.original_working_hours || '—'}
-                                        </span>
-                                      </div>
-                                    </div>
-                                    {(r.override_reason || r.overridden_at) && (
-                                      <div className="pt-2 border-t border-stone-100 flex flex-wrap gap-x-6 gap-y-1 text-stone-600">
-                                        {r.override_reason && (
-                                          <span>
-                                            <strong>{t('people.attendance.overrideReasonLabel')}:</strong>{' '}
-                                            {r.override_reason}
-                                          </span>
-                                        )}
-                                        {r.overridden_at && (
-                                          <span>
-                                            <strong>{t('people.attendance.overriddenAtLabel')}:</strong>{' '}
-                                            {new Date(r.overridden_at).toLocaleString()}
-                                          </span>
-                                        )}
-                                      </div>
-                                    )}
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {renderStatusCreditBadge(r.status, r.shift_multiplier)}
+                                {isOpen ? (
+                                  <ChevronUp className="h-4 w-4 text-stone-400" />
+                                ) : (
+                                  <ChevronDown className="h-4 w-4 text-stone-400" />
+                                )}
+                              </div>
+                            </button>
+
+                            {isOpen && (
+                              <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-2.5 text-[11px]">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <span className="text-stone-400 block text-[10px]">
+                                      {t('attendance.table.punchIn')}
+                                    </span>
+                                    <span className="font-mono font-semibold text-stone-800">
+                                      {r.punch_in || '—'}
+                                    </span>
                                   </div>
-                                </td>
-                              </tr>
+                                  <div>
+                                    <span className="text-stone-400 block text-[10px]">
+                                      {t('attendance.table.punchOut')}
+                                    </span>
+                                    <span className="font-mono font-semibold text-stone-800">
+                                      {r.punch_out || '—'}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-stone-400 block text-[10px]">
+                                      {t('attendance.table.workingHours')}
+                                    </span>
+                                    <span className="font-mono font-semibold text-stone-800">
+                                      {r.working_hours || '—'}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-stone-400 block text-[10px]">
+                                      {t('attendance.table.breakHours')}
+                                    </span>
+                                    <span className="font-mono text-stone-700">
+                                      {r.break_hours || '—'}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-between pt-2 border-t border-stone-200">
+                                  <div className="flex items-center gap-1.5 text-stone-600">
+                                    {renderCompactSourceIcon(r)}
+                                    <span className="text-[10px]">{getSourceLabel(r)}</span>
+                                  </div>
+                                  {isAdmin && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        setReconcileDate(businessDate);
+                                        setOverrideRow(r);
+                                      }}
+                                      className="h-7 px-2.5 text-[11px] gap-1 bg-white"
+                                    >
+                                      <Edit2 className="h-3 w-3" />
+                                      {t('people.attendance.reconcileBtn')}
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
                             )}
-                          </React.Fragment>
+                          </div>
                         );
                       })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                    )}
+                  </div>
+                </>
               )}
             </CardContent>
           </Card>
@@ -1609,11 +1938,31 @@ export default function BiometricAttendancePage() {
         </div>
       )}
 
+      {/* Individual Employee Monthly Detail Drawer / Sheet */}
+      <EmployeeAttendanceDrawer
+        isOpen={Boolean(drawerEmployeeId)}
+        onClose={() => {
+          setDrawerEmployeeId(null);
+          setDrawerFocusDate(null);
+        }}
+        month={selectedMonth}
+        onMonthChange={setSelectedMonth}
+        employees={filteredMonthlyEmployees}
+        selectedEmployeeId={drawerEmployeeId}
+        focusDate={drawerFocusDate}
+        onSelectEmployee={(empId, focusDt) => {
+          setDrawerEmployeeId(empId);
+          setDrawerFocusDate(focusDt || null);
+        }}
+        isAdmin={isAdmin}
+        onOpenReconcile={handleOpenReconcileFromDrawer}
+      />
+
       {/* Admin 3-Day Punch Reconciliation Workbench Modal */}
       <PunchReconciliationModal
         isOpen={Boolean(overrideRow)}
         onClose={() => setOverrideRow(null)}
-        businessDate={businessDate}
+        businessDate={reconcileDate}
         row={overrideRow}
         onSaved={(info) => {
           if (info?.closedMonthsSkipped && info.closedMonthsSkipped.length > 0) {
@@ -1631,7 +1980,8 @@ export default function BiometricAttendancePage() {
               }),
             });
           }
-          loadDailyAttendance();
+          if (activeView === 'daily') loadDailyAttendance();
+          loadMonthlyAttendance();
         }}
       />
 
@@ -1640,7 +1990,8 @@ export default function BiometricAttendancePage() {
         isOpen={shiftDrawerOpen}
         onClose={() => setShiftDrawerOpen(false)}
         onUpdated={() => {
-          loadDailyAttendance();
+          if (activeView === 'daily') loadDailyAttendance();
+          loadMonthlyAttendance();
           if (activeView === 'monitoring') loadShiftMonitoring();
         }}
       />

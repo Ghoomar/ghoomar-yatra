@@ -34,6 +34,7 @@ interface AttendanceColumnHeaderProps {
   label: string;
   align?: 'left' | 'center' | 'right';
   popoverAlign?: 'left' | 'right';
+  className?: string;
   sort: AttendanceSortState | null;
   onToggleSort: (key: AttendanceColumnKey, explicitDir?: SortDirection | null) => void;
   filters: AttendanceColumnFilters;
@@ -56,6 +57,7 @@ export function AttendanceColumnHeader({
   label,
   align = 'left',
   popoverAlign = 'left',
+  className = '',
   sort,
   onToggleSort,
   filters,
@@ -202,7 +204,11 @@ export function AttendanceColumnHeader({
       : 'justify-start';
 
   return (
-    <th ref={wrapperRef} scope="col" className="relative py-2.5 px-2.5 select-none whitespace-nowrap">
+    <th
+      ref={wrapperRef}
+      scope="col"
+      className={`relative py-2.5 px-2 select-none whitespace-nowrap ${className}`}
+    >
       <div className={`flex items-center gap-1 ${justifyClass}`}>
         <button
           type="button"
