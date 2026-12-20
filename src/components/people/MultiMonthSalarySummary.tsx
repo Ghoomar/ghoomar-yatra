@@ -8,6 +8,8 @@ import { formatINR, getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { RefreshCw, Search, AlertCircle, CalendarRange, ChevronDown, ChevronUp } from 'lucide-react';
 import { handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
+import { HousekeepingCapBanner } from '@/components/people/HousekeepingCapBanner';
+import type { HousekeepingCapSummary } from '@/lib/attendance/payable-rules';
 
 interface MonthCell {
   gross: number;
@@ -203,6 +205,7 @@ export function MultiMonthSalarySummary({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [months, setMonths] = useState<string[]>([]);
   const [groups, setGroups] = useState<SummaryGroup[]>([]);
+  const [housekeepingCap, setHousekeepingCap] = useState<HousekeepingCapSummary | null>(null);
   const [grandTotal, setGrandTotal] = useState<SummaryTotals | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -275,6 +278,7 @@ export function MultiMonthSalarySummary({
       });
 
       setGroups(normalizedGroups);
+      setHousekeepingCap(data.housekeeping_cap || null);
 
       const allRows = normalizedGroups.flatMap((g) =>
         (g.subgroups ? g.subgroups.flatMap((sg) => sg.rows) : []).concat(g.rows)
@@ -590,6 +594,11 @@ export function MultiMonthSalarySummary({
           </div>
         ) : (
           <>
+            {housekeepingCap && (
+              <div className="px-4 pt-3">
+                <HousekeepingCapBanner summary={housekeepingCap} mode="monthly" />
+              </div>
+            )}
             {/* DESKTOP REGISTER (md+) */}
             <div
               tabIndex={0}

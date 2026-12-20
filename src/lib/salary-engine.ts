@@ -201,8 +201,12 @@ function computeAttendanceRollup(
       if (att.shift_multiplier !== null && att.shift_multiplier !== undefined) {
         presentDays += Number(att.shift_multiplier);
       } else {
-        // Biometric canonical statuses: FD = 1.0, HD = 0.5, Absent = 0.0
-        if (att.status === 'FD' || att.status === 'P' || att.status === 'Present' || att.status === '2P') {
+        // Biometric canonical statuses: FD = 1.0, 1.5P = 1.5, 2P = 2.0, HD = 0.5, Absent = 0.0
+        if (att.status === '2P') {
+          presentDays += 2.0;
+        } else if (att.status === '1.5P') {
+          presentDays += 1.5;
+        } else if (att.status === 'FD' || att.status === 'P' || att.status === 'Present') {
           presentDays += 1.0;
         } else if (att.status === 'HD' || att.status === 'Half Day') {
           presentDays += 0.5;

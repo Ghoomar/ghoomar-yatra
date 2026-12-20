@@ -29,12 +29,15 @@ import {
   type MonthlyAttendanceEmployee,
   type MonthlyCellCode,
 } from '@/lib/people/attendance-matrix';
+import { HousekeepingCapBanner } from '@/components/people/HousekeepingCapBanner';
+import type { HousekeepingCapSummary } from '@/lib/attendance/payable-rules';
 import { handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 
 interface MonthlyAttendanceMatrixProps {
   month: string;
   onMonthChange: (month: string) => void;
   employees: MonthlyAttendanceEmployee[];
+  housekeepingCap?: HousekeepingCapSummary | null;
   loading: boolean;
   searchQuery: string;
   onSearchQueryChange: (q: string) => void;
@@ -50,6 +53,12 @@ const CELL_STYLES: Record<MonthlyCellCode, { bg: string; text: string; strip: st
     text: 'text-emerald-900',
     strip: 'bg-emerald-500',
     label: 'P',
+  },
+  '1.5P': {
+    bg: 'bg-indigo-100 hover:bg-indigo-200',
+    text: 'text-indigo-900',
+    strip: 'bg-indigo-500',
+    label: '1.5',
   },
   '2P': {
     bg: 'bg-purple-100 hover:bg-purple-200',
@@ -68,6 +77,12 @@ const CELL_STYLES: Record<MonthlyCellCode, { bg: string; text: string; strip: st
     text: 'text-rose-900',
     strip: 'bg-rose-500',
     label: 'A',
+  },
+  ON_SHIFT: {
+    bg: 'bg-sky-100 hover:bg-sky-200',
+    text: 'text-sky-900',
+    strip: 'bg-sky-500',
+    label: '●',
   },
   WO: {
     bg: 'bg-sky-50 hover:bg-sky-100',
@@ -102,6 +117,7 @@ export function MonthlyAttendanceMatrix({
   month,
   onMonthChange,
   employees,
+  housekeepingCap,
   loading,
   searchQuery,
   onSearchQueryChange,
@@ -401,8 +417,16 @@ export function MonthlyAttendanceMatrix({
               {t('people.attendance.monthly.legend.absent')}
             </span>
             <span className="inline-flex items-center gap-1">
+              <span className="w-4 h-4 rounded bg-indigo-100 text-indigo-900 inline-flex items-center justify-center font-bold text-[8px]">1.5</span>
+              {t('people.attendance.monthly.legend.oneHalf')}
+            </span>
+            <span className="inline-flex items-center gap-1">
               <span className="w-4 h-4 rounded bg-purple-100 text-purple-900 inline-flex items-center justify-center font-bold text-[9px]">2P</span>
               {t('people.attendance.monthly.legend.double')}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-4 h-4 rounded bg-sky-100 text-sky-900 inline-flex items-center justify-center font-bold text-[9px]">●</span>
+              {t('people.attendance.monthly.legend.onShift')}
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="px-1 h-4 rounded bg-stone-200 text-stone-700 inline-flex items-center justify-center font-bold text-[9px]">WO/L</span>
@@ -423,6 +447,11 @@ export function MonthlyAttendanceMatrix({
           </div>
         </div>
       </div>
+
+      {/* Housekeeping Contractor Payable Summary (from cap effective date onward) */}
+      {housekeepingCap && (
+        <HousekeepingCapBanner summary={housekeepingCap} mode="monthly" />
+      )}
 
       {/* Loading / Empty States */}
       {loading ? (

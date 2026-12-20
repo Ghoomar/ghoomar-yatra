@@ -19,6 +19,12 @@ import {
   type MonthlyAttendanceDayCell,
   type MonthlyAttendanceEmployee,
 } from '@/lib/people/attendance-matrix';
+import {
+  computeHousekeepingCapSummary,
+  loadAttendancePolicyBundle,
+  PUNCH_FIRST_CUTOVER_DATE,
+  resolveRuleProfileForEmployee,
+} from '@/lib/attendance/payable-rules';
 
 const POSTGREST_PAGE_SIZE = 1000;
 
@@ -50,13 +56,14 @@ async function handleMonthlyAttendanceGet(
   const punchStartDate = addCalendarDaysIso(startDate, -1);
   const punchEndDate = addCalendarDaysIso(endDate, 1);
 
-  // Batch fetch full month attendance + punch events in parallel (zero 31-day loops / zero N+1)
-  const [attRes, punchRes] = await Promise.all([
+  // Batch fetch full month attendance + punch events + policy rules in parallel (zero 31-day loops / zero N+1)
+  const todayStr = getTodayBusinessDate();
+  const [attRes, punchRes, policyBundle] = await Promise.all([
     fetchAllRowsPaged<any>((from, to) =>
       admin
         .from('attendance')
         .select(
-          'id, employee_id, business_date, status, shift_multiplier, source, petpooja_emp_id, punch_in, punch_out, working_hours, break_hours, overtime_hours, notes, is_admin_override, ignore_break_gap, original_status, original_shift_multiplier, original_punch_in, original_punch_out, original_working_hours, override_reason, overridden_by, overridden_at, scheduled_start_time, arrival_delta_minutes'
+          'id, employee_id, business_date, status, shift_multiplier, source, petpooja_emp_id, punch_in, punch_out, working_hours, break_hours, overtime_hours, notes, is_admin_override, ignore_break_gap, original_status, original_shift_multiplier, original_punch_in, original_punch_out, original_working_hours, override_reason, overridden_by, overridden_at, scheduled_start_time, arrival_delta_minutes, overtime_flag, overtime_review_status, attendance_state, rule_profile_code, net_working_minutes'
         )
         .gte('business_date', startDate)
         .lte('business_date', endDate)
@@ -76,6 +83,7 @@ async function handleMonthlyAttendanceGet(
         .order('id', { ascending: true })
         .range(from, to)
     ),
+    loadAttendancePolicyBundle(admin),
   ]);
 
   if (attRes.error) {
@@ -141,9 +149,12 @@ async function handleMonthlyAttendanceGet(
   let totalPresent = 0;
   let totalHalfDay = 0;
   let totalAbsent = 0;
+  let totalOnShift = 0;
+  let totalOvertimeFlags = 0;
   let totalEffective = 0;
   let totalIssues = 0;
   let totalOverrides = 0;
+  const hkRecords: Array<{ business_date: string; shift_multiplier: number; department_name?: string | null }> = [];
 
   const employees: MonthlyAttendanceEmployee[] = (emps || []).map((emp: any) => {
     const deptObj = Array.isArray(emp.department) ? emp.department[0] : emp.department;
@@ -151,6 +162,10 @@ async function handleMonthlyAttendanceGet(
     const shiftObj = Array.isArray(emp.assigned_shift) ? emp.assigned_shift[0] : emp.assigned_shift;
     const empAttMap = attByEmp.get(emp.id) || new Map<string, any>();
     const empPunchesMap = punchesByEmp.get(emp.id) || {};
+    const empProfile = resolveRuleProfileForEmployee(
+      { departmentId: emp.department_id, departmentName: deptObj?.name || null },
+      policyBundle.profiles
+    );
 
     const days: Record<string, MonthlyAttendanceDayCell> = {};
 
@@ -184,10 +199,15 @@ async function handleMonthlyAttendanceGet(
           ? 'petpooja_biometric'
           : 'unrecorded';
 
+      const isPunchFirstDay = d >= PUNCH_FIRST_CUTOVER_DATE;
       const evalRes = evaluateEmployeeDayDiscrepancies({
         targetDate: d,
         punchesByDate: empPunchesMap,
         masterRecord: existing || null,
+        referenceDate: isPunchFirstDay ? todayStr : undefined,
+        profile: isPunchFirstDay ? empProfile : null,
+        graceMinutes: policyBundle.settings.grace_minutes,
+        suppressMasterMismatch: isPunchFirstDay,
       });
 
       const status = existing ? existing.status : 'Unmarked';
@@ -198,13 +218,25 @@ async function handleMonthlyAttendanceGet(
           ? Number(existing.arrival_delta_minutes)
           : computeArrivalDeltaMinutes(existing?.punch_in, scheduledStartTime);
 
+      const isOnShiftDay =
+        existing?.attendance_state === 'on_shift' || (evalRes.hasOnShift && shiftMultiplier === 0);
+
       if (existing) {
-        if (status === 'FD' || status === 'Present' || status === '2P') totalPresent++;
+        if (status === 'FD' || status === 'Present' || status === '1.5P' || status === '2P') totalPresent++;
         else if (status === 'HD' || status === 'Half Day') totalHalfDay++;
+        else if (isOnShiftDay) totalOnShift++;
         else if (status === 'Absent') totalAbsent++;
         totalEffective += shiftMultiplier;
         if (existing.is_admin_override) totalOverrides++;
+        hkRecords.push({
+          business_date: d,
+          shift_multiplier: shiftMultiplier,
+          department_name: deptObj?.name || null,
+        });
+      } else if (isOnShiftDay) {
+        totalOnShift++;
       }
+      if (evalRes.hasPotential15p || evalRes.hasPotential2p) totalOvertimeFlags++;
       if (evalRes.issueCount > 0) totalIssues++;
 
       days[d] = {
@@ -212,7 +244,7 @@ async function handleMonthlyAttendanceGet(
         attendance_id: existing?.id || null,
         status,
         shift_multiplier: shiftMultiplier,
-        punch_in: existing?.punch_in || null,
+        punch_in: existing?.punch_in || evalRes.metrics.firstPunch12h || null,
         punch_out: existing?.punch_out || null,
         working_hours: existing?.working_hours || null,
         break_hours: existing?.break_hours || null,
@@ -235,6 +267,11 @@ async function handleMonthlyAttendanceGet(
         overridden_at: existing?.overridden_at || null,
         scheduled_start_time: scheduledStartTime,
         arrival_delta_minutes: arrivalDeltaMinutes,
+        overtime_flag: existing?.overtime_flag || (evalRes.hasPotential2p ? 'POTENTIAL_2P' : evalRes.hasPotential15p ? 'POTENTIAL_1_5P' : null),
+        overtime_review_status: existing?.overtime_review_status || null,
+        attendance_state: isOnShiftDay ? 'on_shift' : existing?.attendance_state || null,
+        rule_profile_code: existing?.rule_profile_code || empProfile.code,
+        net_working_minutes: existing?.net_working_minutes ?? evalRes.metrics.workingMinutes,
         issue_codes: evalRes.issueCodes,
         issue_count: evalRes.issueCount,
       };
@@ -259,6 +296,11 @@ async function handleMonthlyAttendanceGet(
     };
   });
 
+  const housekeepingCap = computeHousekeepingCapSummary({
+    records: hkRecords,
+    settings: policyBundle.settings,
+  });
+
   return NextResponse.json({
     mode: 'monthly',
     month,
@@ -267,12 +309,15 @@ async function handleMonthlyAttendanceGet(
     daysInMonth: getDaysInMonth(month),
     callerRole: caller.roleName,
     isAdmin: caller.isAdmin,
+    housekeepingCap,
     summary: {
       totalEmployees: employees.length,
       daysWithRecords: datesWithRecords.size,
       totalPresent,
       totalHalfDay,
       totalAbsent,
+      totalOnShift,
+      totalOvertimeFlags,
       totalEffective: Math.round(totalEffective * 100) / 100,
       totalOverrides,
       totalIssues,
@@ -305,12 +350,14 @@ export async function GET(request: NextRequest) {
     const prevDate = addCalendarDaysIso(businessDate, -1);
     const nextDate = addCalendarDaysIso(businessDate, 1);
 
-    // 1. Fetch attendance + [D-1..D+1] punch events + batches in parallel (zero N+1)
-    const [attRes, batchesRes, punchBatchesRes, punchEventsRes] = await Promise.all([
+    // 1. Fetch attendance + [D-1..D+1] punch events + batches + policy rules in parallel (zero N+1)
+    const todayStr = getTodayBusinessDate();
+    const isPunchFirstDay = businessDate >= PUNCH_FIRST_CUTOVER_DATE;
+    const [attRes, batchesRes, punchBatchesRes, punchEventsRes, policyBundle] = await Promise.all([
       admin
         .from('attendance')
         .select(
-          'id, employee_id, business_date, status, shift_multiplier, source, petpooja_emp_id, punch_in, punch_out, working_hours, break_hours, overtime_hours, notes, is_admin_override, ignore_break_gap, original_status, original_shift_multiplier, original_punch_in, original_punch_out, original_working_hours, override_reason, overridden_by, overridden_at, scheduled_start_time, arrival_delta_minutes'
+          'id, employee_id, business_date, status, shift_multiplier, source, petpooja_emp_id, punch_in, punch_out, working_hours, break_hours, overtime_hours, notes, is_admin_override, ignore_break_gap, original_status, original_shift_multiplier, original_punch_in, original_punch_out, original_working_hours, override_reason, overridden_by, overridden_at, scheduled_start_time, arrival_delta_minutes, overtime_flag, overtime_review_status, attendance_state, rule_profile_code, net_working_minutes'
         )
         .eq('business_date', businessDate),
       admin
@@ -332,6 +379,7 @@ export async function GET(request: NextRequest) {
         .in('effective_business_date', [prevDate, businessDate, nextDate])
         .order('effective_punch_at', { ascending: true })
         .range(0, 4999),
+      loadAttendancePolicyBundle(admin),
     ]);
 
     if (attRes.error) {
@@ -383,23 +431,26 @@ export async function GET(request: NextRequest) {
     let fdCount = 0;
     let hdCount = 0;
     let absentCount = 0;
+    let onShiftCount = 0;
+    let overtimeFlagCount = 0;
     let totalMultiplier = 0;
     let reportedCount = 0;
     let attentionCount = 0;
+    const hkDayRecords: Array<{ business_date: string; shift_multiplier: number; department_name?: string | null }> = [];
 
     const rows = (emps || []).map((emp: any) => {
       const existing = attMap.get(emp.id);
       if (existing) reportedCount++;
 
+      const deptObj = Array.isArray(emp.department) ? emp.department[0] : emp.department;
+      const empProfile = resolveRuleProfileForEmployee(
+        { departmentId: emp.department_id, departmentName: deptObj?.name || null },
+        policyBundle.profiles
+      );
+
       const status = existing ? existing.status : 'Absent';
       const shiftMultiplier = existing ? Number(existing.shift_multiplier ?? 0) : 0.0;
-      const source = existing?.source || (batch ? 'petpooja_biometric' : 'unrecorded');
-
-      if (status === 'FD' || status === 'Present' || status === '2P') fdCount++;
-      else if (status === 'HD' || status === 'Half Day') hdCount++;
-      else absentCount++;
-
-      totalMultiplier += shiftMultiplier;
+      const source = existing?.source || (punchBatch || batch ? 'petpooja_biometric' : 'unrecorded');
 
       const empDatesMap = punchesByEmpAndDate.get(emp.id) || {};
       const dayPunches = empDatesMap[businessDate] || [];
@@ -430,8 +481,29 @@ export async function GET(request: NextRequest) {
         targetDate: businessDate,
         punchesByDate: empDatesMap,
         masterRecord: existing || null,
+        referenceDate: isPunchFirstDay ? todayStr : undefined,
+        profile: isPunchFirstDay ? empProfile : null,
+        graceMinutes: policyBundle.settings.grace_minutes,
+        suppressMasterMismatch: isPunchFirstDay,
       });
+
+      const isOnShift =
+        existing?.attendance_state === 'on_shift' || (evalRes.hasOnShift && shiftMultiplier === 0);
+
+      if (status === 'FD' || status === 'Present' || status === '1.5P' || status === '2P') fdCount++;
+      else if (status === 'HD' || status === 'Half Day') hdCount++;
+      else if (isOnShift) onShiftCount++;
+      else absentCount++;
+
+      if (evalRes.hasPotential15p || evalRes.hasPotential2p) overtimeFlagCount++;
       if (evalRes.issueCount > 0) attentionCount++;
+      totalMultiplier += shiftMultiplier;
+
+      hkDayRecords.push({
+        business_date: businessDate,
+        shift_multiplier: shiftMultiplier,
+        department_name: deptObj?.name || null,
+      });
 
       const activeDayTimes = dayPunches
         .filter((p) => p.punch_status === 'active')
@@ -442,7 +514,7 @@ export async function GET(request: NextRequest) {
       const arrivalDeltaMinutes =
         existing?.arrival_delta_minutes !== null && existing?.arrival_delta_minutes !== undefined
           ? Number(existing.arrival_delta_minutes)
-          : computeArrivalDeltaMinutes(existing?.punch_in, scheduledStartTime);
+          : computeArrivalDeltaMinutes(existing?.punch_in || evalRes.metrics.firstPunch12h, scheduledStartTime);
 
       return {
         attendance_id: existing?.id || null,
@@ -460,11 +532,16 @@ export async function GET(request: NextRequest) {
         arrival_delta_minutes: arrivalDeltaMinutes,
         status,
         shift_multiplier: shiftMultiplier,
-        punch_in: existing?.punch_in || null,
+        punch_in: existing?.punch_in || evalRes.metrics.firstPunch12h || null,
         punch_out: existing?.punch_out || null,
         working_hours: existing?.working_hours || null,
         break_hours: existing?.break_hours || null,
         overtime_hours: existing ? Number(existing.overtime_hours || 0) : 0,
+        overtime_flag: existing?.overtime_flag || (evalRes.hasPotential2p ? 'POTENTIAL_2P' : evalRes.hasPotential15p ? 'POTENTIAL_1_5P' : null),
+        overtime_review_status: existing?.overtime_review_status || null,
+        attendance_state: isOnShift ? 'on_shift' : existing?.attendance_state || null,
+        rule_profile_code: existing?.rule_profile_code || empProfile.code,
+        net_working_minutes: existing?.net_working_minutes ?? evalRes.metrics.workingMinutes,
         source,
         source_display_mode: sourceDisplayMode,
         notes: existing?.notes || null,
@@ -494,21 +571,29 @@ export async function GET(request: NextRequest) {
     });
 
     const finalTotalMultiplier = Math.round(totalMultiplier * 100) / 100;
+    const housekeepingCap = computeHousekeepingCapSummary({
+      records: hkDayRecords,
+      settings: policyBundle.settings,
+    });
 
     return NextResponse.json({
       businessDate,
       callerRole: caller.roleName,
       isAdmin: caller.isAdmin,
-      isReported: reportedCount > 0,
-      isBiometric: Boolean(batch || attData?.some((a: any) => a.source === 'petpooja_biometric')),
+      isReported: reportedCount > 0 || Boolean(punchBatch),
+      isBiometric: Boolean(punchBatch || batch || attData?.some((a: any) => a.source === 'petpooja_biometric')),
+      isPunchFirst: isPunchFirstDay,
       batch: batch || null,
       punchBatch,
+      housekeepingCap,
       stats: {
         totalEmployees: rows.length,
         reportedCount,
         fdCount,
         hdCount,
         absentCount,
+        onShiftCount,
+        overtimeFlagCount,
         totalMultiplier: finalTotalMultiplier,
         attentionCount,
       },

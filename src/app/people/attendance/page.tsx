@@ -36,6 +36,8 @@ import type { AttendanceRowForOverride } from '@/components/people/AttendanceOve
 import { ShiftConfigDrawer } from '@/components/people/ShiftConfigDrawer';
 import { MonthlyAttendanceMatrix } from '@/components/people/MonthlyAttendanceMatrix';
 import { EmployeeAttendanceDrawer } from '@/components/people/EmployeeAttendanceDrawer';
+import { HousekeepingCapBanner } from '@/components/people/HousekeepingCapBanner';
+import type { HousekeepingCapSummary } from '@/lib/attendance/payable-rules';
 import {
   resolveEmployeeDepartmentLabel,
   type MonthlyAttendanceDayCell,
@@ -75,6 +77,9 @@ interface AttendanceReviewRow extends AttendanceRowForOverride {
   arrival_delta_minutes?: number | null;
   is_attendance_exempt?: boolean;
   ignore_break_gap?: boolean;
+  overtime_flag?: string | null;
+  overtime_review_status?: string | null;
+  attendance_state?: string | null;
   punch_summary?: {
     activeCount: number;
     ignoredCount: number;
@@ -131,6 +136,7 @@ export default function BiometricAttendancePage() {
 
   // Monthly Overview states
   const [monthlyEmployees, setMonthlyEmployees] = useState<MonthlyAttendanceEmployee[]>([]);
+  const [monthlyHousekeepingCap, setMonthlyHousekeepingCap] = useState<HousekeepingCapSummary | null>(null);
   const [monthlyLoading, setMonthlyLoading] = useState<boolean>(true);
   const [monthlySearch, setMonthlySearch] = useState<string>('');
   const [monthlyDepartment, setMonthlyDepartment] = useState<string>('ALL');
@@ -145,12 +151,16 @@ export default function BiometricAttendancePage() {
   const [rows, setRows] = useState<AttendanceReviewRow[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [currentBatch, setCurrentBatch] = useState<AttendanceImportBatch | null>(null);
+  const [currentPunchBatch, setCurrentPunchBatch] = useState<any | null>(null);
+  const [dailyHousekeepingCap, setDailyHousekeepingCap] = useState<HousekeepingCapSummary | null>(null);
   const [stats, setStats] = useState({
     totalEmployees: 0,
     reportedCount: 0,
     fdCount: 0,
     hdCount: 0,
     absentCount: 0,
+    onShiftCount: 0,
+    overtimeFlagCount: 0,
     totalMultiplier: 0,
     attentionCount: 0,
   });
@@ -193,6 +203,7 @@ export default function BiometricAttendancePage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load monthly attendance.');
       setMonthlyEmployees(Array.isArray(data.employees) ? data.employees : []);
+      setMonthlyHousekeepingCap(data.housekeepingCap || null);
     } catch (err: any) {
       console.error(err);
       setMessage({ type: 'error', text: t('people.attendance.monthly.loadFailed') });
@@ -215,8 +226,10 @@ export default function BiometricAttendancePage() {
       const visibleRows = (data.rows || []).filter((r: AttendanceReviewRow) => !r.is_attendance_exempt);
       setRows(visibleRows);
       setCurrentBatch(data.batch || null);
+      setCurrentPunchBatch(data.punchBatch || null);
+      setDailyHousekeepingCap(data.housekeepingCap || null);
       if (data.stats) {
-        setStats(data.stats);
+        setStats((prev) => ({ ...prev, ...data.stats }));
       }
     } catch (err: any) {
       console.error(err);
@@ -319,13 +332,25 @@ export default function BiometricAttendancePage() {
   const renderStatusBadge = (statusVal: string, shiftMultiplier?: number | null) => {
     const isDoubleShift =
       statusVal === '2P' ||
-      ((statusVal === 'FD' || statusVal === 'Present') && Number(shiftMultiplier) >= 2);
-    const isFD = statusVal === 'FD' || statusVal === 'Present' || isDoubleShift;
+      ((statusVal === 'FD' || statusVal === 'Present') && Number(shiftMultiplier) >= 1.9);
+    const isOneHalf =
+      statusVal === '1.5P' ||
+      ((statusVal === 'FD' || statusVal === 'Present') &&
+        Number(shiftMultiplier) >= 1.45 &&
+        Number(shiftMultiplier) < 1.9);
+    const isFD = statusVal === 'FD' || statusVal === 'Present' || isDoubleShift || isOneHalf;
     const isHD = statusVal === 'HD' || statusVal === 'Half Day';
     if (isDoubleShift) {
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
           2P
+        </span>
+      );
+    }
+    if (isOneHalf) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+          1.5P
         </span>
       );
     }
@@ -553,17 +578,45 @@ export default function BiometricAttendancePage() {
     };
   })();
 
-  const renderStatusCreditBadge = (statusVal: string, shiftMultiplier?: number | null) => {
+  const renderStatusCreditBadge = (
+    statusVal: string,
+    shiftMultiplier?: number | null,
+    attendanceState?: string | null
+  ) => {
     const multText = Number(shiftMultiplier ?? 0).toFixed(1);
+    const isOnShift = attendanceState === 'on_shift' && Number(shiftMultiplier ?? 0) === 0;
     const isDoubleShift =
       statusVal === '2P' ||
-      ((statusVal === 'FD' || statusVal === 'Present') && Number(shiftMultiplier) >= 2);
-    const isFD = statusVal === 'FD' || statusVal === 'Present' || isDoubleShift;
+      ((statusVal === 'FD' || statusVal === 'Present') && Number(shiftMultiplier) >= 1.9);
+    const isOneHalf =
+      statusVal === '1.5P' ||
+      ((statusVal === 'FD' || statusVal === 'Present') &&
+        Number(shiftMultiplier) >= 1.45 &&
+        Number(shiftMultiplier) < 1.9);
+    const isFD = statusVal === 'FD' || statusVal === 'Present' || isDoubleShift || isOneHalf;
     const isHD = statusVal === 'HD' || statusVal === 'Half Day';
+    if (isOnShift) {
+      return (
+        <span
+          title={t('people.attendance.onShiftTooltip')}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-900 border border-sky-300 whitespace-nowrap"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-sky-600 animate-pulse" />
+          {t('people.attendance.onShiftBadge')}
+        </span>
+      );
+    }
     if (isDoubleShift) {
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200 whitespace-nowrap tabular-nums">
           2P · {multText}
+        </span>
+      );
+    }
+    if (isOneHalf) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200 whitespace-nowrap tabular-nums">
+          1.5P · {multText}
         </span>
       );
     }
@@ -899,6 +952,7 @@ export default function BiometricAttendancePage() {
             month={selectedMonth}
             onMonthChange={setSelectedMonth}
             employees={monthlyEmployees}
+            housekeepingCap={monthlyHousekeepingCap}
             loading={monthlyLoading}
             searchQuery={monthlySearch}
             onSearchQueryChange={setMonthlySearch}
@@ -925,10 +979,12 @@ export default function BiometricAttendancePage() {
                     <CardTitle className="text-base font-bold text-stone-900">
                       {t('people.attendance.reviewTitle', { date: businessDate })}
                     </CardTitle>
-                    {currentBatch ? (
+                    {currentPunchBatch || currentBatch ? (
                       <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] font-semibold flex items-center gap-1">
                         <ShieldCheck className="h-3 w-3" />
-                        {t('people.attendance.biometricVerified', { file: currentBatch.file_name })}
+                        {t('people.attendance.biometricVerified', {
+                          file: currentPunchBatch?.file_name || currentBatch?.file_name || '',
+                        })}
                       </Badge>
                     ) : (
                       <Badge className="bg-stone-100 text-stone-500 border-stone-200 text-[11px] font-normal">
@@ -1024,6 +1080,12 @@ export default function BiometricAttendancePage() {
                 </span>
               </div>
             </div>
+
+            {dailyHousekeepingCap && dailyHousekeepingCap.days.length > 0 && (
+              <div className="px-4 pt-3">
+                <HousekeepingCapBanner summary={dailyHousekeepingCap} mode="daily" compact />
+              </div>
+            )}
 
             <CardContent className="pt-0">
               {hasAnyActiveFilter && (
@@ -1350,7 +1412,7 @@ export default function BiometricAttendancePage() {
                                     )}
                                   </td>
                                   <td className="py-2 px-2 text-center whitespace-nowrap">
-                                    {renderStatusCreditBadge(r.status, r.shift_multiplier)}
+                                    {renderStatusCreditBadge(r.status, r.shift_multiplier, r.attendance_state)}
                                   </td>
                                   <td className="py-2 px-2 text-center font-mono text-stone-700 text-[11px] whitespace-nowrap tabular-nums">
                                     {r.punch_in || '—'}
@@ -1525,7 +1587,7 @@ export default function BiometricAttendancePage() {
                               </div>
 
                               <div className="flex items-center gap-1.5 shrink-0">
-                                {renderStatusCreditBadge(r.status, r.shift_multiplier)}
+                                {renderStatusCreditBadge(r.status, r.shift_multiplier, r.attendance_state)}
                                 {isOpen ? (
                                   <ChevronUp className="h-4 w-4 text-stone-400" />
                                 ) : (
@@ -1989,6 +2051,7 @@ export default function BiometricAttendancePage() {
       <ShiftConfigDrawer
         isOpen={shiftDrawerOpen}
         onClose={() => setShiftDrawerOpen(false)}
+        activeMonth={selectedMonth}
         onUpdated={() => {
           if (activeView === 'daily') loadDailyAttendance();
           loadMonthlyAttendance();

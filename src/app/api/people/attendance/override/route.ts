@@ -4,14 +4,15 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { computeArrivalDeltaMinutes } from '@/lib/petpooja/attendance-parser';
 import { recalculateEmployeePeriodAndFifo } from '@/lib/salary-engine';
 
-const ALLOWED_STATUSES = new Set(['FD', 'HD', 'Absent', 'Present', 'Half Day', '2P', 'Weekly Off', 'Leave']);
+const ALLOWED_STATUSES = new Set(['FD', 'HD', 'Absent', 'Present', 'Half Day', '1.5P', '2P', 'Weekly Off', 'Leave']);
 const EXIT_STATUSES = new Set(['Inactive', 'Left', 'Resigned', 'Terminated']);
 
 function resolveStatusAndMultiplier(rawStatus: string): { status: string; shiftMultiplier: number } {
   if (rawStatus === '2P') {
-    // DB CHECK constraint allows FD/HD/Absent/Present/Half Day/Weekly Off/Leave;
-    // store canonical 'FD' with 2.0 shift_multiplier so Double Shift yields 2.0 pay days.
-    return { status: 'FD', shiftMultiplier: 2.0 };
+    return { status: '2P', shiftMultiplier: 2.0 };
+  }
+  if (rawStatus === '1.5P') {
+    return { status: '1.5P', shiftMultiplier: 1.5 };
   }
   if (rawStatus === 'FD' || rawStatus === 'Present') {
     return { status: rawStatus, shiftMultiplier: 1.0 };
@@ -160,6 +161,25 @@ export async function POST(request: NextRequest) {
       overridden_at: nowIso,
       scheduled_start_time: scheduledStartTime,
       arrival_delta_minutes: arrivalDeltaMinutes,
+      overtime_review_status:
+        body.overtime_review_status !== undefined
+          ? body.overtime_review_status
+          : existing?.overtime_flag && existing?.overtime_review_status === 'pending'
+          ? shiftMultiplier >= 1.9
+            ? 'approved_2p'
+            : shiftMultiplier >= 1.45
+            ? 'approved_1_5p'
+            : 'kept_1p'
+          : existing?.overtime_review_status ?? null,
+      overtime_reviewed_by:
+        existing?.overtime_flag && existing?.overtime_review_status === 'pending'
+          ? caller.user.id
+          : existing?.overtime_reviewed_by ?? null,
+      overtime_reviewed_at:
+        existing?.overtime_flag && existing?.overtime_review_status === 'pending'
+          ? nowIso
+          : existing?.overtime_reviewed_at ?? null,
+      attendance_state: 'complete',
       updated_at: nowIso,
     };
 

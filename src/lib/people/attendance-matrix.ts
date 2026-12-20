@@ -1,4 +1,4 @@
-export type MonthlyCellCode = 'P' | '2P' | 'HD' | 'A' | 'WO' | 'L' | 'UNMARKED';
+export type MonthlyCellCode = 'P' | '1.5P' | '2P' | 'HD' | 'A' | 'ON_SHIFT' | 'WO' | 'L' | 'UNMARKED';
 
 export interface MonthlyAttendanceDayCell {
   business_date: string;
@@ -24,6 +24,11 @@ export interface MonthlyAttendanceDayCell {
   overridden_at: string | null;
   scheduled_start_time: string | null;
   arrival_delta_minutes: number | null;
+  overtime_flag?: string | null;
+  overtime_review_status?: string | null;
+  attendance_state?: string | null;
+  rule_profile_code?: string | null;
+  net_working_minutes?: number | null;
   issue_codes: string[];
   issue_count: number;
 }
@@ -183,13 +188,17 @@ export function buildMonthCalendarGrid(yearMonth: string): MonthCalendarCell[] {
  * Never treats missing/unmarked records as Absent.
  */
 export function classifyAttendanceCellCode(
-  cell: Pick<MonthlyAttendanceDayCell, 'status' | 'shift_multiplier'> | null | undefined
+  cell: Pick<MonthlyAttendanceDayCell, 'status' | 'shift_multiplier' | 'attendance_state' | 'issue_codes'> | null | undefined
 ): MonthlyCellCode {
   if (!cell) return 'UNMARKED';
   const st = String(cell.status || '').trim();
   const mult = Number(cell.shift_multiplier ?? 0);
 
+  if (cell.attendance_state === 'on_shift' || (Array.isArray(cell.issue_codes) && cell.issue_codes.includes('ON_SHIFT') && mult === 0)) {
+    return 'ON_SHIFT';
+  }
   if (st === '2P' || ((st === 'FD' || st === 'Present') && mult >= 1.9)) return '2P';
+  if (st === '1.5P' || ((st === 'FD' || st === 'Present') && mult >= 1.45 && mult < 1.9)) return '1.5P';
   if (st === 'FD' || st === 'Present') return 'P';
   if (st === 'HD' || st === 'Half Day') return 'HD';
   if (st === 'Weekly Off' || st === 'WO') return 'WO';
@@ -224,10 +233,13 @@ export function computeEmployeeMonthlyTotals(
     if (code === '2P') {
       presentDays++;
       doubleShiftDays++;
-    } else if (code === 'P') {
+    } else if (code === '1.5P' || code === 'P') {
       presentDays++;
     } else if (code === 'HD') {
       halfDays++;
+    } else if (code === 'ON_SHIFT') {
+      // Pending punch-out today — do not falsely count as Absent
+      unmarkedDays++;
     } else if (code === 'A') {
       absentDays++;
     } else if (code === 'WO') {

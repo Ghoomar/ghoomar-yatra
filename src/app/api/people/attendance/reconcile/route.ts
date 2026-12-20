@@ -16,6 +16,7 @@ const ALLOWED_ATTENDANCE_STATUSES = new Set([
   'Absent',
   'Present',
   'Half Day',
+  '1.5P',
   '2P',
   'Weekly Off',
   'Leave',
@@ -32,10 +33,16 @@ function normalizeAttendanceStatusAndMult(
       : null;
 
   if (rawStatus === '2P') {
-    return { status: 'FD', shiftMultiplier: customMult ?? 2.0 };
+    return { status: '2P', shiftMultiplier: customMult ?? 2.0 };
+  }
+  if (rawStatus === '1.5P') {
+    return { status: '1.5P', shiftMultiplier: customMult ?? 1.5 };
   }
   if (rawStatus === 'FD' || rawStatus === 'Present') {
-    return { status: rawStatus, shiftMultiplier: customMult ?? 1.0 };
+    const mult = customMult ?? 1.0;
+    if (Math.abs(mult - 1.5) < 0.05) return { status: '1.5P', shiftMultiplier: 1.5 };
+    if (mult >= 1.9 && mult <= 2.05) return { status: '2P', shiftMultiplier: 2.0 };
+    return { status: rawStatus, shiftMultiplier: mult };
   }
   if (rawStatus === 'HD' || rawStatus === 'Half Day') {
     return { status: rawStatus, shiftMultiplier: customMult ?? 0.5 };
@@ -251,6 +258,8 @@ export async function POST(request: NextRequest) {
         working_hours: upd.working_hours || null,
         break_hours: upd.break_hours || null,
         ignore_break_gap: Boolean(upd.ignore_break_gap),
+        overtime_review_status: upd.overtime_review_status || null,
+        overtime_flag: upd.overtime_flag || null,
         reason: upd.reason || reason,
       });
     }

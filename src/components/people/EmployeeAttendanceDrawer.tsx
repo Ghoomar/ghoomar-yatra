@@ -52,9 +52,11 @@ interface EmployeeAttendanceDrawerProps {
 
 const CAL_CELL_CLASSES: Record<MonthlyCellCode, string> = {
   P: 'bg-emerald-100 text-emerald-900 border-emerald-200',
+  '1.5P': 'bg-indigo-100 text-indigo-900 border-indigo-200',
   '2P': 'bg-purple-100 text-purple-900 border-purple-200',
   HD: 'bg-amber-100 text-amber-950 border-amber-300',
   A: 'bg-rose-100 text-rose-900 border-rose-200',
+  ON_SHIFT: 'bg-sky-100 text-sky-900 border-sky-300',
   WO: 'bg-sky-50 text-sky-800 border-sky-200',
   L: 'bg-stone-200 text-stone-800 border-stone-300',
   UNMARKED: 'bg-white text-stone-400 border-stone-200',

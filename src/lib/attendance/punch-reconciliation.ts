@@ -2,6 +2,10 @@ import {
   addCalendarDaysIso,
   formatIsoToIstTime12h,
 } from '@/lib/petpooja/attendance-parser';
+import {
+  evaluatePayableTierFromMinutes,
+  type AttendanceRuleProfile,
+} from '@/lib/attendance/payable-rules';
 
 export type PunchOriginType = 'biometric' | 'admin_manual';
 export type PunchEventStatus = 'active' | 'ignored_duplicate' | 'deleted';
@@ -28,9 +32,12 @@ export interface PunchEventRecord {
 export type AttendanceIssueCode =
   | 'DOUBLE_PUNCH'
   | 'ODD_PUNCH'
+  | 'ON_SHIFT'
   | 'OVERNIGHT_SPLIT'
   | 'LONG_BREAK'
   | 'EXTENDED_DOUBLE_SHIFT'
+  | 'POTENTIAL_1_5P'
+  | 'POTENTIAL_2P'
   | 'MASTER_MISMATCH';
 
 export interface AttendanceIssue {
@@ -72,9 +79,12 @@ export interface DiscrepancyEvaluation {
   issueCount: number;
   hasDoublePunch: boolean;
   hasOddPunch: boolean;
+  hasOnShift: boolean;
   hasOvernightSplit: boolean;
   hasLongBreak: boolean;
   hasExtendedShift: boolean;
+  hasPotential15p: boolean;
+  hasPotential2p: boolean;
   hasMasterMismatch: boolean;
   metrics: ComputedShiftMetrics;
 }
@@ -94,6 +104,9 @@ export interface MasterAttendanceLike {
   working_hours?: string | null;
   is_admin_override?: boolean | null;
   ignore_break_gap?: boolean | null;
+  overtime_flag?: string | null;
+  overtime_review_status?: string | null;
+  attendance_state?: string | null;
 }
 
 export function formatDurationHoursMinutes(totalMinutes: number): string {
@@ -240,8 +253,20 @@ export function evaluateEmployeeDayDiscrepancies(params: {
   targetDate: string;
   punchesByDate: Record<string, readonly PunchEventRecord[]>;
   masterRecord?: MasterAttendanceLike | null;
+  referenceDate?: string;
+  profile?: AttendanceRuleProfile | null;
+  graceMinutes?: number;
+  suppressMasterMismatch?: boolean;
 }): DiscrepancyEvaluation {
-  const { targetDate, punchesByDate, masterRecord } = params;
+  const {
+    targetDate,
+    punchesByDate,
+    masterRecord,
+    referenceDate,
+    profile,
+    graceMinutes = 20,
+    suppressMasterMismatch = false,
+  } = params;
   const prevDate = addCalendarDaysIso(targetDate, -1);
   const nextDate = addCalendarDaysIso(targetDate, 1);
 
@@ -277,53 +302,67 @@ export function evaluateEmployeeDayDiscrepancies(params: {
   }
 
   // 2. Odd / Missing Punches (1, 3, 5... active punches)
-  // Check for overnight spillover candidate on D+1 (00:00-09:30 IST) or AM belonging to D-1
+  // On today / unfinished business day (targetDate >= referenceDate), surface as ON_SHIFT
+  // instead of a false completed-day ODD_PUNCH / Absent error.
+  const isUnfinishedBusinessDay = Boolean(referenceDate) && targetDate >= String(referenceDate);
   let spilloverMove: AttendanceIssue['suggestedMove'] | undefined;
   if (activeDay.length % 2 === 1) {
-    const lastDayPunch = activeDay[activeDay.length - 1];
-    const lastDayMs = Date.parse(lastDayPunch.effective_punch_at);
-
-    // Check D+1 first punch in 00:00..09:30 IST window within 18h of D's last punch
-    const nextMorning = activeNext.find((np) => {
-      const mins = getIstMinutesOfDay(np.effective_punch_at);
-      const diffHrs = (Date.parse(np.effective_punch_at) - lastDayMs) / 3600000;
-      return mins <= 9 * 60 + 30 && diffHrs > 0 && diffHrs <= 18;
-    });
-
-    if (nextMorning) {
-      spilloverMove = {
-        punchId: nextMorning.id,
-        fromDate: nextDate,
-        toDate: targetDate,
-        punchTime12h: formatIsoToIstTime12h(nextMorning.effective_punch_at),
-      };
+    if (isUnfinishedBusinessDay) {
+      issues.push({
+        code: 'ON_SHIFT',
+        severity: 'info',
+        punchIds: [activeDay[activeDay.length - 1].id],
+        details: {
+          activeCount: activeDay.length,
+          firstPunch12h: metrics.firstPunch12h,
+        },
+      });
     } else {
-      // Or if D's FIRST punch is early morning <= 10:00 AM and D-1 had an evening punch (>= 17:00) or odd count
-      const firstDayPunch = activeDay[0];
-      const firstMins = getIstMinutesOfDay(firstDayPunch.effective_punch_at);
-      const prevEvening = activePrev.length > 0 ? activePrev[activePrev.length - 1] : null;
-      if (
-        firstMins <= 10 * 60 &&
-        prevEvening &&
-        getIstMinutesOfDay(prevEvening.effective_punch_at) >= 17 * 60 &&
-        (Date.parse(firstDayPunch.effective_punch_at) - Date.parse(prevEvening.effective_punch_at)) / 3600000 <= 18
-      ) {
-        spilloverMove = {
-          punchId: firstDayPunch.id,
-          fromDate: targetDate,
-          toDate: prevDate,
-          punchTime12h: formatIsoToIstTime12h(firstDayPunch.effective_punch_at),
-        };
-      }
-    }
+      const lastDayPunch = activeDay[activeDay.length - 1];
+      const lastDayMs = Date.parse(lastDayPunch.effective_punch_at);
 
-    issues.push({
-      code: 'ODD_PUNCH',
-      severity: 'warning',
-      punchIds: [activeDay[activeDay.length - 1].id],
-      suggestedMove: spilloverMove,
-      details: { activeCount: activeDay.length },
-    });
+      // Check D+1 first punch in 00:00..09:30 IST window within 18h of D's last punch
+      const nextMorning = activeNext.find((np) => {
+        const mins = getIstMinutesOfDay(np.effective_punch_at);
+        const diffHrs = (Date.parse(np.effective_punch_at) - lastDayMs) / 3600000;
+        return mins <= 9 * 60 + 30 && diffHrs > 0 && diffHrs <= 18;
+      });
+
+      if (nextMorning) {
+        spilloverMove = {
+          punchId: nextMorning.id,
+          fromDate: nextDate,
+          toDate: targetDate,
+          punchTime12h: formatIsoToIstTime12h(nextMorning.effective_punch_at),
+        };
+      } else {
+        // Or if D's FIRST punch is early morning <= 10:00 AM and D-1 had an evening punch (>= 17:00) or odd count
+        const firstDayPunch = activeDay[0];
+        const firstMins = getIstMinutesOfDay(firstDayPunch.effective_punch_at);
+        const prevEvening = activePrev.length > 0 ? activePrev[activePrev.length - 1] : null;
+        if (
+          firstMins <= 10 * 60 &&
+          prevEvening &&
+          getIstMinutesOfDay(prevEvening.effective_punch_at) >= 17 * 60 &&
+          (Date.parse(firstDayPunch.effective_punch_at) - Date.parse(prevEvening.effective_punch_at)) / 3600000 <= 18
+        ) {
+          spilloverMove = {
+            punchId: firstDayPunch.id,
+            fromDate: targetDate,
+            toDate: prevDate,
+            punchTime12h: formatIsoToIstTime12h(firstDayPunch.effective_punch_at),
+          };
+        }
+      }
+
+      issues.push({
+        code: 'ODD_PUNCH',
+        severity: 'warning',
+        punchIds: [activeDay[activeDay.length - 1].id],
+        suggestedMove: spilloverMove,
+        details: { activeCount: activeDay.length },
+      });
+    }
   }
 
   // 3. Overnight Shift Split / Inversion
@@ -377,8 +416,41 @@ export function evaluateEmployeeDayDiscrepancies(params: {
     });
   }
 
-  // 5. Punch vs Attendance Master discrepancy (only when not already reconciled by Admin)
-  if (masterRecord && !masterRecord.is_admin_override && masterRecord.status) {
+  // 4C. Overtime Review Flags (Potential 1.5P / Potential 2P — NEVER auto-approved)
+  const otAlreadyDecided =
+    masterRecord?.overtime_review_status === 'approved_1_5p' ||
+    masterRecord?.overtime_review_status === 'approved_2p' ||
+    masterRecord?.overtime_review_status === 'kept_1p';
+
+  if (profile && !otAlreadyDecided && !masterRecord?.is_admin_override && activeDay.length >= 2 && activeDay.length % 2 === 0) {
+    const tier = evaluatePayableTierFromMinutes(metrics.workingMinutes, profile, graceMinutes);
+    if (tier.overtimeFlag === 'POTENTIAL_1_5P') {
+      issues.push({
+        code: 'POTENTIAL_1_5P',
+        severity: 'warning',
+        details: { workingMinutes: metrics.workingMinutes, profileCode: profile.code },
+      });
+    } else if (tier.overtimeFlag === 'POTENTIAL_2P') {
+      issues.push({
+        code: 'POTENTIAL_2P',
+        severity: 'warning',
+        details: { workingMinutes: metrics.workingMinutes, profileCode: profile.code },
+      });
+    }
+  } else if (
+    !otAlreadyDecided &&
+    !masterRecord?.is_admin_override &&
+    (masterRecord?.overtime_flag === 'POTENTIAL_1_5P' || masterRecord?.overtime_flag === 'POTENTIAL_2P')
+  ) {
+    issues.push({
+      code: masterRecord.overtime_flag,
+      severity: 'warning',
+      details: { workingMinutes: metrics.workingMinutes },
+    });
+  }
+
+  // 5. Punch vs Attendance Master discrepancy (suppressed on punch-first days where Master is retired)
+  if (!suppressMasterMismatch && masterRecord && !masterRecord.is_admin_override && masterRecord.status) {
     const ms = masterRecord.status;
     const pairedHoursMins = metrics.workingMinutes;
     const isPaired = activeDay.length >= 2 && activeDay.length % 2 === 0;
@@ -409,9 +481,12 @@ export function evaluateEmployeeDayDiscrepancies(params: {
     issueCount: issueCodes.length,
     hasDoublePunch: issueCodes.includes('DOUBLE_PUNCH'),
     hasOddPunch: issueCodes.includes('ODD_PUNCH'),
+    hasOnShift: issueCodes.includes('ON_SHIFT'),
     hasOvernightSplit: issueCodes.includes('OVERNIGHT_SPLIT'),
     hasLongBreak: issueCodes.includes('LONG_BREAK'),
     hasExtendedShift: issueCodes.includes('EXTENDED_DOUBLE_SHIFT'),
+    hasPotential15p: issueCodes.includes('POTENTIAL_1_5P'),
+    hasPotential2p: issueCodes.includes('POTENTIAL_2P'),
     hasMasterMismatch: issueCodes.includes('MASTER_MISMATCH'),
     metrics,
   };

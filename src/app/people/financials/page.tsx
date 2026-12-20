@@ -15,6 +15,8 @@ import {
 } from '@/lib/types/database';
 import { StaffLedgerDrawer } from '@/components/people/StaffLedgerDrawer';
 import { MultiMonthSalarySummary } from '@/components/people/MultiMonthSalarySummary';
+import { HousekeepingCapBanner } from '@/components/people/HousekeepingCapBanner';
+import type { HousekeepingCapSummary } from '@/lib/attendance/payable-rules';
 import {
   Wallet,
   Banknote,
@@ -64,6 +66,7 @@ export default function StaffFinancialsPage() {
   const [refreshNonce, setRefreshNonce] = useState(0);
 
   const [rows, setRows] = useState<ExtendedSalarySummaryRow[]>([]);
+  const [housekeepingCap, setHousekeepingCap] = useState<HousekeepingCapSummary | null>(null);
   const [summary, setSummary] = useState<{
     totalDue: number;
     totalGiven: number;
@@ -121,6 +124,7 @@ export default function StaffFinancialsPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to load salary data.');
 
       setRows(data.rows || []);
+      setHousekeepingCap(data.housekeepingCap || null);
       setSummary(
         data.summary || {
           totalDue: 0,
@@ -716,6 +720,10 @@ export default function StaffFinancialsPage() {
               </CardContent>
             </Card>
           </div>
+
+          {housekeepingCap && (
+            <HousekeepingCapBanner summary={housekeepingCap} mode="monthly" />
+          )}
 
           {/* Filter and Table Section */}
           <Card className="border-stone-200 shadow-xs">

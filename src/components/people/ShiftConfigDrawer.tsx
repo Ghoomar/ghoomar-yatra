@@ -18,7 +18,16 @@ import {
   RefreshCw,
   Info,
   Moon,
+  SlidersHorizontal,
+  ShieldCheck,
 } from 'lucide-react';
+import {
+  formatMinutesCompact,
+  getEffectiveThresholds,
+  type AttendancePolicySettings,
+  type AttendanceRuleProfile,
+} from '@/lib/attendance/payable-rules';
+import { getTodayBusinessDate } from '@/lib/utils';
 
 export interface ShiftItem {
   id: string;
@@ -46,11 +55,19 @@ interface ShiftConfigDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdated?: () => void;
+  activeMonth?: string;
 }
 
-export function ShiftConfigDrawer({ isOpen, onClose, onUpdated }: ShiftConfigDrawerProps) {
+interface DepartmentOption {
+  id: string;
+  name: string;
+  name_hi?: string | null;
+}
+
+export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: ShiftConfigDrawerProps) {
   const { t, locale } = useI18n();
-  const [activeTab, setActiveTab] = useState<'manage' | 'assign'>('manage');
+  const [activeTab, setActiveTab] = useState<'manage' | 'assign' | 'rules'>('manage');
+  const effectiveMonth = activeMonth || getTodayBusinessDate().slice(0, 7);
 
   useModalKeyboard(isOpen, onClose);
 
@@ -76,21 +93,32 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated }: ShiftConfigDra
   const [selectedEmpIds, setSelectedEmpIds] = useState<string[]>([]);
   const [assigning, setAssigning] = useState(false);
 
+  // Payable-day rules state
+  const [rulesSettings, setRulesSettings] = useState<AttendancePolicySettings | null>(null);
+  const [ruleProfiles, setRuleProfiles] = useState<AttendanceRuleProfile[]>([]);
+  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [isAdminUser, setIsAdminUser] = useState<boolean>(false);
+  const [savingRules, setSavingRules] = useState<boolean>(false);
+  const [recalculating, setRecalculating] = useState<boolean>(false);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [shRes, empRes] = await Promise.all([
+      const [shRes, empRes, rulesRes] = await Promise.all([
         fetch('/api/people/shifts', { cache: 'no-store' }),
         fetch('/api/people/employees', { cache: 'no-store' }),
+        fetch('/api/people/attendance/rules', { cache: 'no-store' }),
       ]);
       const shData = await shRes.json();
       const empData = await empRes.json();
+      const rulesData = rulesRes.ok ? await rulesRes.json().catch(() => null) : null;
 
       if (!shRes.ok) throw new Error(shData.error || 'Failed to load shifts');
       if (!empRes.ok) throw new Error(empData.error || 'Failed to load employees');
 
       const loadedShifts: ShiftItem[] = Array.isArray(shData.shifts) ? shData.shifts : [];
       setShifts(loadedShifts);
+      setIsAdminUser(Boolean(shData.isAdmin));
       if (!targetShiftId && loadedShifts.length > 0) {
         const firstActive = loadedShifts.find((s) => s.is_active) || loadedShifts[0];
         if (firstActive) setTargetShiftId(firstActive.id);
@@ -100,6 +128,13 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated }: ShiftConfigDra
         ? empData.employees.filter((e: EmployeeSimple) => !e.is_attendance_exempt && e.employment_status === 'Active')
         : [];
       setEmployees(loadedEmps);
+
+      if (rulesData && rulesData.settings && Array.isArray(rulesData.profiles)) {
+        setRulesSettings(rulesData.settings);
+        setRuleProfiles(rulesData.profiles);
+        setDepartments(Array.isArray(rulesData.departments) ? rulesData.departments : []);
+        if (typeof rulesData.isAdmin === 'boolean') setIsAdminUser(rulesData.isAdmin);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
       setMessage({
@@ -250,6 +285,102 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated }: ShiftConfigDra
     }
   };
 
+  const updateProfileField = (
+    code: string,
+    field: 'half_day_min_minutes' | 'full_day_min_minutes' | 'overtime_1_5p_min_minutes' | 'overtime_2p_min_minutes',
+    hoursValue: string
+  ) => {
+    const parsed = parseFloat(hoursValue);
+    const mins = Number.isFinite(parsed) ? Math.max(0, Math.round(parsed * 60)) : 0;
+    setRuleProfiles((prev) =>
+      prev.map((p) => (p.code === code ? { ...p, [field]: mins } : p))
+    );
+  };
+
+  const toggleDeptForProfile = (targetCode: string, dept: DepartmentOption) => {
+    setRuleProfiles((prev) =>
+      prev.map((p) => {
+        const names = (p.department_names || []).filter(
+          (n) => n.toLowerCase() !== dept.name.toLowerCase()
+        );
+        const ids = (p.department_ids || []).filter((id) => id !== dept.id);
+        if (p.code === targetCode) {
+          return {
+            ...p,
+            department_names: [...names, dept.name].sort(),
+            department_ids: [...ids, dept.id],
+          };
+        }
+        return { ...p, department_names: names, department_ids: ids };
+      })
+    );
+  };
+
+  const handleSaveRules = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rulesSettings || !isAdminUser) return;
+    setSavingRules(true);
+    setMessage(null);
+    try {
+      const res = await fetch('/api/people/attendance/rules', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          settings: rulesSettings,
+          profiles: ruleProfiles,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save rules');
+      if (data.settings) setRulesSettings(data.settings);
+      if (Array.isArray(data.profiles)) setRuleProfiles(data.profiles);
+      setMessage({ type: 'success', text: t('people.attendance.shiftDrawer.rules.savedRules') });
+      onUpdated?.();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      setMessage({
+        type: 'error',
+        text: t('people.attendance.shiftDrawer.rules.saveRulesFailed', { error: msg }),
+      });
+    } finally {
+      setSavingRules(false);
+    }
+  };
+
+  const handleRecalculateMonth = async () => {
+    if (!isAdminUser) return;
+    setRecalculating(true);
+    setMessage(null);
+    try {
+      const res = await fetch('/api/people/attendance/rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month: effectiveMonth }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Recalculation failed');
+      const r = data.recalculation || {};
+      setMessage({
+        type: 'success',
+        text: t('people.attendance.shiftDrawer.rules.recalcSuccess', {
+          month: effectiveMonth,
+          updated: r.updated_count ?? 0,
+          inserted: r.inserted_count ?? 0,
+          skipped: r.skipped_override_count ?? 0,
+        }),
+      });
+      onUpdated?.();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      setMessage({
+        type: 'error',
+        text: t('people.attendance.shiftDrawer.rules.recalcFailed', { error: msg }),
+      });
+    } finally {
+      setRecalculating(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -329,6 +460,20 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated }: ShiftConfigDra
           >
             <Users className="h-3.5 w-3.5" />
             {t('people.attendance.shiftDrawer.assignTab')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'rules'}
+            onClick={() => setActiveTab('rules')}
+            className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 ${
+              activeTab === 'rules'
+                ? 'border-amber-600 text-amber-800'
+                : 'border-transparent text-stone-500 hover:text-stone-700'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            {t('people.attendance.shiftDrawer.rulesTab')}
           </button>
         </div>
 
@@ -689,6 +834,278 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated }: ShiftConfigDra
                 </Button>
               </div>
             </div>
+          )}
+
+          {activeTab === 'rules' && rulesSettings && (
+            <form onSubmit={handleSaveRules} className="space-y-4">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-1">
+                <div className="font-bold text-amber-950 flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-amber-700" />
+                  <span>{t('people.attendance.shiftDrawer.rules.title')}</span>
+                </div>
+                <p className="text-[11px] text-amber-900">
+                  {t('people.attendance.shiftDrawer.rules.subtitle')}
+                </p>
+                <p className="text-[10px] text-amber-800 font-semibold">
+                  {t('people.attendance.shiftDrawer.rules.overtimeSafetyNote')}
+                </p>
+              </div>
+
+              {!isAdminUser && (
+                <div className="rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-[11px] text-stone-600">
+                  {t('people.attendance.shiftDrawer.rules.adminOnlyNotice')}
+                </div>
+              )}
+
+              {/* Global Grace Period */}
+              <div className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-1.5">
+                <label htmlFor="rules-grace-minutes" className="block font-bold text-stone-900">
+                  {t('people.attendance.shiftDrawer.rules.globalGraceLabel')}
+                </label>
+                <input
+                  id="rules-grace-minutes"
+                  type="number"
+                  min={0}
+                  max={120}
+                  disabled={!isAdminUser}
+                  value={rulesSettings.grace_minutes}
+                  onChange={(e) =>
+                    setRulesSettings((prev) =>
+                      prev
+                        ? { ...prev, grace_minutes: Math.max(0, Math.min(120, parseInt(e.target.value, 10) || 0)) }
+                        : prev
+                    )
+                  }
+                  className="w-32 rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-mono text-stone-900 focus:border-amber-500 focus:outline-none disabled:bg-stone-100"
+                />
+                <p className="text-[11px] text-stone-500">
+                  {t('people.attendance.shiftDrawer.rules.globalGraceHint')}
+                </p>
+              </div>
+
+              {/* Rule Profiles (Standard 12h & Cultural 6h) */}
+              {ruleProfiles.map((prof) => {
+                const eff = getEffectiveThresholds(prof, rulesSettings.grace_minutes);
+                const profTitle = locale === 'hi' ? prof.label_hi || prof.label : prof.label;
+                return (
+                  <div
+                    key={prof.code}
+                    className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-bold text-stone-900">{profTitle}</h4>
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200">
+                        {String(prof.default_shift_start).slice(0, 5)} – {String(prof.default_shift_end).slice(0, 5)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-stone-600 mb-1">
+                          {t('people.attendance.shiftDrawer.rules.halfDayCutoff')}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0.5"
+                          max="24"
+                          disabled={!isAdminUser}
+                          value={Number((prof.half_day_min_minutes / 60).toFixed(2))}
+                          onChange={(e) => updateProfileField(prof.code, 'half_day_min_minutes', e.target.value)}
+                          className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 font-mono text-stone-900 focus:border-amber-500 focus:outline-none disabled:bg-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-stone-600 mb-1">
+                          {t('people.attendance.shiftDrawer.rules.fullDayCutoff')}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="1"
+                          max="24"
+                          disabled={!isAdminUser}
+                          value={Number((prof.full_day_min_minutes / 60).toFixed(2))}
+                          onChange={(e) => updateProfileField(prof.code, 'full_day_min_minutes', e.target.value)}
+                          className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 font-mono text-stone-900 focus:border-amber-500 focus:outline-none disabled:bg-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-stone-600 mb-1">
+                          {t('people.attendance.shiftDrawer.rules.ot15Cutoff')}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="1"
+                          max="36"
+                          disabled={!isAdminUser}
+                          value={Number((prof.overtime_1_5p_min_minutes / 60).toFixed(2))}
+                          onChange={(e) => updateProfileField(prof.code, 'overtime_1_5p_min_minutes', e.target.value)}
+                          className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 font-mono text-stone-900 focus:border-amber-500 focus:outline-none disabled:bg-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-stone-600 mb-1">
+                          {t('people.attendance.shiftDrawer.rules.ot20Cutoff')}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="1"
+                          max="48"
+                          disabled={!isAdminUser}
+                          value={Number((prof.overtime_2p_min_minutes / 60).toFixed(2))}
+                          onChange={(e) => updateProfileField(prof.code, 'overtime_2p_min_minutes', e.target.value)}
+                          className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 font-mono text-stone-900 focus:border-amber-500 focus:outline-none disabled:bg-stone-100"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-stone-50 border border-stone-200 px-2.5 py-2 text-[11px] font-medium text-stone-700">
+                      {t('people.attendance.shiftDrawer.rules.livePreview', {
+                        grace: rulesSettings.grace_minutes,
+                        hd: formatMinutesCompact(eff.halfDayMin),
+                        fd: formatMinutesCompact(eff.fullDayMin),
+                        ot15: formatMinutesCompact(eff.overtime15pMin),
+                        ot20: formatMinutesCompact(eff.overtime2pMin),
+                      })}
+                    </div>
+
+                    {departments.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="block text-[10px] font-semibold text-stone-500 uppercase tracking-wide">
+                          {t('people.attendance.shiftDrawer.rules.departmentsLabel')}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {departments.map((dept) => {
+                            const mapped = (prof.department_names || []).some(
+                              (n) => n.toLowerCase() === dept.name.toLowerCase()
+                            );
+                            return (
+                              <button
+                                key={dept.id}
+                                type="button"
+                                disabled={!isAdminUser}
+                                onClick={() => toggleDeptForProfile(prof.code, dept)}
+                                className={`px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer disabled:cursor-default ${
+                                  mapped
+                                    ? 'bg-amber-100 text-amber-950 border-amber-300'
+                                    : 'bg-stone-50 text-stone-500 border-stone-200 hover:bg-stone-100'
+                                }`}
+                              >
+                                {getLocalizedMasterName(dept, locale)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Housekeeping Contractor Daily Cap */}
+              <div className="rounded-xl border border-stone-200 bg-white p-3.5 space-y-3">
+                <div>
+                  <h4 className="font-bold text-stone-900">
+                    {t('people.attendance.shiftDrawer.rules.housekeepingTitle')}
+                  </h4>
+                  <p className="text-[11px] text-stone-500">
+                    {t('people.attendance.shiftDrawer.rules.housekeepingSubtitle')}
+                  </p>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={!isAdminUser}
+                    checked={rulesSettings.housekeeping_cap_enabled}
+                    onChange={(e) =>
+                      setRulesSettings((prev) =>
+                        prev ? { ...prev, housekeeping_cap_enabled: e.target.checked } : prev
+                      )
+                    }
+                    className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
+                  />
+                  <span className="font-medium text-stone-800">
+                    {t('people.attendance.shiftDrawer.rules.capEnabled')}
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="hk-cap-value" className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      {t('people.attendance.shiftDrawer.rules.capValue')}
+                    </label>
+                    <input
+                      id="hk-cap-value"
+                      type="number"
+                      step="0.5"
+                      min="0.5"
+                      max="100"
+                      disabled={!isAdminUser}
+                      value={rulesSettings.housekeeping_daily_payable_cap}
+                      onChange={(e) =>
+                        setRulesSettings((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                housekeeping_daily_payable_cap: Math.max(0.5, parseFloat(e.target.value) || 8.0),
+                              }
+                            : prev
+                        )
+                      }
+                      className="w-full rounded-lg border border-stone-300 px-3 py-1.5 font-mono text-stone-900 focus:border-amber-500 focus:outline-none disabled:bg-stone-100"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="hk-cap-date" className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      {t('people.attendance.shiftDrawer.rules.capEffectiveFrom')}
+                    </label>
+                    <input
+                      id="hk-cap-date"
+                      type="date"
+                      disabled={!isAdminUser}
+                      value={rulesSettings.housekeeping_cap_effective_from}
+                      onChange={(e) =>
+                        setRulesSettings((prev) =>
+                          prev ? { ...prev, housekeeping_cap_effective_from: e.target.value } : prev
+                        )
+                      }
+                      className="w-full rounded-lg border border-stone-300 px-3 py-1.5 font-mono text-stone-900 focus:border-amber-500 focus:outline-none disabled:bg-stone-100"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {isAdminUser && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={recalculating || effectiveMonth < '2026-12'}
+                      onClick={handleRecalculateMonth}
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${recalculating ? 'animate-spin' : ''}`} />
+                      {recalculating
+                        ? t('people.attendance.shiftDrawer.rules.recalculating')
+                        : t('people.attendance.shiftDrawer.rules.recalcButton', { month: effectiveMonth })}
+                    </Button>
+                    <Button type="submit" variant="amber" size="sm" disabled={savingRules}>
+                      {savingRules
+                        ? t('people.attendance.shiftDrawer.rules.savingRules')
+                        : t('people.attendance.shiftDrawer.rules.saveRules')}
+                    </Button>
+                  </div>
+                  <p className="text-[10px] text-stone-500">
+                    {t('people.attendance.shiftDrawer.rules.recalcNote')}
+                  </p>
+                </div>
+              )}
+            </form>
           )}
         </div>
       </div>

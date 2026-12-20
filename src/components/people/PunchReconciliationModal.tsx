@@ -23,6 +23,8 @@ import {
   type MasterAttendanceLike,
 } from '@/lib/attendance/punch-reconciliation';
 import { formatShortCalendarDate } from '@/lib/sales/petpooja-completeness';
+import { getTodayBusinessDate } from '@/lib/utils';
+import { PUNCH_FIRST_CUTOVER_DATE } from '@/lib/attendance/payable-rules';
 import {
   X,
   ChevronLeft,
@@ -73,7 +75,7 @@ const CREDIT_PRESETS = [
   { key: 'fd_1', status: 'FD', mult: 1.0, labelKey: 'people.attendance.reconcile.presets.fd' },
   { key: 'hd_05', status: 'HD', mult: 0.5, labelKey: 'people.attendance.reconcile.presets.hd' },
   { key: 'abs_0', status: 'Absent', mult: 0.0, labelKey: 'people.attendance.reconcile.presets.absent' },
-  { key: 'ext_15', status: 'FD', mult: 1.5, labelKey: 'people.attendance.reconcile.presets.extended15' },
+  { key: 'ext_15', status: '1.5P', mult: 1.5, labelKey: 'people.attendance.reconcile.presets.extended15' },
   { key: 'dbl_2', status: '2P', mult: 2.0, labelKey: 'people.attendance.reconcile.presets.double2p' },
   { key: 'wo_0', status: 'Weekly Off', mult: 0.0, labelKey: 'people.attendance.reconcile.presets.weeklyOff' },
   { key: 'lv_0', status: 'Leave', mult: 0.0, labelKey: 'people.attendance.reconcile.presets.leave' },
@@ -84,7 +86,7 @@ function presetKeyFromRecord(status?: string | null, mult?: number | null): stri
   if (status === 'Weekly Off') return 'wo_0';
   if (status === 'Leave') return 'lv_0';
   if (status === '2P' || ((status === 'FD' || status === 'Present') && m >= 1.9)) return 'dbl_2';
-  if ((status === 'FD' || status === 'Present') && Math.abs(m - 1.5) < 0.05) return 'ext_15';
+  if (status === '1.5P' || ((status === 'FD' || status === 'Present') && Math.abs(m - 1.5) < 0.05)) return 'ext_15';
   if (status === 'FD' || status === 'Present') return 'fd_1';
   if (status === 'HD' || status === 'Half Day') return 'hd_05';
   return 'abs_0';
@@ -275,9 +277,12 @@ export function PunchReconciliationModal({
   const selectedDayEval = useMemo(() => {
     const master: MasterAttendanceLike | null = baseAttendanceMap[modalDate] || null;
     const cfg = dayConfigs[modalDate];
+    const isPunchFirst = modalDate >= PUNCH_FIRST_CUTOVER_DATE;
     return evaluateEmployeeDayDiscrepancies({
       targetDate: modalDate,
       punchesByDate,
+      referenceDate: isPunchFirst ? getTodayBusinessDate() : undefined,
+      suppressMasterMismatch: isPunchFirst,
       masterRecord: master
         ? { ...master, ignore_break_gap: cfg?.ignoreBreakGap ?? master.ignore_break_gap }
         : cfg
@@ -1092,6 +1097,72 @@ export function PunchReconciliationModal({
                                   to: formatShortCalendarDate(mv.toDate, shortLocale),
                                 })}
                               </Button>
+                            );
+                          }
+                          if (iss.code === 'POTENTIAL_1_5P' || iss.code === 'POTENTIAL_2P') {
+                            return (
+                              <div key={`ot-${idx}`} className="flex flex-wrap items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setTouchedDates((prev) => Array.from(new Set([...prev, modalDate])).sort());
+                                    setDayConfigs((prev) => ({
+                                      ...prev,
+                                      [modalDate]: {
+                                        status: '1.5P',
+                                        shiftMultiplier: 1.5,
+                                        ignoreBreakGap: prev[modalDate]?.ignoreBreakGap ?? false,
+                                      },
+                                    }));
+                                    setReason(t('people.attendance.reconcile.overtimeReview.reason15p'));
+                                  }}
+                                  className="h-7 text-[11px] bg-indigo-50 border-indigo-300 text-indigo-900 hover:bg-indigo-100 font-semibold"
+                                >
+                                  {t('people.attendance.reconcile.quickFix.approve15p')}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setTouchedDates((prev) => Array.from(new Set([...prev, modalDate])).sort());
+                                    setDayConfigs((prev) => ({
+                                      ...prev,
+                                      [modalDate]: {
+                                        status: '2P',
+                                        shiftMultiplier: 2.0,
+                                        ignoreBreakGap: prev[modalDate]?.ignoreBreakGap ?? false,
+                                      },
+                                    }));
+                                    setReason(t('people.attendance.reconcile.overtimeReview.reason2p'));
+                                  }}
+                                  className="h-7 text-[11px] bg-purple-50 border-purple-300 text-purple-900 hover:bg-purple-100 font-semibold"
+                                >
+                                  {t('people.attendance.reconcile.quickFix.approve2p')}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setTouchedDates((prev) => Array.from(new Set([...prev, modalDate])).sort());
+                                    setDayConfigs((prev) => ({
+                                      ...prev,
+                                      [modalDate]: {
+                                        status: 'FD',
+                                        shiftMultiplier: 1.0,
+                                        ignoreBreakGap: prev[modalDate]?.ignoreBreakGap ?? false,
+                                      },
+                                    }));
+                                    setReason(t('people.attendance.reconcile.overtimeReview.reasonKeep1p'));
+                                  }}
+                                  className="h-7 text-[11px] bg-white border-emerald-300 text-emerald-900 hover:bg-emerald-50 font-semibold"
+                                >
+                                  {t('people.attendance.reconcile.quickFix.keep1p')}
+                                </Button>
+                              </div>
                             );
                           }
                           if (iss.code === 'LONG_BREAK') {

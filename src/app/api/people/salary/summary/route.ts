@@ -3,7 +3,12 @@ import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
 import { hasPermission } from '@/lib/rbac';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTodayBusinessDate } from '@/lib/utils';
-import { fetchAllRows, getNextMonthString } from '@/lib/salary-engine';
+import { fetchAllRows, getNextMonthString, getDaysInSalaryMonth } from '@/lib/salary-engine';
+import {
+  computeHousekeepingCapSummary,
+  isHousekeepingDepartment,
+  loadAttendancePolicyBundle,
+} from '@/lib/attendance/payable-rules';
 
 type PdfGroupKey =
   | 'Management Staff'
@@ -145,8 +150,11 @@ export async function GET(request: NextRequest) {
     const months = buildMonthList(fromMonth, toMonth);
     const admin = createAdminClient();
 
-    // 1. Fetch summary periods in range, employee metadata, and all-time balances (paginated >1,000 rows)
-    const [periodRows, emps, allPeriods, allPayments] = await Promise.all([
+    const fromStartDate = `${fromMonth}-01`;
+    const toEndDate = `${toMonth}-${String(getDaysInSalaryMonth(toMonth)).padStart(2, '0')}`;
+
+    // 1. Fetch summary periods in range, employee metadata, all-time balances, housekeeping attendance & policy (paginated >1,000 rows)
+    const [periodRows, emps, allPeriods, allPayments, hkAttRows, policyBundle] = await Promise.all([
       fetchAllRows<any>(() =>
         admin
           .from('employee_salary_summary')
@@ -177,6 +185,16 @@ export async function GET(request: NextRequest) {
           .select('employee_id, unallocated_advance')
           .order('id', { ascending: true })
       ),
+      fetchAllRows<{ employee_id: string; business_date: string; shift_multiplier: number | string | null }>(() =>
+        admin
+          .from('attendance')
+          .select('employee_id, business_date, shift_multiplier')
+          .gte('business_date', fromStartDate)
+          .lte('business_date', toEndDate)
+          .order('business_date', { ascending: true })
+          .order('id', { ascending: true })
+      ),
+      loadAttendancePolicyBundle(admin),
     ]);
 
     const empMap = new Map<string, any>();
@@ -360,6 +378,26 @@ export async function GET(request: NextRequest) {
 
     const grandTotal = accumulateTotals(emptyTotals(months), allEntries, months);
 
+    // Compute Housekeeping Contractor daily payable cap summary (<= 2026-12-20 uncapped, >= 2026-12-21 capped)
+    const hkEmpIds = new Set<string>();
+    for (const e of emps || []) {
+      const deptObj = e.department ? (Array.isArray(e.department) ? e.department[0] : e.department) : null;
+      if (!e.is_contractor_aggregate && isHousekeepingDepartment(deptObj?.name)) {
+        hkEmpIds.add(e.id);
+      }
+    }
+    const hkCapRecords = (hkAttRows || [])
+      .filter((r) => hkEmpIds.has(r.employee_id))
+      .map((r) => ({
+        business_date: String(r.business_date).slice(0, 10),
+        shift_multiplier: Number(r.shift_multiplier ?? 0),
+        is_housekeeping: true,
+      }));
+    const housekeepingCap = computeHousekeepingCapSummary({
+      records: hkCapRecords,
+      settings: policyBundle.settings,
+    });
+
     return NextResponse.json({
       from_month: fromMonth,
       to_month: toMonth,
@@ -367,6 +405,7 @@ export async function GET(request: NextRequest) {
       total_rows: allEntries.length,
       groups,
       grand_total: grandTotal,
+      housekeeping_cap: housekeepingCap,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Failed to compute salary summary.' }, { status: 500 });

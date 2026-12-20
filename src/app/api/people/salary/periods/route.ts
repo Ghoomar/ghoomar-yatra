@@ -7,7 +7,13 @@ import {
   fetchAllRows,
   syncMonthAttendanceToPeriods,
   calculateEmployeeSalaryPeriod,
+  getDaysInSalaryMonth,
 } from '@/lib/salary-engine';
+import {
+  computeHousekeepingCapSummary,
+  isHousekeepingDepartment,
+  loadAttendancePolicyBundle,
+} from '@/lib/attendance/payable-rules';
 
 export async function GET(request: NextRequest) {
   try {
@@ -73,10 +79,51 @@ export async function GET(request: NextRequest) {
     const netEarned = summaryRows.reduce((sum, r) => sum + (Number(r.net_earned_salary) || 0), 0);
     const totalDeductions = summaryRows.reduce((sum, r) => sum + (Number(r.total_deductions) || 0), 0);
 
+    let housekeepingCap = null;
+    if (salaryMonth && /^\d{4}-\d{2}$/.test(salaryMonth) && !employeeId) {
+      const monthStart = `${salaryMonth}-01`;
+      const monthEnd = `${salaryMonth}-${String(getDaysInSalaryMonth(salaryMonth)).padStart(2, '0')}`;
+      const [hkEmps, hkAttRows, policyBundle] = await Promise.all([
+        fetchAllRows<any>(() =>
+          admin
+            .from('employees')
+            .select('id, is_contractor_aggregate, department:departments(name)')
+            .eq('is_contractor_aggregate', false)
+            .order('id', { ascending: true })
+        ),
+        fetchAllRows<{ employee_id: string; business_date: string; shift_multiplier: number | string | null }>(() =>
+          admin
+            .from('attendance')
+            .select('employee_id, business_date, shift_multiplier')
+            .gte('business_date', monthStart)
+            .lte('business_date', monthEnd)
+            .order('business_date', { ascending: true })
+            .order('id', { ascending: true })
+        ),
+        loadAttendancePolicyBundle(admin),
+      ]);
+      const hkEmpIds = new Set<string>();
+      for (const e of hkEmps || []) {
+        const deptObj = Array.isArray(e.department) ? e.department[0] : e.department;
+        if (isHousekeepingDepartment(deptObj?.name)) hkEmpIds.add(e.id);
+      }
+      housekeepingCap = computeHousekeepingCapSummary({
+        records: (hkAttRows || [])
+          .filter((r) => hkEmpIds.has(r.employee_id))
+          .map((r) => ({
+            business_date: String(r.business_date).slice(0, 10),
+            shift_multiplier: Number(r.shift_multiplier ?? 0),
+            is_housekeeping: true,
+          })),
+        settings: policyBundle.settings,
+      });
+    }
+
     return NextResponse.json({
       salaryMonth,
       callerRole: caller.roleName,
       isAdmin: caller.isAdmin,
+      housekeepingCap,
       summary: {
         totalDue: Math.round(totalDue * 100) / 100,
         totalGiven: Math.round(totalGiven * 100) / 100,

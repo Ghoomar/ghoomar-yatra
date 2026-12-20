@@ -36,7 +36,7 @@ interface AttendanceOverrideModalProps {
   onSaved: () => void;
 }
 
-const OVERRIDE_STATUSES = ['FD', 'HD', 'Absent', '2P', 'Weekly Off', 'Leave'] as const;
+const OVERRIDE_STATUSES = ['FD', 'HD', 'Absent', '1.5P', '2P', 'Weekly Off', 'Leave'] as const;
 
 export function AttendanceOverrideModal({
   isOpen,
@@ -77,8 +77,10 @@ function AttendanceOverrideModalInner({
   t: (path: string, params?: Record<string, string | number | null | undefined>) => string;
 }) {
   const normalizedStatus =
-    row.status === '2P' || ((row.status === 'FD' || row.status === 'Present') && Number(row.shift_multiplier) >= 2)
+    row.status === '2P' || ((row.status === 'FD' || row.status === 'Present') && Number(row.shift_multiplier) >= 1.9)
       ? '2P'
+      : row.status === '1.5P' || ((row.status === 'FD' || row.status === 'Present') && Number(row.shift_multiplier) >= 1.45)
+      ? '1.5P'
       : row.status === 'Present'
       ? 'FD'
       : row.status === 'Half Day'

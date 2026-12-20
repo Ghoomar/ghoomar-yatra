@@ -61,8 +61,9 @@ export async function GET(request: NextRequest) {
         .select('report_type, covered_through_date'),
       admin
         .from('attendance_punch_batches')
-        .select('covered_dates')
+        .select('id, file_name, date_from, date_to, covered_dates, employee_count, punch_count, inserted_count, created_at')
         .order('date_to', { ascending: false })
+        .order('created_at', { ascending: false })
         .limit(200),
     ]);
 
@@ -103,14 +104,40 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Deduplicate attendance batches by business_date keeping the latest (already ordered by created_at DESC)
+    // Deduplicate attendance batches by business_date:
+    // Daily Punch Report (attendance_punch_batches.covered_dates) is now the authoritative source
+    // for ATT completeness in the 5/5 Unified Calendar. Legacy attendance_import_batches are kept
+    // only as fallback for dates that do not yet have a Daily Punch Report batch.
     const monthAttMap = new Map<string, any>();
+    const coveredPunchDates: string[] = [];
+    for (const pb of punchBatchesRes.data || []) {
+      const covered = Array.isArray(pb.covered_dates) ? pb.covered_dates : [];
+      for (const rawD of covered) {
+        const d = String(rawD || '').slice(0, 10);
+        if (!d) continue;
+        coveredPunchDates.push(d);
+        datesByReport.ATTENDANCE.push(d);
+        if (d >= monthStart && d <= monthEnd && !monthAttMap.has(d)) {
+          monthAttMap.set(d, {
+            id: pb.id,
+            business_date: d,
+            file_name: pb.file_name,
+            record_count: pb.punch_count ?? pb.employee_count ?? 0,
+            mapped_count: pb.employee_count ?? 0,
+            source: 'daily_punch_report',
+            created_at: pb.created_at,
+          });
+        }
+      }
+    }
     for (const a of allAtt) {
       const d = a.business_date ? String(a.business_date).slice(0, 10) : '';
       if (!d) continue;
-      datesByReport.ATTENDANCE.push(d);
+      if (!datesByReport.ATTENDANCE.includes(d)) {
+        datesByReport.ATTENDANCE.push(d);
+      }
       if (d >= monthStart && d <= monthEnd && !monthAttMap.has(d)) {
-        monthAttMap.set(d, { ...a, business_date: d });
+        monthAttMap.set(d, { ...a, business_date: d, source: 'attendance_master_legacy' });
       }
     }
 
@@ -132,12 +159,6 @@ export async function GET(request: NextRequest) {
       minSalesPast
     );
 
-    const coveredPunchDates: string[] = [];
-    for (const pb of punchBatchesRes.data || []) {
-      if (Array.isArray(pb.covered_dates)) {
-        for (const d of pb.covered_dates) coveredPunchDates.push(String(d).slice(0, 10));
-      }
-    }
     const punchCatchUp = computePunchReportCatchUp(coveredPunchDates, todayStr, minSalesPast);
 
     return NextResponse.json({
