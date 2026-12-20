@@ -123,7 +123,9 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: settingsErr.message }, { status: 500 });
     }
 
-    // Resolve department_names from department_ids when IDs are supplied
+    // Resolve department_names from department_ids when IDs are supplied, and
+    // enforce disjoint department ownership across profiles (non-standard profiles take precedence
+    // if a direct API caller sends duplicates, preventing standard_12h from shadowing cultural_6h).
     const { data: allDepts } = await admin.from('departments').select('id, name');
     const deptNameById = new Map<string, string>();
     const deptIdByLowerName = new Map<string, string>();
@@ -132,18 +134,50 @@ export async function PUT(request: NextRequest) {
       deptIdByLowerName.set(String(d.name).trim().toLowerCase(), d.id);
     }
 
-    for (const p of bundle.profiles) {
-      if (!p.code) continue;
-      let deptIds = p.department_ids || [];
-      let deptNames = p.department_names || [];
-      if (deptIds.length > 0) {
-        deptNames = deptIds.map((id) => deptNameById.get(id) || '').filter(Boolean);
-      } else if (deptNames.length > 0) {
-        deptIds = deptNames
-          .map((n) => deptIdByLowerName.get(n.toLowerCase()) || '')
-          .filter(Boolean);
-      }
+    const claimedDeptIds = new Set<string>();
+    const claimedDeptNames = new Set<string>();
+    const resolvedProfiles = bundle.profiles
+      .filter((p) => Boolean(p.code))
+      .map((p) => {
+        let deptIds = p.department_ids || [];
+        let deptNames = p.department_names || [];
+        if (deptIds.length > 0) {
+          deptNames = deptIds.map((id) => deptNameById.get(id) || '').filter(Boolean);
+        } else if (deptNames.length > 0) {
+          deptIds = deptNames
+            .map((n) => deptIdByLowerName.get(n.toLowerCase()) || '')
+            .filter(Boolean);
+        }
+        return { ...p, department_ids: deptIds, department_names: deptNames };
+      });
 
+    // Claim specialized profiles first (reverse display_order) so cultural_6h wins over standard_12h
+    for (const p of [...resolvedProfiles].sort(
+      (a, b) => Number(b.display_order ?? 1) - Number(a.display_order ?? 1)
+    )) {
+      const uniqueIds: string[] = [];
+      const uniqueNames: string[] = [];
+      for (const id of p.department_ids) {
+        if (claimedDeptIds.has(id)) continue;
+        claimedDeptIds.add(id);
+        uniqueIds.push(id);
+        const mappedName = deptNameById.get(id);
+        if (mappedName) claimedDeptNames.add(mappedName.toLowerCase());
+      }
+      for (const n of p.department_names) {
+        const lower = n.toLowerCase();
+        if (claimedDeptNames.has(lower)) continue;
+        claimedDeptNames.add(lower);
+        uniqueNames.push(n);
+      }
+      p.department_ids = uniqueIds;
+      p.department_names =
+        uniqueIds.length > 0
+          ? uniqueIds.map((id) => deptNameById.get(id) || '').filter(Boolean)
+          : uniqueNames;
+    }
+
+    for (const p of resolvedProfiles) {
       const { error: profErr } = await admin.from('attendance_rule_profiles').upsert(
         {
           code: p.code,
@@ -156,8 +190,8 @@ export async function PUT(request: NextRequest) {
           full_day_min_minutes: p.full_day_min_minutes,
           overtime_1_5p_min_minutes: p.overtime_1_5p_min_minutes,
           overtime_2p_min_minutes: p.overtime_2p_min_minutes,
-          department_names: deptNames,
-          department_ids: deptIds,
+          department_names: p.department_names,
+          department_ids: p.department_ids,
           display_order: p.display_order ?? 1,
           updated_by: caller.user.id,
           updated_at: nowIso,

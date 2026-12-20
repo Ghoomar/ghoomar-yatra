@@ -66,7 +66,7 @@
     "title": "Upload Petpooja Attendance",
     "subtitle": "Import single-day or multi-day biometric attendance exports (.xlsx, .xls, .csv) — manual admin overrides are always preserved",
     "dropzoneText": "Drag and drop one or more Petpooja attendance files here, or click to browse",
-    "dropzoneHint": "Supports single-day & multi-day Attendance Master exports (.xlsx, .xls, .csv)",
+    "dropzoneHint": "Primary: Daily Punch Report (.xlsx, .xls, .csv) · Legacy Attendance Master also supported (optional)",
     "uploadButton": "Upload & Import",
     "uploading": "Importing Biometric Data...",
     "uploadSingle": "Upload 1 File",

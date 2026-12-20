@@ -71,6 +71,7 @@ export interface ComputedShiftMetrics {
   isOddPunchCount: boolean;
   suggestedStatus: 'FD' | 'HD' | 'Absent';
   suggestedMultiplier: number;
+  suggestedOvertimeFlag?: 'POTENTIAL_1_5P' | 'POTENTIAL_2P' | null;
 }
 
 export interface DiscrepancyEvaluation {
@@ -150,7 +151,11 @@ export function sortPunchesChronologically<T extends { effective_punch_at: strin
  */
 export function computeShiftMetricsFromPunches(
   dayPunches: readonly PunchEventRecord[],
-  options?: { ignoreBreakGap?: boolean }
+  options?: {
+    ignoreBreakGap?: boolean;
+    profile?: AttendanceRuleProfile | null;
+    graceMinutes?: number;
+  }
 ): ComputedShiftMetrics {
   const active = sortPunchesChronologically(
     dayPunches.filter((p) => p.punch_status === 'active')
@@ -212,17 +217,34 @@ export function computeShiftMetricsFromPunches(
   const isOddPunchCount = active.length % 2 === 1;
   let suggestedStatus: 'FD' | 'HD' | 'Absent' = 'Absent';
   let suggestedMultiplier = 0.0;
+  let suggestedOvertimeFlag: 'POTENTIAL_1_5P' | 'POTENTIAL_2P' | null = null;
 
-  const evalMinutes = workingMinutes > 0 ? workingMinutes : spanMinutes;
-  if (evalMinutes >= 1080 && (active.length >= 2 || options?.ignoreBreakGap)) {
-    suggestedStatus = 'FD';
-    suggestedMultiplier = 2.0;
-  } else if (evalMinutes >= 420) {
-    suggestedStatus = 'FD';
-    suggestedMultiplier = 1.0;
-  } else if (evalMinutes >= 180) {
-    suggestedStatus = 'HD';
-    suggestedMultiplier = 0.5;
+  if (options?.profile) {
+    // Punch-first configurable rules mode:
+    // - Odd punches remain 0.0 (Pending Out / Needs Reconciliation) — never guess from spanMinutes.
+    // - 1.5P / 2P are NEVER auto-approved; always capped at FD (1.0) + review flag.
+    if (!isOddPunchCount || options.ignoreBreakGap) {
+      const tier = evaluatePayableTierFromMinutes(
+        workingMinutes,
+        options.profile,
+        options.graceMinutes ?? 20
+      );
+      suggestedStatus = tier.status;
+      suggestedMultiplier = tier.shiftMultiplier;
+      suggestedOvertimeFlag = tier.overtimeFlag;
+    }
+  } else {
+    const evalMinutes = workingMinutes > 0 ? workingMinutes : spanMinutes;
+    if (evalMinutes >= 1080 && (active.length >= 2 || options?.ignoreBreakGap)) {
+      suggestedStatus = 'FD';
+      suggestedMultiplier = 2.0;
+    } else if (evalMinutes >= 420) {
+      suggestedStatus = 'FD';
+      suggestedMultiplier = 1.0;
+    } else if (evalMinutes >= 180) {
+      suggestedStatus = 'HD';
+      suggestedMultiplier = 0.5;
+    }
   }
 
   return {
@@ -242,6 +264,7 @@ export function computeShiftMetricsFromPunches(
     isOddPunchCount,
     suggestedStatus,
     suggestedMultiplier,
+    suggestedOvertimeFlag,
   };
 }
 
@@ -275,7 +298,11 @@ export function evaluateEmployeeDayDiscrepancies(params: {
   const nextPunches = punchesByDate[nextDate] || [];
 
   const ignoreGap = Boolean(masterRecord?.ignore_break_gap);
-  const metrics = computeShiftMetricsFromPunches(dayPunches, { ignoreBreakGap: ignoreGap });
+  const metrics = computeShiftMetricsFromPunches(dayPunches, {
+    ignoreBreakGap: ignoreGap,
+    profile,
+    graceMinutes,
+  });
 
   const activeDay = sortPunchesChronologically(dayPunches.filter((p) => p.punch_status === 'active'));
   const activePrev = sortPunchesChronologically(prevPunches.filter((p) => p.punch_status === 'active'));

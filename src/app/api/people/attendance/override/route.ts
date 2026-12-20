@@ -136,6 +136,26 @@ export async function POST(request: NextRequest) {
     }
 
     const nowIso = new Date().toISOString();
+    const resolvedOvertimeReviewStatus: string | null =
+      body.overtime_review_status !== undefined
+        ? body.overtime_review_status
+        : existing?.overtime_flag && existing?.overtime_review_status === 'pending'
+        ? shiftMultiplier >= 1.9
+          ? 'approved_2p'
+          : shiftMultiplier >= 1.45
+          ? 'approved_1_5p'
+          : 'kept_1p'
+        : existing?.overtime_review_status ?? null;
+    const isFinalOtDecision =
+      resolvedOvertimeReviewStatus === 'approved_1_5p' ||
+      resolvedOvertimeReviewStatus === 'approved_2p' ||
+      resolvedOvertimeReviewStatus === 'kept_1p';
+    const shouldStampOtReviewer =
+      isFinalOtDecision &&
+      (resolvedOvertimeReviewStatus !== existing?.overtime_review_status ||
+        !existing?.overtime_reviewed_by ||
+        !existing?.overtime_reviewed_at);
+
     const upsertPayload = {
       employee_id: employeeId,
       business_date: businessDate,
@@ -161,24 +181,13 @@ export async function POST(request: NextRequest) {
       overridden_at: nowIso,
       scheduled_start_time: scheduledStartTime,
       arrival_delta_minutes: arrivalDeltaMinutes,
-      overtime_review_status:
-        body.overtime_review_status !== undefined
-          ? body.overtime_review_status
-          : existing?.overtime_flag && existing?.overtime_review_status === 'pending'
-          ? shiftMultiplier >= 1.9
-            ? 'approved_2p'
-            : shiftMultiplier >= 1.45
-            ? 'approved_1_5p'
-            : 'kept_1p'
-          : existing?.overtime_review_status ?? null,
-      overtime_reviewed_by:
-        existing?.overtime_flag && existing?.overtime_review_status === 'pending'
-          ? caller.user.id
-          : existing?.overtime_reviewed_by ?? null,
-      overtime_reviewed_at:
-        existing?.overtime_flag && existing?.overtime_review_status === 'pending'
-          ? nowIso
-          : existing?.overtime_reviewed_at ?? null,
+      overtime_review_status: resolvedOvertimeReviewStatus,
+      overtime_reviewed_by: shouldStampOtReviewer
+        ? caller.user.id
+        : existing?.overtime_reviewed_by ?? null,
+      overtime_reviewed_at: shouldStampOtReviewer
+        ? nowIso
+        : existing?.overtime_reviewed_at ?? null,
       attendance_state: 'complete',
       updated_at: nowIso,
     };

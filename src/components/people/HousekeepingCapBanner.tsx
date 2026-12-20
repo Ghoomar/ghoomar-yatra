@@ -29,7 +29,6 @@ export function HousekeepingCapBanner({
 
   const effLabel = formatShortCalendarDate(summary.effectiveFrom, shortLocale) || summary.effectiveFrom;
   const hasCappedDays = summary.cappedDayCount > 0;
-  const showDailyRows = summary.days.filter((d) => d.isCapActive || d.actualDays > summary.dailyCap);
 
   return (
     <div
@@ -130,7 +129,7 @@ export function HousekeepingCapBanner({
               </tr>
             </thead>
             <tbody className="divide-y divide-black/5">
-              {(showDailyRows.length > 0 ? summary.days : summary.days).map((d) => (
+              {summary.days.map((d) => (
                 <tr key={d.date} className={d.isCapped ? 'bg-amber-100/70 font-semibold' : ''}>
                   <td className="py-1 pr-3 font-mono">{d.date}</td>
                   <td className="py-1 pr-3 text-right font-mono">{d.workerCount}</td>

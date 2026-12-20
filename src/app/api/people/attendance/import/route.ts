@@ -223,16 +223,22 @@ export async function POST(request: NextRequest) {
       // Automatically recalculate untouched non-overridden attendance rows for imported Dec+ dates
       // (heals midday 'On Shift' rows as soon as evening punch-out arrives; never touches pre-Dec or Admin overrides).
       let recalculation: any = null;
+      let recalculationError: string | null = null;
       const salarySyncResults: any[] = [];
       const decDates = parsedPunch.coveredDates.filter((d) => d >= '2026-12-01').sort();
       if (decDates.length > 0) {
-        const { data: recalcRes } = await admin.rpc('fn_recalculate_punch_first_attendance', {
+        const { data: recalcRes, error: recalcErr } = await admin.rpc('fn_recalculate_punch_first_attendance', {
           p_from: decDates[0],
           p_to: decDates[decDates.length - 1],
           p_reference_date: getTodayBusinessDate(),
           p_actor_id: caller.user.id,
         });
-        recalculation = recalcRes || null;
+        if (recalcErr) {
+          recalculationError = recalcErr.message || 'Recalculation RPC failed';
+          console.error('Daily punch import auto-recalc failed:', recalcErr);
+        } else {
+          recalculation = recalcRes || null;
+        }
 
         const monthsToSync = Array.from(new Set(decDates.map((d) => d.slice(0, 7)))).sort();
         for (const m of monthsToSync) {
@@ -259,6 +265,7 @@ export async function POST(request: NextRequest) {
         skippedExistingCount: Number(rpcRes.skipped_existing_count || 0),
         skippedZeroPunchUnmappedCount,
         recalculation,
+        recalculationError,
         salarySync: salarySyncResults.length === 1 ? salarySyncResults[0] : salarySyncResults,
         batch: rpcRes.batch || null,
         message: `Imported ${rpcRes.inserted_count || 0} new punches (${rpcRes.skipped_existing_count || 0} existing preserved) across ${parsedPunch.coveredDates.length} day(s).`,

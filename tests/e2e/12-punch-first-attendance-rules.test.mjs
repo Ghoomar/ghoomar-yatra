@@ -460,6 +460,31 @@ test('(5) PGlite PG 17: double-run idempotency, auto-heal midday On Shift, OT fl
     assert.equal(dec18After.mult, 1.5);
     assert.equal(dec18After.overtime_review_status, 'approved_1_5p');
     assert.equal(dec18After.is_admin_override, true);
+
+    // Admin can revise a decided OT row (approved_1_5p -> kept_1p) when explicit overtime_review_status is passed
+    await db.query(
+      `SELECT public.fn_reconcile_employee_punches_atomic($1::uuid, $2::uuid, '[]'::jsonb, $3::jsonb, 'Revised to Keep 1P')`,
+      [
+        empStd,
+        adminId,
+        JSON.stringify([{
+          business_date: '2026-12-18',
+          status: 'FD',
+          shift_multiplier: 1.0,
+          overtime_flag: 'POTENTIAL_1_5P',
+          overtime_review_status: 'kept_1p',
+          punch_in: '09:00 AM',
+          punch_out: '12:06 AM',
+          working_hours: '15h 6m',
+          break_hours: '0h 0m',
+        }]),
+      ]
+    );
+    const dec18Revised = await qRow(empStd, '2026-12-18');
+    assert.equal(dec18Revised.status, 'FD');
+    assert.equal(dec18Revised.mult, 1.0);
+    assert.equal(dec18Revised.overtime_review_status, 'kept_1p');
+    assert.equal(dec18Revised.is_admin_override, true);
   } finally {
     await db.close();
   }
@@ -487,4 +512,73 @@ test('(6) Daily Punch Report satisfies ATT completeness in 5/5 Unified Calendar'
     '2026-12-20'
   );
   assert.equal(catchUp.find((c) => c.key === 'ATTENDANCE')?.isUpToDate, true);
+});
+
+test('(7) 3-Day Workbench computeShiftMetricsFromPunches honors configurable rule profiles and NEVER auto-approves 1.5P/2P', () => {
+  const { computeShiftMetricsFromPunches } = loadTsModule('src/lib/attendance/punch-reconciliation.ts');
+  const { DEFAULT_ATTENDANCE_RULE_PROFILES } = loadTsModule('src/lib/attendance/payable-rules.ts');
+  const std = DEFAULT_ATTENDANCE_RULE_PROFILES.find((p) => p.code === 'standard_12h');
+  const cul = DEFAULT_ATTENDANCE_RULE_PROFILES.find((p) => p.code === 'cultural_6h');
+
+  const mkPunch = (id, istIso) => ({
+    id,
+    employee_id: 'emp-1',
+    origin_type: 'biometric',
+    original_punch_at: istIso,
+    original_business_date: '2026-12-19',
+    original_seq: 0,
+    effective_punch_at: istIso,
+    effective_business_date: '2026-12-19',
+    punch_status: 'active',
+    is_time_edited: false,
+    is_date_reassigned: false,
+  });
+
+  // Standard 19h 00m MUST stay FD (1.0) + POTENTIAL_2P (never auto-approve 2.0)
+  const std19h = computeShiftMetricsFromPunches(
+    [mkPunch('p1', '2026-12-19T06:00:00+05:30'), mkPunch('p2', '2026-12-20T01:00:00+05:30')],
+    { profile: std, graceMinutes: 20 }
+  );
+  assert.equal(std19h.suggestedStatus, 'FD');
+  assert.equal(std19h.suggestedMultiplier, 1.0);
+  assert.equal(std19h.suggestedOvertimeFlag, 'POTENTIAL_2P');
+
+  // Standard 7h 30m MUST be HD (0.5), NOT legacy 7h -> FD (1.0)
+  const std7h30m = computeShiftMetricsFromPunches(
+    [mkPunch('p1', '2026-12-19T12:00:00+05:30'), mkPunch('p2', '2026-12-19T19:30:00+05:30')],
+    { profile: std, graceMinutes: 20 }
+  );
+  assert.equal(std7h30m.suggestedStatus, 'HD');
+  assert.equal(std7h30m.suggestedMultiplier, 0.5);
+  assert.equal(std7h30m.suggestedOvertimeFlag, null);
+
+  // Cultural 5h 00m MUST be FD (1.0), NOT legacy 7h -> HD (0.5)
+  const cul5h = computeShiftMetricsFromPunches(
+    [mkPunch('p1', '2026-12-19T17:00:00+05:30'), mkPunch('p2', '2026-12-19T22:00:00+05:30')],
+    { profile: cul, graceMinutes: 20 }
+  );
+  assert.equal(cul5h.suggestedStatus, 'FD');
+  assert.equal(cul5h.suggestedMultiplier, 1.0);
+  assert.equal(cul5h.suggestedOvertimeFlag, null);
+
+  // Cultural 8h 30m MUST be FD (1.0) + POTENTIAL_1_5P
+  const cul8h30m = computeShiftMetricsFromPunches(
+    [mkPunch('p1', '2026-12-19T15:00:00+05:30'), mkPunch('p2', '2026-12-19T23:30:00+05:30')],
+    { profile: cul, graceMinutes: 20 }
+  );
+  assert.equal(cul8h30m.suggestedStatus, 'FD');
+  assert.equal(cul8h30m.suggestedMultiplier, 1.0);
+  assert.equal(cul8h30m.suggestedOvertimeFlag, 'POTENTIAL_1_5P');
+
+  // Odd 3-punch sequence MUST stay 0.0 (never guess from spanMinutes)
+  const odd3 = computeShiftMetricsFromPunches(
+    [
+      mkPunch('p1', '2026-12-19T09:00:00+05:30'),
+      mkPunch('p2', '2026-12-19T13:00:00+05:30'),
+      mkPunch('p3', '2026-12-19T19:00:00+05:30'),
+    ],
+    { profile: std, graceMinutes: 20 }
+  );
+  assert.equal(odd3.suggestedStatus, 'Absent');
+  assert.equal(odd3.suggestedMultiplier, 0.0);
 });

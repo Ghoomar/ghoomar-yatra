@@ -24,7 +24,12 @@ import {
 } from '@/lib/attendance/punch-reconciliation';
 import { formatShortCalendarDate } from '@/lib/sales/petpooja-completeness';
 import { getTodayBusinessDate } from '@/lib/utils';
-import { PUNCH_FIRST_CUTOVER_DATE } from '@/lib/attendance/payable-rules';
+import {
+  PUNCH_FIRST_CUTOVER_DATE,
+  type AttendanceRuleProfile,
+  type OvertimeFlag,
+  type OvertimeReviewStatus,
+} from '@/lib/attendance/payable-rules';
 import {
   X,
   ChevronLeft,
@@ -61,6 +66,8 @@ interface DayOverrideConfig {
   status: string;
   shiftMultiplier: number;
   ignoreBreakGap: boolean;
+  overtimeFlag?: OvertimeFlag;
+  overtimeReviewStatus?: OvertimeReviewStatus;
 }
 
 interface PunchReconciliationModalProps {
@@ -132,6 +139,8 @@ export function PunchReconciliationModal({
 
   const [basePunches, setBasePunches] = useState<PunchEventRecord[]>([]);
   const [baseAttendanceMap, setBaseAttendanceMap] = useState<Record<string, any>>({});
+  const [ruleProfile, setRuleProfile] = useState<AttendanceRuleProfile | null>(null);
+  const [graceMinutes, setGraceMinutes] = useState<number>(20);
   const [closedMonths, setClosedMonths] = useState<string[]>([]);
   const [punchAuditLogs, setPunchAuditLogs] = useState<any[]>([]);
   const [overrideLogs, setOverrideLogs] = useState<any[]>([]);
@@ -177,6 +186,12 @@ export function PunchReconciliationModal({
         attMap[dKey] = a;
       }
       setBaseAttendanceMap(attMap);
+      setRuleProfile(data.ruleProfile || null);
+      setGraceMinutes(
+        data.graceMinutes !== undefined && Number.isFinite(Number(data.graceMinutes))
+          ? Number(data.graceMinutes)
+          : 20
+      );
       setClosedMonths(data.closedMonths || []);
       setPunchAuditLogs(data.punchAuditLogs || []);
       setOverrideLogs(data.overrideLogs || []);
@@ -192,6 +207,8 @@ export function PunchReconciliationModal({
           status: a.status || 'Absent',
           shiftMultiplier: Number(a.shift_multiplier ?? 0),
           ignoreBreakGap: Boolean(a.ignore_break_gap),
+          overtimeFlag: a.overtime_flag || null,
+          overtimeReviewStatus: a.overtime_review_status || null,
         };
       }
       setDayConfigs(initCfg);
@@ -282,14 +299,25 @@ export function PunchReconciliationModal({
       targetDate: modalDate,
       punchesByDate,
       referenceDate: isPunchFirst ? getTodayBusinessDate() : undefined,
+      profile: isPunchFirst ? ruleProfile : null,
+      graceMinutes,
       suppressMasterMismatch: isPunchFirst,
       masterRecord: master
-        ? { ...master, ignore_break_gap: cfg?.ignoreBreakGap ?? master.ignore_break_gap }
+        ? {
+            ...master,
+            ignore_break_gap: cfg?.ignoreBreakGap ?? master.ignore_break_gap,
+            overtime_flag: cfg?.overtimeFlag ?? master.overtime_flag,
+            overtime_review_status: cfg?.overtimeReviewStatus ?? master.overtime_review_status,
+          }
         : cfg
-        ? { ignore_break_gap: cfg.ignoreBreakGap }
+        ? {
+            ignore_break_gap: cfg.ignoreBreakGap,
+            overtime_flag: cfg.overtimeFlag,
+            overtime_review_status: cfg.overtimeReviewStatus,
+          }
         : null,
     });
-  }, [modalDate, punchesByDate, baseAttendanceMap, dayConfigs]);
+  }, [modalDate, punchesByDate, baseAttendanceMap, dayConfigs, ruleProfile, graceMinutes]);
 
   // 7-Day Night Shift streak detection on current working punches
   const nightStreakMoves = useMemo(
@@ -364,17 +392,24 @@ export function PunchReconciliationModal({
             ignoreBreakGap: Boolean(baseAttendanceMap[d]?.ignore_break_gap),
           };
           const useGap = overrideContinuousGap !== undefined ? overrideContinuousGap : existingCfg.ignoreBreakGap;
-          const m = computeShiftMetricsFromPunches(byDateMap[d] || [], { ignoreBreakGap: useGap });
+          const isPunchFirst = d >= PUNCH_FIRST_CUTOVER_DATE;
+          const m = computeShiftMetricsFromPunches(byDateMap[d] || [], {
+            ignoreBreakGap: useGap,
+            profile: isPunchFirst ? ruleProfile : null,
+            graceMinutes,
+          });
           next[d] = {
             status: m.suggestedStatus,
             shiftMultiplier: m.suggestedMultiplier,
             ignoreBreakGap: useGap,
+            overtimeFlag: m.suggestedOvertimeFlag ?? null,
+            overtimeReviewStatus: m.suggestedOvertimeFlag ? 'pending' : null,
           };
         }
         return next;
       });
     },
-    [basePunches, baseAttendanceMap, row?.employee_id]
+    [basePunches, baseAttendanceMap, row?.employee_id, ruleProfile, graceMinutes]
   );
 
   const stagePunchMove = (punch: PunchEventRecord, toDate: string, customReason?: string) => {
@@ -512,6 +547,8 @@ export function PunchReconciliationModal({
         };
         const dayMetrics = computeShiftMetricsFromPunches(punchesByDate[dDate] || [], {
           ignoreBreakGap: dayCfg.ignoreBreakGap,
+          profile: dDate >= PUNCH_FIRST_CUTOVER_DATE ? ruleProfile : null,
+          graceMinutes,
         });
 
         // Fallback to existing manual/master punch_in/out if no punch events exist on that date
@@ -536,6 +573,9 @@ export function PunchReconciliationModal({
           working_hours: workingHours,
           break_hours: breakHours,
           ignore_break_gap: dayCfg.ignoreBreakGap,
+          overtime_flag: dayCfg.overtimeFlag ?? fallbackMaster?.overtime_flag ?? null,
+          overtime_review_status:
+            dayCfg.overtimeReviewStatus ?? fallbackMaster?.overtime_review_status ?? null,
           reason: cleanReason,
         };
       });
@@ -1114,6 +1154,8 @@ export function PunchReconciliationModal({
                                         status: '1.5P',
                                         shiftMultiplier: 1.5,
                                         ignoreBreakGap: prev[modalDate]?.ignoreBreakGap ?? false,
+                                        overtimeFlag: iss.code as OvertimeFlag,
+                                        overtimeReviewStatus: 'approved_1_5p',
                                       },
                                     }));
                                     setReason(t('people.attendance.reconcile.overtimeReview.reason15p'));
@@ -1134,6 +1176,8 @@ export function PunchReconciliationModal({
                                         status: '2P',
                                         shiftMultiplier: 2.0,
                                         ignoreBreakGap: prev[modalDate]?.ignoreBreakGap ?? false,
+                                        overtimeFlag: iss.code as OvertimeFlag,
+                                        overtimeReviewStatus: 'approved_2p',
                                       },
                                     }));
                                     setReason(t('people.attendance.reconcile.overtimeReview.reason2p'));
@@ -1154,6 +1198,8 @@ export function PunchReconciliationModal({
                                         status: 'FD',
                                         shiftMultiplier: 1.0,
                                         ignoreBreakGap: prev[modalDate]?.ignoreBreakGap ?? false,
+                                        overtimeFlag: iss.code as OvertimeFlag,
+                                        overtimeReviewStatus: 'kept_1p',
                                       },
                                     }));
                                     setReason(t('people.attendance.reconcile.overtimeReview.reasonKeep1p'));
@@ -1394,12 +1440,22 @@ export function PunchReconciliationModal({
                               onChange={(val) => {
                                 const found = CREDIT_PRESETS.find((cp) => cp.key === val);
                                 if (!found) return;
+                                setTouchedDates((prev) => Array.from(new Set([...prev, dDate])).sort());
+                                const existingFlag = cfg.overtimeFlag ?? baseAttendanceMap[dDate]?.overtime_flag ?? null;
+                                const nextOtReview: OvertimeReviewStatus = existingFlag
+                                  ? found.mult >= 1.9
+                                    ? 'approved_2p'
+                                    : found.mult >= 1.45
+                                    ? 'approved_1_5p'
+                                    : 'kept_1p'
+                                  : cfg.overtimeReviewStatus ?? null;
                                 setDayConfigs((prev) => ({
                                   ...prev,
                                   [dDate]: {
                                     ...cfg,
                                     status: found.status,
                                     shiftMultiplier: found.mult,
+                                    overtimeReviewStatus: nextOtReview,
                                   },
                                 }));
                               }}
@@ -1419,14 +1475,25 @@ export function PunchReconciliationModal({
                               const nextGap = e.target.checked;
                               const updatedMetrics = computeShiftMetricsFromPunches(
                                 punchesByDate[dDate] || [],
-                                { ignoreBreakGap: nextGap }
+                                {
+                                  ignoreBreakGap: nextGap,
+                                  profile: dDate >= PUNCH_FIRST_CUTOVER_DATE ? ruleProfile : null,
+                                  graceMinutes,
+                                }
                               );
+                              setTouchedDates((prev) => Array.from(new Set([...prev, dDate])).sort());
                               setDayConfigs((prev) => ({
                                 ...prev,
                                 [dDate]: {
                                   status: nextGap ? updatedMetrics.suggestedStatus : cfg.status,
                                   shiftMultiplier: nextGap ? updatedMetrics.suggestedMultiplier : cfg.shiftMultiplier,
                                   ignoreBreakGap: nextGap,
+                                  overtimeFlag: nextGap
+                                    ? updatedMetrics.suggestedOvertimeFlag ?? cfg.overtimeFlag ?? null
+                                    : cfg.overtimeFlag ?? null,
+                                  overtimeReviewStatus: nextGap && updatedMetrics.suggestedOvertimeFlag
+                                    ? 'pending'
+                                    : cfg.overtimeReviewStatus ?? null,
                                 },
                               }));
                             }}

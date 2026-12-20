@@ -9,6 +9,10 @@ import {
   parsePunchTimeToken,
 } from '@/lib/petpooja/attendance-parser';
 import { recalculateEmployeePeriodAndFifo } from '@/lib/salary-engine';
+import {
+  loadAttendancePolicyBundle,
+  resolveRuleProfileForEmployee,
+} from '@/lib/attendance/payable-rules';
 
 const ALLOWED_ATTENDANCE_STATUSES = new Set([
   'FD',
@@ -81,10 +85,10 @@ export async function GET(request: NextRequest) {
     );
 
     const admin = createAdminClient();
-    const [empRes, punchesRes, attRes, periodsRes, punchLogsRes, overrideLogsRes] = await Promise.all([
+    const [empRes, punchesRes, attRes, periodsRes, punchLogsRes, overrideLogsRes, policyBundle] = await Promise.all([
       admin
         .from('employees')
-        .select('id, petpooja_emp_id, employee_code, name, employment_status, department:departments(name, name_hi), role:employee_roles(name, name_hi), assigned_shift:shifts(id, name, name_hi, start_time, end_time, crosses_midnight)')
+        .select('id, petpooja_emp_id, employee_code, name, department_id, employment_status, department:departments(name, name_hi), role:employee_roles(name, name_hi), assigned_shift:shifts(id, name, name_hi, start_time, end_time, crosses_midnight)')
         .eq('id', employeeId)
         .maybeSingle(),
       admin
@@ -122,11 +126,20 @@ export async function GET(request: NextRequest) {
         .lte('business_date', toDate)
         .order('created_at', { ascending: false })
         .limit(40),
+      loadAttendancePolicyBundle(admin),
     ]);
 
     if (empRes.error || !empRes.data) {
       return NextResponse.json({ error: empRes.error?.message || 'Employee not found.' }, { status: 404 });
     }
+
+    const deptObj = Array.isArray(empRes.data.department)
+      ? empRes.data.department[0]
+      : empRes.data.department;
+    const ruleProfile = resolveRuleProfileForEmployee(
+      { departmentId: empRes.data.department_id, departmentName: deptObj?.name || null },
+      policyBundle.profiles
+    );
 
     const closedMonths = (periodsRes.data || [])
       .filter((p: any) => p.status === 'closed')
@@ -134,6 +147,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       employee: empRes.data,
+      ruleProfile,
+      graceMinutes: policyBundle.settings.grace_minutes,
       anchorDate,
       windowFrom: fromDate,
       windowTo: toDate,

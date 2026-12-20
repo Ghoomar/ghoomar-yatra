@@ -95,6 +95,7 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
 
   // Payable-day rules state
   const [rulesSettings, setRulesSettings] = useState<AttendancePolicySettings | null>(null);
+  const [hkCapDraft, setHkCapDraft] = useState<string>('8');
   const [ruleProfiles, setRuleProfiles] = useState<AttendanceRuleProfile[]>([]);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [isAdminUser, setIsAdminUser] = useState<boolean>(false);
@@ -131,6 +132,7 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
 
       if (rulesData && rulesData.settings && Array.isArray(rulesData.profiles)) {
         setRulesSettings(rulesData.settings);
+        setHkCapDraft(String(rulesData.settings.housekeeping_daily_payable_cap ?? 8));
         setRuleProfiles(rulesData.profiles);
         setDepartments(Array.isArray(rulesData.departments) ? rulesData.departments : []);
         if (typeof rulesData.isAdmin === 'boolean') setIsAdminUser(rulesData.isAdmin);
@@ -319,6 +321,11 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
   const handleSaveRules = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rulesSettings || !isAdminUser) return;
+    const parsedCap = parseFloat(hkCapDraft);
+    const nextSettings: AttendancePolicySettings = {
+      ...rulesSettings,
+      housekeeping_daily_payable_cap: Number.isFinite(parsedCap) ? parsedCap : NaN,
+    };
     setSavingRules(true);
     setMessage(null);
     try {
@@ -326,13 +333,16 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          settings: rulesSettings,
+          settings: nextSettings,
           profiles: ruleProfiles,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save rules');
-      if (data.settings) setRulesSettings(data.settings);
+      if (data.settings) {
+        setRulesSettings(data.settings);
+        setHkCapDraft(String(data.settings.housekeeping_daily_payable_cap ?? 8));
+      }
       if (Array.isArray(data.profiles)) setRuleProfiles(data.profiles);
       setMessage({ type: 'success', text: t('people.attendance.shiftDrawer.rules.savedRules') });
       onUpdated?.();
@@ -906,7 +916,7 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
                         </label>
                         <input
                           type="number"
-                          step="0.5"
+                          step="0.25"
                           min="0.5"
                           max="24"
                           disabled={!isAdminUser}
@@ -921,7 +931,7 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
                         </label>
                         <input
                           type="number"
-                          step="0.5"
+                          step="0.25"
                           min="1"
                           max="24"
                           disabled={!isAdminUser}
@@ -936,7 +946,7 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
                         </label>
                         <input
                           type="number"
-                          step="0.5"
+                          step="0.25"
                           min="1"
                           max="36"
                           disabled={!isAdminUser}
@@ -951,7 +961,7 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
                         </label>
                         <input
                           type="number"
-                          step="0.5"
+                          step="0.25"
                           min="1"
                           max="48"
                           disabled={!isAdminUser}
@@ -1045,17 +1055,17 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
                       min="0.5"
                       max="100"
                       disabled={!isAdminUser}
-                      value={rulesSettings.housekeeping_daily_payable_cap}
-                      onChange={(e) =>
-                        setRulesSettings((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                housekeeping_daily_payable_cap: Math.max(0.5, parseFloat(e.target.value) || 8.0),
-                              }
-                            : prev
-                        )
-                      }
+                      value={hkCapDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setHkCapDraft(raw);
+                        const parsed = parseFloat(raw);
+                        if (Number.isFinite(parsed)) {
+                          setRulesSettings((prev) =>
+                            prev ? { ...prev, housekeeping_daily_payable_cap: parsed } : prev
+                          );
+                        }
+                      }}
                       className="w-full rounded-lg border border-stone-300 px-3 py-1.5 font-mono text-stone-900 focus:border-amber-500 focus:outline-none disabled:bg-stone-100"
                     />
                   </div>
