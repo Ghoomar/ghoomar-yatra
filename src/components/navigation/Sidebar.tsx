@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { 
   LayoutDashboard, 
@@ -134,8 +135,15 @@ export function Sidebar({ currentRole, isOpen, onClose }: SidebarProps) {
         {/* Brand */}
         <div className="h-16 flex items-center justify-between px-6 border-b border-[#2C1842] bg-[#130A1D]">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-amber-400 flex items-center justify-center font-black text-[#190F24] text-base shadow-xs">
-              GY
+            <div className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 ring-1 ring-amber-400/35 shadow-xs">
+              <Image
+                src="/images/yatra-logo-square.webp"
+                alt={t('common.app.brandName')}
+                width={72}
+                height={72}
+                sizes="36px"
+                className="w-full h-full object-cover"
+              />
             </div>
             <div>
               <div className="font-bold text-white text-sm tracking-tight leading-none">{t('common.app.brandName')}</div>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, createContext, useContext, useEffect, useCallback } from 'react';
+import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from '@/components/navigation/Sidebar';
 import { Header } from '@/components/navigation/Header';
@@ -419,14 +420,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 function AppShellLoading() {
   const { t } = useI18n();
   return (
-    <div className="min-h-screen bg-stone-900 flex flex-col items-center justify-center p-4 text-center">
-      <div className="p-4 bg-stone-800 border border-stone-700 rounded-2xl shadow-2xl max-w-sm w-full flex flex-col items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-500">
-          <RefreshCw className="h-5 w-5 animate-spin" />
+    <div className="min-h-screen bg-[#1E1B18] flex flex-col items-center justify-center p-4 text-center">
+      <div className="p-5 bg-[#29231F] border border-[#D6AF61]/25 rounded-2xl shadow-2xl max-w-sm w-full flex flex-col items-center gap-3.5">
+        <div className="relative w-12 h-12 rounded-xl overflow-hidden ring-1 ring-[#D6AF61]/45 shadow-md">
+          <Image
+            src="/images/yatra-logo-square.webp"
+            alt={t('common.app.brandName')}
+            width={96}
+            height={96}
+            sizes="48px"
+            className="w-full h-full object-cover"
+          />
         </div>
         <div>
-          <div className="text-sm font-bold text-white tracking-wide">{t('common.app.security')}</div>
-          <div className="text-xs text-stone-400 mt-0.5">{t('common.app.verifyingSession')}</div>
+          <div className="text-sm font-bold text-[#FFFCF6] tracking-wide">{t('common.app.security')}</div>
+          <div className="text-xs text-[#C7BDB2] mt-0.5 flex items-center justify-center gap-1.5">
+            <RefreshCw className="h-3 w-3 animate-spin text-[#E98200]" />
+            <span>{t('common.app.verifyingSession')}</span>
+          </div>
         </div>
       </div>
     </div>

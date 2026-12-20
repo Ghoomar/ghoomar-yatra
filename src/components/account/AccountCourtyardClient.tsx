@@ -9,8 +9,10 @@ import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { ActivitySummaryResult } from '@/lib/account/activity';
 import { CourtyardParallaxImage, SplitText } from './MotionPrimitives';
 import {
+  ArchitecturalRosetteDraw,
   ClosingMotif,
   JaaliWatermark,
+  LivingJaaliLattice,
   OrnamentalDivider,
 } from './RajasthaniMotifs';
 import { AccountActivitySection } from './AccountActivitySection';
@@ -89,8 +91,11 @@ export function AccountCourtyardClient() {
     : 'font-[family-name:var(--font-cormorant-garamond),Georgia,serif] font-semibold tracking-[0.14em] uppercase';
 
   return (
-    <div className="@container/courtyard bg-[#F8F4EC] text-[#29231F] -m-3 sm:-m-4 md:-m-6 px-3.5 pt-3.5 pb-8 sm:px-6 sm:pt-6 md:px-8 md:pt-7 min-h-[calc(100vh-4rem)] overflow-x-clip">
-      <div className="mx-auto w-full max-w-[1280px] min-w-0">
+    <div className="@container/courtyard relative bg-[#F8F4EC] text-[#29231F] -m-3 sm:-m-4 md:-m-6 px-3.5 pt-3.5 pb-8 sm:px-6 sm:pt-6 md:px-8 md:pt-7 min-h-[calc(100vh-4rem)] overflow-x-clip">
+      {/* Layer 1: Permanent hexagonal 12-petal pure-vector jaali base lattice (0% ongoing CPU) */}
+      <LivingJaaliLattice />
+
+      <div className="relative z-10 mx-auto w-full max-w-[1280px] min-w-0">
         <div className="space-y-10 @[920px]/courtyard:space-y-12 pb-10 @[920px]/courtyard:pb-14">
           {/* ==========================================================
               SECTION 1 — THE GRAND COURTYARD HERO
@@ -105,7 +110,7 @@ export function AccountCourtyardClient() {
             {/* Courtyard Photograph — full bleed on narrow widths, exact 60% right side on desktop */}
             <div className="relative col-span-1 @[920px]/courtyard:order-2 h-[286px] sm:h-[316px] @[920px]/courtyard:h-[360px] w-full">
               <CourtyardParallaxImage
-                src="/images/yatra-frontyard.png"
+                src="/images/yatra-frontyard.webp"
                 alt={t('account.hero.courtyardAlt')}
                 className="h-full w-full"
                 imageClassName="object-[46%_46%] @[920px]/courtyard:object-[54%_48%]"
@@ -121,26 +126,26 @@ export function AccountCourtyardClient() {
                 className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-[#29231F]/68 via-[#29231F]/16 to-transparent @[920px]/courtyard:hidden"
               />
 
-              {/* MOBILE & TABLET OVERLAY (< 920px) — Strictly 4 clean elements over photo */}
-              <div className="absolute inset-0 flex flex-col justify-end p-5 sm:p-6 @[920px]/courtyard:hidden">
-                <div className="flex flex-col items-start gap-2.5 max-w-[92%]">
-                  {/* 1. Complete, uncropped yatra-logo.png square artwork */}
-                  <motion.div
-                    initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.55, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="relative h-[76px] w-[76px] sm:h-[84px] sm:w-[84px] shrink-0 overflow-hidden rounded-md shadow-[0_8px_22px_-8px_rgba(0,0,0,0.48)]"
-                  >
-                    <Image
-                      src="/images/yatra-logo.png"
-                      alt={t('account.hero.logoAlt')}
-                      width={168}
-                      height={168}
-                      sizes="84px"
-                      className="h-full w-full object-contain"
-                    />
-                  </motion.div>
+              {/* MOBILE & TABLET OVERLAY (< 920px) — Top-left ivory wordmark plate + greeting/identity */}
+              <div className="absolute inset-0 flex flex-col justify-between p-4 sm:p-6 @[920px]/courtyard:hidden">
+                {/* 1. Transparent maroon wordmark on refined translucent warm-ivory plate */}
+                <motion.div
+                  initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.55, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                  className="inline-flex w-fit items-center rounded-xl border border-[#D6AF61]/40 bg-[#FFFCF6]/92 px-3 py-2 shadow-[0_8px_22px_-12px_rgba(41,35,31,0.45)] backdrop-blur-sm"
+                >
+                  <Image
+                    src="/images/yatra-wordmark.webp"
+                    alt={t('account.hero.logoAlt')}
+                    width={580}
+                    height={239}
+                    sizes="128px"
+                    className="h-auto w-[112px] sm:w-[128px] object-contain"
+                  />
+                </motion.div>
 
+                <div className="flex flex-col items-start gap-1.5 max-w-[92%]">
                   {/* 2. Editorial serif greeting */}
                   <SplitText
                     as="h1"
@@ -172,35 +177,24 @@ export function AccountCourtyardClient() {
 
             {/* DESKTOP 40% WARM IVORY HERITAGE PANEL (>= 920px) — Three calm beats */}
             <div className="hidden @[920px]/courtyard:flex @[920px]/courtyard:col-span-1 @[920px]/courtyard:order-1 relative flex-col justify-between bg-[#FFFCF6] px-8 py-8 xl:px-10 xl:py-9 overflow-hidden">
-              {/* Ultra-subtle Rajasthani jaali SVG watermark anchored in open lower-right corner */}
-              <JaaliWatermark className="absolute -right-16 -bottom-16 h-64 w-64 opacity-[0.15]" />
+              {/* Layer 2 (draw-on rosette) + Layer 3 (isolated desktop-only living gold arc) */}
+              <JaaliWatermark className="absolute -right-14 -bottom-14 h-64 w-64 opacity-[0.34]" />
 
-              {/* Beat 1: Prominent uncropped logo + subtle eyebrow lockup */}
+              {/* Beat 1: Transparent maroon wordmark directly on ivory surface */}
               <motion.div
                 initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className="relative z-10 flex items-center gap-4"
+                className="relative z-10 flex items-center"
               >
-                <div className="relative h-[80px] w-[80px] xl:h-[88px] xl:w-[88px] shrink-0 overflow-hidden rounded-md shadow-[0_6px_18px_-10px_rgba(41,35,31,0.32)]">
-                  <Image
-                    src="/images/yatra-logo.png"
-                    alt={t('account.hero.logoAlt')}
-                    width={176}
-                    height={176}
-                    sizes="88px"
-                    className="h-full w-full object-contain"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-[#82766C] leading-snug">
-                    {t('account.hero.eyebrow').split('·')[0]?.trim()}
-                  </p>
-                  <div className="my-1.5 h-px w-8 bg-[#D6AF61]/80" aria-hidden="true" />
-                  <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-[#98252A]/85 leading-snug">
-                    {t('account.hero.eyebrow').split('·')[1]?.trim() || ''}
-                  </p>
-                </div>
+                <Image
+                  src="/images/yatra-wordmark.webp"
+                  alt={t('account.hero.logoAlt')}
+                  width={580}
+                  height={239}
+                  sizes="192px"
+                  className="h-auto w-[172px] xl:w-[190px] object-contain"
+                />
               </motion.div>
 
               {/* Beat 2: Editorial serif greeting + quiet subtitle */}
@@ -273,9 +267,12 @@ export function AccountCourtyardClient() {
           {/* ==========================================================
               SECTION 4 — CLOSING BRAND SIGNATURE
               ========================================================== */}
-          <footer className="pt-4">
-            <OrnamentalDivider delay={0.45} className="px-6 sm:px-16 mb-7" />
-            <div className="flex flex-col items-center text-center gap-2">
+          <footer className="relative pt-4 overflow-hidden">
+            {/* Layer 2 architectural rosette framing lower signature margin (desktop) + compact focal rosette (mobile) */}
+            <ArchitecturalRosetteDraw className="hidden @[920px]/courtyard:block absolute -left-12 -bottom-16 h-48 w-48 opacity-[0.24]" />
+            <ArchitecturalRosetteDraw className="@[920px]/courtyard:hidden mx-auto mb-3 h-20 w-20 opacity-[0.34]" />
+            <OrnamentalDivider delay={0.45} className="relative z-10 px-6 sm:px-16 mb-7" />
+            <div className="relative z-10 flex flex-col items-center text-center gap-2">
               <p className={`${footerWordmarkClass} text-lg sm:text-xl text-[#98252A]`}>
                 {t('account.footer.brandName')}
               </p>

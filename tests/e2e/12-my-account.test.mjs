@@ -244,9 +244,22 @@ test('account UI adheres to Yatra standards, Next.js 16 preload, reduced-motion,
   const codeWithoutComments = combined.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   assert.ok(!/forgot[- ]password|resetPasswordForEmail/i.test(codeWithoutComments));
   assert.ok(!/forgot[- ]password|resetPasswordForEmail/i.test(readText('src/app/login/page.tsx')));
-  // Reduced motion respected
+  // Reduced motion respected in MotionPrimitives and globals.css pure CSS keyframes
   assert.match(readText('src/components/account/MotionPrimitives.tsx'), /useReducedMotion/);
   assert.match(readText('src/components/account/RajasthaniMotifs.tsx'), /useReducedMotion/);
+  const globalsCss = readText('src/app/globals.css');
+  assert.match(globalsCss, /yatra-jaali-accent-flow/);
+  assert.match(globalsCss, /yatra-jaali-draw-ring/);
+  assert.match(globalsCss, /prefers-reduced-motion:\s*reduce/);
+  assert.match(globalsCss, /yatra-jaali-paused/);
+  // Living Jaali SVG performance contracts: pure vector, zero Base64/filters, isolated Layer 3 pause guards
+  const motifsSrc = readText('src/components/account/RajasthaniMotifs.tsx');
+  assert.ok(!/data:image\//i.test(motifsSrc), 'RajasthaniMotifs must not embed Base64 images');
+  assert.ok(!/feGaussianBlur|<filter/i.test(motifsSrc), 'RajasthaniMotifs must not use SVG filters');
+  assert.match(motifsSrc, /contain:\s*'layout paint'/);
+  assert.match(motifsSrc, /IntersectionObserver/);
+  assert.match(motifsSrc, /visibilitychange/);
+  assert.match(motifsSrc, /hidden md:block/);
   // Word-only SplitText (never splits by '', no literal \u00A0 injected into textContent)
   const motionSrc = readText('src/components/account/MotionPrimitives.tsx');
   assert.match(motionSrc, /\.split\(\/\\s\+\/\)/);
@@ -281,27 +294,54 @@ test('account UI adheres to Yatra standards, Next.js 16 preload, reduced-motion,
     readText('src/app/api/account/change-password/route.ts'),
     /isInvalidCredentials/
   );
-  // Sidebar has understated My Account link
-  assert.match(readText('src/components/navigation/Sidebar.tsx'), /href="\/account"/);
-  assert.match(readText('src/components/navigation/Sidebar.tsx'), /navigation\.items\.myAccount/);
+  // Sidebar & Security splash use unified yatra-logo-square.webp
+  const sidebarSrc = readText('src/components/navigation/Sidebar.tsx');
+  assert.match(sidebarSrc, /href="\/account"/);
+  assert.match(sidebarSrc, /navigation\.items\.myAccount/);
+  assert.match(sidebarSrc, /yatra-logo-square\.webp/);
+  assert.match(readText('src/components/layout/AppShell.tsx'), /yatra-logo-square\.webp/);
+  // /account uses transparent wordmark & compressed courtyard WebP
+  assert.match(courtyardSrc, /yatra-wordmark\.webp/);
+  assert.match(courtyardSrc, /yatra-frontyard\.webp/);
+  // Truthful setLocale persistence handling
+  const i18nCtxSrc = readText('src/lib/i18n/context.tsx');
+  assert.match(i18nCtxSrc, /Promise<\{\s*ok:\s*boolean\s*\}>/);
+  assert.match(i18nCtxSrc, /return\s*\{\s*ok:\s*false\s*\}/);
+  assert.match(prefsSrc, /result\?\.ok === true/);
+  assert.match(prefsSrc, /account\.preferences\.saveFailed/);
 });
 
-test('brand assets exist as real PNGs and Hindi account copy uses Arabic numerals (0-9) only', () => {
-  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  for (const rel of ['public/images/yatra-logo.png', 'public/images/yatra-frontyard.png']) {
+test('brand assets exist as ultra-light WebPs with legacy PNGs removed and everyday Hindi copy', () => {
+  const specs = [
+    { rel: 'public/images/yatra-wordmark.webp', maxBytes: 35 * 1024 },
+    { rel: 'public/images/yatra-frontyard.webp', maxBytes: 150 * 1024 },
+    { rel: 'public/images/yatra-logo-square.webp', maxBytes: 40 * 1024 },
+  ];
+  for (const { rel, maxBytes } of specs) {
     const full = path.join(WORKSPACE_ROOT, rel);
     assert.ok(fs.existsSync(full), `Missing asset: ${rel}`);
     const buf = fs.readFileSync(full);
-    assert.ok(buf.length > 50_000, `Asset looks too small: ${rel}`);
-    assert.deepEqual(buf.subarray(0, 8), pngSig, `Asset is not a valid PNG: ${rel}`);
+    assert.ok(buf.length > 2_000, `Asset looks too small: ${rel}`);
+    assert.ok(buf.length < maxBytes, `Asset exceeds ${maxBytes} bytes: ${rel} (${buf.length} bytes)`);
+    assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF', `${rel} missing RIFF header`);
+    assert.equal(buf.subarray(8, 12).toString('ascii'), 'WEBP', `${rel} missing WEBP signature`);
+  }
+  for (const legacy of ['public/images/yatra-logo.png', 'public/images/yatra-frontyard.png']) {
+    assert.ok(!fs.existsSync(path.join(WORKSPACE_ROOT, legacy)), `Legacy PNG should be removed: ${legacy}`);
   }
 
   const pkg = JSON.parse(readText('package.json'));
   assert.ok(pkg.dependencies.motion, 'motion dependency must be installed');
   assert.ok(!pkg.dependencies.gsap && !pkg.dependencies.three, 'No GSAP or Three.js allowed');
 
+  const enAccount = readText('src/locales/en/account.json');
   const hiAccount = readText('src/locales/hi/account.json');
   assert.ok(!/[०-९]/.test(hiAccount), 'Hindi account dictionary must use Arabic numerals (0-9) only');
-  assert.match(hiAccount, /निरख/);
-  assert.match(readText('src/locales/en/account.json'), /Nirakh/);
+  assert.match(hiAccount, /निरख से बात करें/);
+  assert.match(hiAccount, /मेरा अकाउंट/);
+  assert.match(hiAccount, /आपका काम/);
+  assert.match(hiAccount, /भाषा चुनें/);
+  assert.ok(!/timed session heartbeats/i.test(enAccount), 'No developer jargon in English /account copy');
+  assert.match(enAccount, /contact Nirakh/);
+  assert.match(readText('src/locales/hi/navigation.json'), /मेरा अकाउंट/);
 });

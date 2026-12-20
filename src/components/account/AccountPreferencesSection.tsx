@@ -28,7 +28,7 @@ export function AccountPreferencesSection({
     : 'font-[family-name:var(--font-cormorant-garamond),Georgia,serif] font-semibold tracking-[-0.01em] leading-[1.08]';
 
   // Language switcher state
-  const [langStatus, setLangStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [langStatus, setLangStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -42,11 +42,15 @@ export function AccountPreferencesSection({
     if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
     setLangStatus('saving');
     try {
-      await setLocale(next);
-      setLangStatus('saved');
-      savedTimerRef.current = setTimeout(() => setLangStatus('idle'), 2600);
+      const result = await setLocale(next);
+      if (result?.ok === true) {
+        setLangStatus('saved');
+        savedTimerRef.current = setTimeout(() => setLangStatus('idle'), 2600);
+      } else {
+        setLangStatus('error');
+      }
     } catch {
-      setLangStatus('idle');
+      setLangStatus('error');
     }
   };
 
@@ -250,6 +254,19 @@ export function AccountPreferencesSection({
                   {t('account.preferences.saved')}
                 </motion.span>
               )}
+              {langStatus === 'error' && (
+                <motion.span
+                  key="error"
+                  initial={{ opacity: 0, y: 2 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800"
+                >
+                  <AlertCircle className="h-3 w-3 shrink-0" strokeWidth={2} />
+                  {t('account.preferences.saveFailed')}
+                </motion.span>
+              )}
             </AnimatePresence>
           </div>
         </div>
@@ -264,14 +281,12 @@ export function AccountPreferencesSection({
               code: 'en' as Locale,
               glyph: t('account.preferences.englishGlyph'),
               label: t('account.preferences.englishLabel'),
-              sub: t('account.preferences.englishSub'),
               glyphClass: 'font-[family-name:var(--font-cormorant-garamond),Georgia,serif]',
             },
             {
               code: 'hi' as Locale,
               glyph: t('account.preferences.hindiGlyph'),
               label: t('account.preferences.hindiLabel'),
-              sub: t('account.preferences.hindiSub'),
               glyphClass: 'font-sans',
             },
           ]).map((opt) => {
@@ -306,14 +321,11 @@ export function AccountPreferencesSection({
                   />
                 </div>
                 <span
-                  className={`mt-2.5 text-xs font-semibold ${
+                  className={`mt-2.5 text-sm font-semibold ${
                     active ? 'text-[#29231F]' : 'text-[#29231F]/80'
                   }`}
                 >
                   {opt.label}
-                </span>
-                <span className="mt-0.5 text-[10px] text-[#82766C]">
-                  {opt.sub}
                 </span>
                 {active && (
                   <span

@@ -9,7 +9,7 @@ import { createClient } from '@/lib/supabase/client';
 
 export interface I18nContextType {
   locale: Locale;
-  setLocale: (newLocale: Locale) => Promise<void>;
+  setLocale: (newLocale: Locale) => Promise<{ ok: boolean }>;
   t: (path: string, params?: Record<string, string | number | null | undefined>) => string;
   formatDate: (dateStr: string | null | undefined, format?: 'short' | 'medium' | 'long') => string;
   formatTime: (dateInput: string | Date | null | undefined) => string;
@@ -18,7 +18,7 @@ export interface I18nContextType {
 
 const I18nContext = createContext<I18nContextType>({
   locale: DEFAULT_LOCALE,
-  setLocale: async () => {},
+  setLocale: async () => ({ ok: true }),
   t: (path: string) => path,
   formatDate: () => '',
   formatTime: () => '',
@@ -83,8 +83,8 @@ export function I18nProvider({
 
   // Switcher handler: immediate UI update + account persistence + offline cache
   const handleSetLocale = useCallback(
-    async (newLocale: Locale) => {
-      if (newLocale === locale) return;
+    async (newLocale: Locale): Promise<{ ok: boolean }> => {
+      if (newLocale === locale) return { ok: true };
 
       // 1. Instant local update
       setLocaleState(newLocale);
@@ -99,14 +99,22 @@ export function I18nProvider({
       // 3. Persist to User Account in Supabase (if authenticated)
       if (userId) {
         try {
-          await supabase
+          const { error } = await supabase
             .from('profiles')
             .update({ locale: newLocale })
             .eq('id', userId);
+          if (error) {
+            console.warn('[i18n] Failed to persist locale to user profile in Supabase:', error);
+            return { ok: false };
+          }
+          return { ok: true };
         } catch (err) {
           console.warn('[i18n] Failed to persist locale to user profile in Supabase:', err);
+          return { ok: false };
         }
       }
+
+      return { ok: true };
     },
     [locale, userId, supabase]
   );
