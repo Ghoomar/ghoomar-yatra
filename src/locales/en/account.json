@@ -1,0 +1,101 @@
+{
+  "meta": {
+    "title": "My Account | Ghoomar Yatra",
+    "description": "Your personal courtyard space at Ghoomar Yatra."
+  },
+  "hero": {
+    "eyebrow": "Ghoomar Yatra · My Account",
+    "greeting": "Welcome back.",
+    "subtitle": "Your space at Ghoomar.",
+    "logoAlt": "Ghoomar Yatra — The Cultural Food Village",
+    "courtyardAlt": "Ghoomar Yatra courtyard at sunset with red tiled cottages, lanterns, and painted earthen pots",
+    "fallbackName": "Team Member"
+  },
+  "activity": {
+    "sectionTitle": "Your Activity",
+    "sectionEyebrow": "Quiet Overview",
+    "estimated30dLabel": "Estimated active time · Last 30 days",
+    "estimated7dLabel": "Estimated active time · Last 7 days",
+    "mostUsedModuleLabel": "Most-used module · Last 30 days",
+    "mostActiveAreaLabel": "Most active area · Last 30 days",
+    "mostActiveAreaTooltip": "Based on your own saved workspace actions over the last 30 days. Passive viewing time is not tracked here.",
+    "estimatedTooltip": "Estimated from active foreground browser heartbeats capped at 10 minutes between pings. This is not working hours or payroll attendance.",
+    "infoLabel": "How this is calculated",
+    "dailyRhythmLabel": "Daily rhythm · Last 7 days (IST)",
+    "dailyBarTooltip": "{date}: {duration}",
+    "emptyTitle": "Your activity will appear here gently",
+    "emptyDescription": "Ghoomar Yatra currently stores your device presence rather than timed session heartbeats, so active duration and daily rhythm will appear here once session tracking is enabled.",
+    "emptyWithModuleNote": "Ghoomar Yatra does not yet record timed session heartbeats, so estimated active hours are omitted rather than guessed.",
+    "loading": "Gathering your summary…",
+    "errorLoad": "We could not load your activity summary right now.",
+    "retry": "Try again",
+    "noModuleYet": "Not enough activity yet"
+  },
+  "modules": {
+    "dashboard": "Dashboard",
+    "operations": "Daily Operations",
+    "sales": "Daily Sales",
+    "gate": "Gate Counter",
+    "purchases": "Purchases & Vendors",
+    "expenses": "Daily Expenses",
+    "utilities": "Utilities & Fuel",
+    "profitability": "Daily Profit & Loss",
+    "inventory": "Inventory & Assets",
+    "sops": "Menu & Recipes",
+    "people": "Staff & Attendance",
+    "uniforms": "Uniform Ledger",
+    "reports": "Reports",
+    "marketing": "Marketing & Drivers",
+    "settings": "System Settings"
+  },
+  "preferences": {
+    "sectionTitle": "Preferences & Security",
+    "sectionEyebrow": "Personal Space",
+    "languageTitle": "Language Preference",
+    "languageDescription": "Synced to your account across every device.",
+    "languageGroupLabel": "Preferred display language",
+    "englishLabel": "English",
+    "englishGlyph": "Aa",
+    "englishSub": "Latin script",
+    "hindiLabel": "हिंदी",
+    "hindiGlyph": "अ",
+    "hindiSub": "देवनागरी लिपि",
+    "saved": "Saved",
+    "saving": "Saving…"
+  },
+  "security": {
+    "title": "Password & Security",
+    "summary": "Keep your account sign-in protected.",
+    "signInContactLabel": "Sign-in contact",
+    "changePasswordButton": "Change Password",
+    "cancelButton": "Cancel",
+    "currentPasswordLabel": "Current Password",
+    "currentPasswordPlaceholder": "Enter your current password",
+    "newPasswordLabel": "New Password",
+    "newPasswordPlaceholder": "At least 6 characters",
+    "confirmPasswordLabel": "Confirm New Password",
+    "confirmPasswordPlaceholder": "Re-enter your new password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "submitButton": "Update Password",
+    "submittingButton": "Updating…",
+    "successTitle": "Password updated",
+    "successMessage": "Your password has been changed successfully. Your current session stays active.",
+    "forgotHelper": "If you ever forget your password, please contact Nirakh so a System Administrator can reset it for you.",
+    "errors": {
+      "currentRequired": "Please enter your current password.",
+      "newRequired": "Please enter a new password.",
+      "newTooShort": "New password must be at least 6 characters long.",
+      "confirmRequired": "Please confirm your new password.",
+      "mismatch": "New password and confirmation do not match.",
+      "sameAsCurrent": "New password must be different from your current password.",
+      "currentPasswordIncorrect": "Your current password is incorrect.",
+      "unauthenticated": "Your session has expired. Please sign in again.",
+      "updateFailed": "We could not update your password. Please try again."
+    }
+  },
+  "footer": {
+    "brandName": "Ghoomar Yatra",
+    "tagline": "The Cultural Food Village."
+  }
+}

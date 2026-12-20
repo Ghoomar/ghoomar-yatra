@@ -27,7 +27,8 @@ import {
   X,
   LogOut,
   UtensilsCrossed,
-  BookOpen
+  BookOpen,
+  UserCircle
 } from 'lucide-react';
 import { RoleName } from '@/lib/types/database';
 import { useAppRole } from '@/components/layout/AppShell';
@@ -212,26 +213,40 @@ export function Sidebar({ currentRole, isOpen, onClose }: SidebarProps) {
         </div>
 
         {/* User Identity & Logout */}
-        <div className="p-3 border-t border-[#2C1842] bg-[#130A1D]">
-          <div className="text-[10px] text-[#A393B7] uppercase font-semibold mb-1 px-1 flex items-center justify-between">
-            <span>{t('navigation.header.activeRole')}</span>
-            {actualRole === 'Admin' && currentRole !== 'Admin' && (
-              <span className="text-amber-400 text-[9px] lowercase font-normal">{t('navigation.header.previewMode')}</span>
-            )}
-          </div>
-          <div className="font-medium text-white flex items-center justify-between text-xs bg-[#241436] px-2.5 py-1.5 rounded-md border border-[#3A1F54]">
-            <span className="flex items-center gap-1.5 truncate">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block shrink-0"></span>
-              <span className="truncate">{t(`navigation.roles.${currentRole}`)}</span>
-            </span>
-            <button
-              onClick={signOut}
-              title={t('navigation.header.signOut')}
-              className="p-1 rounded text-[#A393B7] hover:text-rose-400 hover:bg-[#2C1842] transition-colors shrink-0"
-              aria-label={t('navigation.header.signOut')}
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
+        <div className="p-3 border-t border-[#2C1842] bg-[#130A1D] space-y-2">
+          <Link
+            href="/account"
+            onClick={onClose}
+            className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              pathname === '/account'
+                ? 'bg-[#2C1842] text-amber-300 border border-amber-400/30'
+                : 'text-[#D4C9E2] hover:text-white hover:bg-[#241436]'
+            }`}
+          >
+            <UserCircle className={`w-4 h-4 shrink-0 ${pathname === '/account' ? 'text-amber-300' : 'text-[#A393B7]'}`} />
+            <span className="truncate">{t('navigation.items.myAccount')}</span>
+          </Link>
+          <div>
+            <div className="text-[10px] text-[#A393B7] uppercase font-semibold mb-1 px-1 flex items-center justify-between">
+              <span>{t('navigation.header.activeRole')}</span>
+              {actualRole === 'Admin' && currentRole !== 'Admin' && (
+                <span className="text-amber-400 text-[9px] lowercase font-normal">{t('navigation.header.previewMode')}</span>
+              )}
+            </div>
+            <div className="font-medium text-white flex items-center justify-between text-xs bg-[#241436] px-2.5 py-1.5 rounded-md border border-[#3A1F54]">
+              <span className="flex items-center gap-1.5 truncate">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block shrink-0"></span>
+                <span className="truncate">{t(`navigation.roles.${currentRole}`)}</span>
+              </span>
+              <button
+                onClick={signOut}
+                title={t('navigation.header.signOut')}
+                className="p-1 rounded text-[#A393B7] hover:text-rose-400 hover:bg-[#2C1842] transition-colors shrink-0"
+                aria-label={t('navigation.header.signOut')}
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </aside>

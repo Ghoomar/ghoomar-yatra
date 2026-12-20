@@ -33,7 +33,8 @@
     "tips": "Tips Tracker",
     "uniforms": "Uniforms",
     "reports": "Reports",
-    "settings": "Settings"
+    "settings": "Settings",
+    "myAccount": "My Account"
   },
   "header": {
     "dateLabel": "Date:",
