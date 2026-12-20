@@ -9,7 +9,6 @@ import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { ActivitySummaryResult } from '@/lib/account/activity';
 import { CourtyardParallaxImage, SplitText } from './MotionPrimitives';
 import {
-  ArchitecturalRosetteDraw,
   ClosingMotif,
   JaaliWatermark,
   LivingJaaliLattice,
@@ -108,40 +107,36 @@ export function AccountCourtyardClient() {
             className="relative overflow-hidden rounded-2xl border border-[#E8DED0] bg-[#FFFCF6] shadow-[0_12px_40px_-24px_rgba(41,35,31,0.28)] grid grid-cols-1 @[920px]/courtyard:grid-cols-[2fr_3fr]"
           >
             {/* Courtyard Photograph — full bleed on narrow widths, exact 60% right side on desktop */}
-            <div className="relative col-span-1 @[920px]/courtyard:order-2 h-[286px] sm:h-[316px] @[920px]/courtyard:h-[360px] w-full">
+            <div className="relative col-span-1 @[920px]/courtyard:order-2 h-[296px] sm:h-[328px] @[920px]/courtyard:h-[360px] w-full">
               <CourtyardParallaxImage
                 src="/images/yatra-frontyard.webp"
                 alt={t('account.hero.courtyardAlt')}
                 className="h-full w-full"
-                imageClassName="object-[46%_46%] @[920px]/courtyard:object-[54%_48%]"
+                imageClassName="object-[56%_18%] @[920px]/courtyard:object-[54%_48%]"
               />
 
-              {/* Subtle warm bottom-left gradient vignette (mobile/tablet only) */}
+              {/* Subtle warm bottom gradient vignette ONLY behind lower greeting/identity text (sky stays bright & untouched) */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-[#29231F]/80 via-[#29231F]/22 to-transparent @[920px]/courtyard:hidden"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-[#29231F]/68 via-[#29231F]/16 to-transparent @[920px]/courtyard:hidden"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%] bg-gradient-to-t from-[#29231F]/80 via-[#29231F]/28 to-transparent @[920px]/courtyard:hidden"
               />
 
-              {/* MOBILE & TABLET OVERLAY (< 920px) — Top-left ivory wordmark plate + greeting/identity */}
+              {/* MOBILE & TABLET OVERLAY (< 920px) — Centered transparent wordmark floating over sky + greeting/identity */}
               <div className="absolute inset-0 flex flex-col justify-between p-4 sm:p-6 @[920px]/courtyard:hidden">
-                {/* 1. Transparent maroon wordmark on refined translucent warm-ivory plate */}
+                {/* 1. Centered transparent maroon wordmark directly over bright sky (zero box, zero border) */}
                 <motion.div
                   initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.55, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-                  className="inline-flex w-fit items-center rounded-xl border border-[#D6AF61]/40 bg-[#FFFCF6]/92 px-3 py-2 shadow-[0_8px_22px_-12px_rgba(41,35,31,0.45)] backdrop-blur-sm"
+                  className="mx-auto pt-1 sm:pt-2"
                 >
                   <Image
                     src="/images/yatra-wordmark.webp"
                     alt={t('account.hero.logoAlt')}
                     width={580}
                     height={239}
-                    sizes="128px"
-                    className="h-auto w-[112px] sm:w-[128px] object-contain"
+                    sizes="(max-width: 639px) 156px, 172px"
+                    className="h-auto w-[148px] sm:w-[172px] object-contain"
                   />
                 </motion.div>
 
@@ -177,8 +172,8 @@ export function AccountCourtyardClient() {
 
             {/* DESKTOP 40% WARM IVORY HERITAGE PANEL (>= 920px) — Three calm beats */}
             <div className="hidden @[920px]/courtyard:flex @[920px]/courtyard:col-span-1 @[920px]/courtyard:order-1 relative flex-col justify-between bg-[#FFFCF6] px-8 py-8 xl:px-10 xl:py-9 overflow-hidden">
-              {/* Layer 2 (draw-on rosette) + Layer 3 (isolated desktop-only living gold arc) */}
-              <JaaliWatermark className="absolute -right-14 -bottom-14 h-64 w-64 opacity-[0.34]" />
+              {/* Layer 2 (draw-on rosette) + Layer 3 (isolated living bronze-gold & crimson threads) */}
+              <JaaliWatermark className="absolute -right-14 -bottom-14 h-64 w-64" />
 
               {/* Beat 1: Transparent maroon wordmark directly on ivory surface */}
               <motion.div
@@ -268,9 +263,11 @@ export function AccountCourtyardClient() {
               SECTION 4 — CLOSING BRAND SIGNATURE
               ========================================================== */}
           <footer className="relative pt-4 overflow-hidden">
-            {/* Layer 2 architectural rosette framing lower signature margin (desktop) + compact focal rosette (mobile) */}
-            <ArchitecturalRosetteDraw className="hidden @[920px]/courtyard:block absolute -left-12 -bottom-16 h-48 w-48 opacity-[0.24]" />
-            <ArchitecturalRosetteDraw className="@[920px]/courtyard:hidden mx-auto mb-3 h-20 w-20 opacity-[0.34]" />
+            {/* Layer 2 + Layer 3 living rosettes framing lower signature margin (desktop) + compact 190x190 mobile anchor */}
+            <JaaliWatermark className="hidden @[920px]/courtyard:block absolute -left-10 -bottom-14 h-56 w-56" />
+            <div className="relative @[920px]/courtyard:hidden flex justify-center mb-2">
+              <JaaliWatermark className="relative h-[190px] w-[190px]" />
+            </div>
             <OrnamentalDivider delay={0.45} className="relative z-10 px-6 sm:px-16 mb-7" />
             <div className="relative z-10 flex flex-col items-center text-center gap-2">
               <p className={`${footerWordmarkClass} text-lg sm:text-xl text-[#98252A]`}>

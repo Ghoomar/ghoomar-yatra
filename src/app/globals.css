@@ -176,49 +176,70 @@ body {
   }
 }
 
-@keyframes yatra-jaali-travel {
-  0% {
-    stroke-dashoffset: 240;
-  }
-  100% {
-    stroke-dashoffset: -240;
-  }
-}
-
 .yatra-jaali-draw-ring {
-  stroke-dasharray: 620;
-  stroke-dashoffset: 620;
-  animation: yatra-jaali-draw 1.8s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
-}
-
-.yatra-jaali-draw-star {
-  stroke-dasharray: 960;
-  stroke-dashoffset: 960;
-  animation: yatra-jaali-draw 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.25s forwards;
+  stroke-dasharray: 720;
+  stroke-dashoffset: 720;
+  animation: yatra-jaali-draw 2.2s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
 }
 
 .yatra-jaali-draw-spokes {
-  stroke-dasharray: 120;
-  stroke-dashoffset: 120;
-  animation: yatra-jaali-draw 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.4s forwards;
+  stroke-dasharray: 140;
+  stroke-dashoffset: 140;
+  animation: yatra-jaali-draw 2.2s cubic-bezier(0.22, 1, 0.36, 1) 0.35s forwards;
+}
+
+.yatra-jaali-draw-star {
+  stroke-dasharray: 1120;
+  stroke-dashoffset: 1120;
+  animation: yatra-jaali-draw 2.6s cubic-bezier(0.22, 1, 0.36, 1) 0.5s forwards;
 }
 
 .yatra-jaali-draw-core {
-  stroke-dasharray: 180;
-  stroke-dashoffset: 180;
-  animation: yatra-jaali-draw 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.55s forwards;
+  stroke-dasharray: 200;
+  stroke-dashoffset: 200;
+  animation: yatra-jaali-draw 2.2s cubic-bezier(0.22, 1, 0.36, 1) 0.75s forwards;
 }
 
-.yatra-jaali-accent-flow {
-  stroke-dasharray: 42 198;
-  stroke-dashoffset: 240;
-  animation: yatra-jaali-travel 22s linear infinite;
+@keyframes yatra-jaali-thread-arc {
+  0% {
+    stroke-dashoffset: 260;
+  }
+  100% {
+    stroke-dashoffset: -260;
+  }
 }
 
-.yatra-jaali-accent-flow-slow {
-  stroke-dasharray: 34 206;
-  stroke-dashoffset: 240;
-  animation: yatra-jaali-travel 20s linear infinite reverse;
+@keyframes yatra-jaali-thread-star {
+  0% {
+    stroke-dashoffset: 1080;
+  }
+  100% {
+    stroke-dashoffset: -1080;
+  }
+}
+
+.yatra-jaali-accent-1 {
+  stroke-dasharray: 56 204;
+  stroke-dashoffset: 260;
+  animation: yatra-jaali-thread-arc 13s linear infinite;
+}
+
+.yatra-jaali-accent-2 {
+  stroke-dasharray: 48 212;
+  stroke-dashoffset: 260;
+  animation: yatra-jaali-thread-arc 15s linear -4s infinite reverse;
+}
+
+.yatra-jaali-accent-3 {
+  stroke-dasharray: 96 984;
+  stroke-dashoffset: 1080;
+  animation: yatra-jaali-thread-star 16s linear -2s infinite;
+}
+
+.yatra-jaali-accent-4 {
+  stroke-dasharray: 72 1008;
+  stroke-dashoffset: 1080;
+  animation: yatra-jaali-thread-star 12s linear -6s infinite reverse;
 }
 
 .yatra-jaali-paused {
@@ -263,8 +284,10 @@ body {
     animation: none !important;
     stroke-dashoffset: 0 !important;
   }
-  .yatra-jaali-accent-flow,
-  .yatra-jaali-accent-flow-slow {
+  .yatra-jaali-accent-1,
+  .yatra-jaali-accent-2,
+  .yatra-jaali-accent-3,
+  .yatra-jaali-accent-4 {
     animation: none !important;
     display: none !important;
   }

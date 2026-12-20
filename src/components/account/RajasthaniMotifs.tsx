@@ -56,20 +56,13 @@ const HERO_SPOKES = buildRosetteSpokesPath(120, 120, 22, 108, 12);
 /**
  * LAYER 1 — Permanent Base Lattice (0% ongoing CPU).
  * Repeating hexagonal 12-petal jaali rosette across the warm limestone canvas
- * in antique gold (#D6AF61) and muted crimson (#98252A) at 4-5% opacity,
- * softly masked so reading columns stay crisp and calm.
+ * in warm bronze (#9C7242) and muted crimson (#98252A) at 14-16% opacity.
  */
 export function LivingJaaliLattice({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
       className={`pointer-events-none select-none absolute inset-0 overflow-hidden ${className}`}
-      style={{
-        maskImage:
-          'radial-gradient(ellipse 92% 88% at 50% 35%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 62%, rgba(0,0,0,0.18) 100%)',
-        WebkitMaskImage:
-          'radial-gradient(ellipse 92% 88% at 50% 35%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 62%, rgba(0,0,0,0.18) 100%)',
-      }}
     >
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -85,25 +78,25 @@ export function LivingJaaliLattice({ className = '' }: { className?: string }) {
             patternUnits="userSpaceOnUse"
           >
             {/* Row 1 centered rosette */}
-            <g fill="none" stroke="#D6AF61" strokeWidth="1" strokeOpacity="0.05">
+            <g fill="none" stroke="#9C7242" strokeWidth="1.2" strokeOpacity="0.15">
               <circle cx="54" cy="46.8" r={TILE_R} />
               <path d={TILE_STAR_TOP} />
               <path d={TILE_SPOKES_TOP} />
-              <circle cx="54" cy="46.8" r="12.5" stroke="#98252A" strokeOpacity="0.042" />
+              <circle cx="54" cy="46.8" r="12.5" stroke="#98252A" strokeOpacity="0.14" />
             </g>
             {/* Row 2 staggered left half-rosette */}
-            <g fill="none" stroke="#D6AF61" strokeWidth="1" strokeOpacity="0.05">
+            <g fill="none" stroke="#9C7242" strokeWidth="1.2" strokeOpacity="0.15">
               <circle cx="0" cy="140.3" r={TILE_R} />
               <path d={TILE_STAR_BL} />
               <path d={TILE_SPOKES_BL} />
-              <circle cx="0" cy="140.3" r="12.5" stroke="#98252A" strokeOpacity="0.042" />
+              <circle cx="0" cy="140.3" r="12.5" stroke="#98252A" strokeOpacity="0.14" />
             </g>
             {/* Row 2 staggered right half-rosette */}
-            <g fill="none" stroke="#D6AF61" strokeWidth="1" strokeOpacity="0.05">
+            <g fill="none" stroke="#9C7242" strokeWidth="1.2" strokeOpacity="0.15">
               <circle cx="108" cy="140.3" r={TILE_R} />
               <path d={TILE_STAR_BR} />
               <path d={TILE_SPOKES_BR} />
-              <circle cx="108" cy="140.3" r="12.5" stroke="#98252A" strokeOpacity="0.042" />
+              <circle cx="108" cy="140.3" r="12.5" stroke="#98252A" strokeOpacity="0.14" />
             </g>
           </pattern>
         </defs>
@@ -115,8 +108,8 @@ export function LivingJaaliLattice({ className = '' }: { className?: string }) {
 
 /**
  * LAYER 2 — One-Time Artisan Entrance Draw-On (0% ongoing CPU after completion).
- * Crisp 12-petal architectural hero rosette that draws itself once on entry
- * via pure CSS stroke-dashoffset keyframes, then settles permanently still.
+ * Crisp 12-petal architectural hero rosette in antique bronze-gold (#B07D32) and
+ * crimson (#98252A) at 28-35% opacity that draws itself once across 2.2-2.8s.
  */
 export function ArchitecturalRosetteDraw({ className = '' }: { className?: string }) {
   return (
@@ -131,59 +124,59 @@ export function ArchitecturalRosetteDraw({ className = '' }: { className?: strin
         cx="120"
         cy="120"
         r="112"
-        stroke="#D6AF61"
-        strokeWidth="1"
-        strokeOpacity="0.58"
+        stroke="#B07D32"
+        strokeWidth="1.4"
+        strokeOpacity="0.34"
         className="yatra-jaali-draw-ring"
       />
       <circle
         cx="120"
         cy="120"
         r="98"
-        stroke="#D6AF61"
-        strokeWidth="0.7"
-        strokeOpacity="0.4"
+        stroke="#B07D32"
+        strokeWidth="1.2"
+        strokeOpacity="0.28"
         className="yatra-jaali-draw-ring"
       />
       <path
+        d={HERO_SPOKES}
+        stroke="#B07D32"
+        strokeWidth="1.2"
+        strokeOpacity="0.30"
+        className="yatra-jaali-draw-spokes"
+      />
+      <path
         d={HERO_STAR_OUTER}
-        stroke="#D6AF61"
-        strokeWidth="1"
-        strokeOpacity="0.55"
+        stroke="#B07D32"
+        strokeWidth="1.4"
+        strokeOpacity="0.35"
         strokeLinejoin="round"
         className="yatra-jaali-draw-star"
       />
       <path
         d={HERO_STAR_INNER}
         stroke="#98252A"
-        strokeWidth="0.7"
-        strokeOpacity="0.32"
+        strokeWidth="1.3"
+        strokeOpacity="0.30"
         strokeLinejoin="round"
         className="yatra-jaali-draw-star"
-      />
-      <path
-        d={HERO_SPOKES}
-        stroke="#D6AF61"
-        strokeWidth="0.75"
-        strokeOpacity="0.45"
-        className="yatra-jaali-draw-spokes"
       />
       <circle
         cx="120"
         cy="120"
         r="22"
         stroke="#98252A"
-        strokeWidth="0.9"
-        strokeOpacity="0.45"
+        strokeWidth="1.4"
+        strokeOpacity="0.34"
         className="yatra-jaali-draw-core"
       />
       <circle
         cx="120"
         cy="120"
-        r="6"
-        stroke="#D6AF61"
-        strokeWidth="0.9"
-        strokeOpacity="0.55"
+        r="7"
+        stroke="#B07D32"
+        strokeWidth="1.3"
+        strokeOpacity="0.35"
         className="yatra-jaali-draw-core"
       />
     </svg>
@@ -191,11 +184,11 @@ export function ArchitecturalRosetteDraw({ className = '' }: { className?: strin
 }
 
 /**
- * LAYER 3 — Subtle Continuous Living Accents (Desktop-only, Isolated & Pause-Guarded).
+ * LAYER 3 — Flowing Living Accent Threads (Desktop & Mobile, Isolated & Pause-Guarded).
  * Lives inside its own small clipped container (`contain: layout paint`), strictly
  * separated from the full-page Layer 1 lattice so repaints never touch the viewport.
  * Automatically pauses when scrolled off-screen (IntersectionObserver) or when the
- * browser tab is hidden (visibilitychange). Disabled on < 768px and reduced motion.
+ * browser tab is hidden (visibilitychange). Disabled under prefers-reduced-motion.
  */
 export function LivingJaaliAccent({ className = '' }: { className?: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -237,7 +230,7 @@ export function LivingJaaliAccent({ className = '' }: { className?: string }) {
       ref={containerRef}
       aria-hidden="true"
       style={{ contain: 'layout paint' }}
-      className={`hidden md:block pointer-events-none select-none overflow-hidden ${className}`}
+      className={`pointer-events-none select-none overflow-hidden ${className}`}
     >
       <svg
         viewBox="0 0 240 240"
@@ -247,27 +240,37 @@ export function LivingJaaliAccent({ className = '' }: { className?: string }) {
       >
         <path
           d="M120 8 A112 112 0 0 1 232 120"
-          stroke="#D6AF61"
-          strokeWidth="1.25"
+          stroke="#C48826"
+          strokeWidth="1.75"
           strokeLinecap="round"
-          strokeOpacity="0.6"
-          className={`yatra-jaali-accent-flow ${pausedClass}`}
+          strokeOpacity="0.72"
+          className={`yatra-jaali-accent-1 ${pausedClass}`}
         />
         <path
           d="M120 232 A112 112 0 0 1 8 120"
           stroke="#98252A"
-          strokeWidth="1"
+          strokeWidth="1.75"
           strokeLinecap="round"
-          strokeOpacity="0.38"
-          className={`yatra-jaali-accent-flow-slow ${pausedClass}`}
+          strokeOpacity="0.68"
+          className={`yatra-jaali-accent-2 ${pausedClass}`}
         />
         <path
-          d="M120 44 A76 76 0 0 1 196 120"
-          stroke="#D6AF61"
-          strokeWidth="0.9"
+          d={HERO_STAR_OUTER}
+          stroke="#C48826"
+          strokeWidth="1.75"
           strokeLinecap="round"
-          strokeOpacity="0.48"
-          className={`yatra-jaali-accent-flow ${pausedClass}`}
+          strokeLinejoin="round"
+          strokeOpacity="0.7"
+          className={`yatra-jaali-accent-3 ${pausedClass}`}
+        />
+        <path
+          d={HERO_STAR_INNER}
+          stroke="#98252A"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity="0.65"
+          className={`yatra-jaali-accent-4 ${pausedClass}`}
         />
       </svg>
     </div>

@@ -248,7 +248,8 @@ test('account UI adheres to Yatra standards, Next.js 16 preload, reduced-motion,
   assert.match(readText('src/components/account/MotionPrimitives.tsx'), /useReducedMotion/);
   assert.match(readText('src/components/account/RajasthaniMotifs.tsx'), /useReducedMotion/);
   const globalsCss = readText('src/app/globals.css');
-  assert.match(globalsCss, /yatra-jaali-accent-flow/);
+  assert.match(globalsCss, /yatra-jaali-accent-1/);
+  assert.match(globalsCss, /yatra-jaali-accent-4/);
   assert.match(globalsCss, /yatra-jaali-draw-ring/);
   assert.match(globalsCss, /prefers-reduced-motion:\s*reduce/);
   assert.match(globalsCss, /yatra-jaali-paused/);
@@ -256,10 +257,12 @@ test('account UI adheres to Yatra standards, Next.js 16 preload, reduced-motion,
   const motifsSrc = readText('src/components/account/RajasthaniMotifs.tsx');
   assert.ok(!/data:image\//i.test(motifsSrc), 'RajasthaniMotifs must not embed Base64 images');
   assert.ok(!/feGaussianBlur|<filter/i.test(motifsSrc), 'RajasthaniMotifs must not use SVG filters');
+  assert.match(motifsSrc, /#9C7242/);
+  assert.match(motifsSrc, /#C48826/);
   assert.match(motifsSrc, /contain:\s*'layout paint'/);
   assert.match(motifsSrc, /IntersectionObserver/);
   assert.match(motifsSrc, /visibilitychange/);
-  assert.match(motifsSrc, /hidden md:block/);
+  assert.ok(!/maskImage/.test(motifsSrc), 'LivingJaaliLattice must remain clearly visible without center-erasing mask');
   // Word-only SplitText (never splits by '', no literal \u00A0 injected into textContent)
   const motionSrc = readText('src/components/account/MotionPrimitives.tsx');
   assert.match(motionSrc, /\.split\(\/\\s\+\/\)/);
@@ -275,6 +278,8 @@ test('account UI adheres to Yatra standards, Next.js 16 preload, reduced-motion,
   assert.match(courtyardSrc, /@container\/courtyard/);
   assert.match(courtyardSrc, /@\[920px\]\/courtyard:/);
   assert.match(courtyardSrc, /@\[920px\]\/courtyard:grid-cols-\[2fr_3fr\]/);
+  assert.ok(!/bg-\[#FFFCF6\]\/92/.test(courtyardSrc), 'Mobile hero wordmark must float cleanly without white box');
+  assert.match(courtyardSrc, /mx-auto pt-1/);
   // Activity bar chart animates transform (scaleY) and tooltip anchors safely on mobile
   const activitySrc = readText('src/components/account/AccountActivitySection.tsx');
   assert.match(activitySrc, /scaleY:\s*0/);
