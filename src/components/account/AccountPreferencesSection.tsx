@@ -205,7 +205,8 @@ export function AccountPreferencesSection({
       aria-labelledby="account-preferences-heading"
       className="min-w-0"
     >
-      <div className="mb-6 border-b border-[#E8DED0] pb-4">
+      <div data-jaali-quiet-zone="preferences-language">
+        <div className="mb-6 border-b border-[#E8DED0] pb-4">
         <p className="text-[10px] font-medium uppercase tracking-[0.2em] text-[#82766C] mb-1.5">
           {t('account.preferences.sectionEyebrow')}
         </p>
@@ -338,9 +339,10 @@ export function AccountPreferencesSection({
           })}
         </div>
       </div>
+      </div>
 
       {/* 2. Password & Security (Initially Collapsed — In-App Change Password Only) */}
-      <div className="pt-7">
+      <div data-jaali-quiet-zone="preferences-security" className="pt-7">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-[#29231F] flex items-center gap-2 whitespace-nowrap">

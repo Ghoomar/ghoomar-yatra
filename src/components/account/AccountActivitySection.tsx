@@ -120,6 +120,7 @@ export function AccountActivitySection({
   return (
     <section
       aria-labelledby="account-activity-heading"
+      data-jaali-quiet-zone="activity"
       className="min-w-0"
     >
       <div className="relative mb-6 flex items-baseline justify-between gap-4 border-b border-[#E8DED0] pb-4">

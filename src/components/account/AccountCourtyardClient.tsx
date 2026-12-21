@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import Image from 'next/image';
 import { motion, useReducedMotion } from 'motion/react';
 import { useAppRole } from '@/components/layout/AppShell';
@@ -9,8 +9,9 @@ import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { ActivitySummaryResult } from '@/lib/account/activity';
 import { CourtyardParallaxImage, SplitText } from './MotionPrimitives';
 import {
+  ArchitecturalRosetteDraw,
   ClosingMotif,
-  JaaliWatermark,
+  LivingJaaliCanvas,
   LivingJaaliLattice,
   OrnamentalDivider,
 } from './RajasthaniMotifs';
@@ -39,6 +40,7 @@ export function AccountCourtyardClient() {
   const prefersReducedMotion = useReducedMotion();
   const isHindi = locale === 'hi';
 
+  const courtyardRef = useRef<HTMLDivElement>(null);
   const [accountData, setAccountData] = useState<AccountMeResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -90,9 +92,15 @@ export function AccountCourtyardClient() {
     : 'font-[family-name:var(--font-cormorant-garamond),Georgia,serif] font-semibold tracking-[0.14em] uppercase';
 
   return (
-    <div className="@container/courtyard relative bg-[#F8F4EC] text-[#29231F] -m-3 sm:-m-4 md:-m-6 px-3.5 pt-3.5 pb-8 sm:px-6 sm:pt-6 md:px-8 md:pt-7 min-h-[calc(100vh-4rem)] overflow-x-clip">
+    <div
+      ref={courtyardRef}
+      className="@container/courtyard relative bg-[#F8F4EC] text-[#29231F] -m-3 sm:-m-4 md:-m-6 px-3.5 pt-3.5 pb-8 sm:px-6 sm:pt-6 md:px-8 md:pt-7 min-h-[calc(100vh-4rem)] overflow-x-clip"
+    >
       {/* Layer 1: Permanent hexagonal 12-petal pure-vector jaali base lattice (0% ongoing CPU) */}
       <LivingJaaliLattice />
+
+      {/* Full-page Living Trail Engine: single 2D canvas aligned identically to shared lattice geometry */}
+      <LivingJaaliCanvas containerRef={courtyardRef} />
 
       <div className="relative z-10 mx-auto w-full max-w-[1280px] min-w-0">
         <div className="space-y-10 @[920px]/courtyard:space-y-12 pb-10 @[920px]/courtyard:pb-14">
@@ -172,8 +180,8 @@ export function AccountCourtyardClient() {
 
             {/* DESKTOP 40% WARM IVORY HERITAGE PANEL (>= 920px) — Three calm beats */}
             <div className="hidden @[920px]/courtyard:flex @[920px]/courtyard:col-span-1 @[920px]/courtyard:order-1 relative flex-col justify-between bg-[#FFFCF6] px-8 py-8 xl:px-10 xl:py-9 overflow-hidden">
-              {/* Layer 2 (draw-on rosette) + Layer 3 (isolated living bronze-gold & crimson threads) */}
-              <JaaliWatermark className="absolute -right-14 -bottom-14 h-64 w-64" />
+              {/* Clean one-shot architectural draw-on rosette in desktop ivory hero panel */}
+              <ArchitecturalRosetteDraw className="absolute -right-14 -bottom-14 h-64 w-64" />
 
               {/* Beat 1: Transparent maroon wordmark directly on ivory surface */}
               <motion.div
@@ -263,13 +271,13 @@ export function AccountCourtyardClient() {
               SECTION 4 — CLOSING BRAND SIGNATURE
               ========================================================== */}
           <footer className="relative pt-4 overflow-hidden">
-            {/* Layer 2 + Layer 3 living rosettes framing lower signature margin (desktop) + compact 190x190 mobile anchor */}
-            <JaaliWatermark className="hidden @[920px]/courtyard:block absolute -left-10 -bottom-14 h-56 w-56" />
-            <div className="relative @[920px]/courtyard:hidden flex justify-center mb-2">
-              <JaaliWatermark className="relative h-[190px] w-[190px]" />
-            </div>
+            {/* Static architectural focal rosettes framing closing signature */}
+            <ArchitecturalRosetteDraw className="hidden @[920px]/courtyard:block absolute -left-10 -bottom-14 h-56 w-56 opacity-[0.85]" />
             <OrnamentalDivider delay={0.45} className="relative z-10 px-6 sm:px-16 mb-7" />
-            <div className="relative z-10 flex flex-col items-center text-center gap-2">
+            <div
+              data-jaali-quiet-zone="footer-signature"
+              className="relative z-10 flex flex-col items-center text-center gap-2 mx-auto w-fit px-4 py-2"
+            >
               <p className={`${footerWordmarkClass} text-lg sm:text-xl text-[#98252A]`}>
                 {t('account.footer.brandName')}
               </p>

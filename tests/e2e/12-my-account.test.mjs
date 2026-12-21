@@ -244,22 +244,27 @@ test('account UI adheres to Yatra standards, Next.js 16 preload, reduced-motion,
   const codeWithoutComments = combined.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   assert.ok(!/forgot[- ]password|resetPasswordForEmail/i.test(codeWithoutComments));
   assert.ok(!/forgot[- ]password|resetPasswordForEmail/i.test(readText('src/app/login/page.tsx')));
-  // Reduced motion respected in MotionPrimitives and globals.css pure CSS keyframes
+  // Reduced motion respected in MotionPrimitives, RajasthaniMotifs, and globals.css
   assert.match(readText('src/components/account/MotionPrimitives.tsx'), /useReducedMotion/);
   assert.match(readText('src/components/account/RajasthaniMotifs.tsx'), /useReducedMotion/);
   const globalsCss = readText('src/app/globals.css');
-  assert.match(globalsCss, /yatra-jaali-accent-1/);
-  assert.match(globalsCss, /yatra-jaali-accent-4/);
   assert.match(globalsCss, /yatra-jaali-draw-ring/);
+  assert.match(globalsCss, /\[data-jaali-quiet-zone\]::before/);
   assert.match(globalsCss, /prefers-reduced-motion:\s*reduce/);
-  assert.match(globalsCss, /yatra-jaali-paused/);
-  // Living Jaali SVG performance contracts: pure vector, zero Base64/filters, isolated Layer 3 pause guards
+  // Living Jaali single-canvas trail engine performance & safety contracts
   const motifsSrc = readText('src/components/account/RajasthaniMotifs.tsx');
-  assert.ok(!/data:image\//i.test(motifsSrc), 'RajasthaniMotifs must not embed Base64 images');
-  assert.ok(!/feGaussianBlur|<filter/i.test(motifsSrc), 'RajasthaniMotifs must not use SVG filters');
+  const motifsCode = motifsSrc.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  assert.ok(!/data:image\//i.test(motifsCode), 'RajasthaniMotifs must not embed Base64 images');
+  assert.ok(!/feGaussianBlur|<filter/i.test(motifsCode), 'RajasthaniMotifs must not use SVG filters');
+  assert.ok(!/shadowBlur/i.test(motifsCode), 'LivingJaaliCanvas must not use ctx.shadowBlur');
+  assert.match(motifsSrc, /buildJaaliLatticeSegments/);
+  assert.match(motifsSrc, /LivingJaaliCanvas/);
   assert.match(motifsSrc, /#9C7242/);
   assert.match(motifsSrc, /#C48826/);
-  assert.match(motifsSrc, /contain:\s*'layout paint'/);
+  assert.match(motifsSrc, /MAX_DPR = 1\.5/);
+  assert.match(motifsSrc, /TARGET_FRAME_INTERVAL_MS = 32/);
+  assert.match(motifsSrc, /destination-out/);
+  assert.match(motifsSrc, /ResizeObserver/);
   assert.match(motifsSrc, /IntersectionObserver/);
   assert.match(motifsSrc, /visibilitychange/);
   assert.ok(!/maskImage/.test(motifsSrc), 'LivingJaaliLattice must remain clearly visible without center-erasing mask');
@@ -278,14 +283,20 @@ test('account UI adheres to Yatra standards, Next.js 16 preload, reduced-motion,
   assert.match(courtyardSrc, /@container\/courtyard/);
   assert.match(courtyardSrc, /@\[920px\]\/courtyard:/);
   assert.match(courtyardSrc, /@\[920px\]\/courtyard:grid-cols-\[2fr_3fr\]/);
+  assert.match(courtyardSrc, /object-\[56%_18%\]/);
   assert.ok(!/bg-\[#FFFCF6\]\/92/.test(courtyardSrc), 'Mobile hero wordmark must float cleanly without white box');
   assert.match(courtyardSrc, /mx-auto pt-1/);
+  assert.match(courtyardSrc, /LivingJaaliCanvas/);
+  assert.match(courtyardSrc, /data-jaali-quiet-zone="footer-signature"/);
   // Activity bar chart animates transform (scaleY) and tooltip anchors safely on mobile
   const activitySrc = readText('src/components/account/AccountActivitySection.tsx');
+  assert.match(activitySrc, /data-jaali-quiet-zone="activity"/);
   assert.match(activitySrc, /scaleY:\s*0/);
   assert.match(activitySrc, /normal-case tracking-normal/);
   // Preferences accordion has single Cancel toggle, aria-live status, Escape close, and error focus
   const prefsSrc = readText('src/components/account/AccountPreferencesSection.tsx');
+  assert.match(prefsSrc, /data-jaali-quiet-zone="preferences-language"/);
+  assert.match(prefsSrc, /data-jaali-quiet-zone="preferences-security"/);
   assert.match(prefsSrc, /aria-live="polite"/);
   assert.match(prefsSrc, /e\.key === 'Escape'/);
   assert.match(prefsSrc, /focusFirstInvalid/);

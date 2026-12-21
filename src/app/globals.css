@@ -200,50 +200,25 @@ body {
   animation: yatra-jaali-draw 2.2s cubic-bezier(0.22, 1, 0.36, 1) 0.75s forwards;
 }
 
-@keyframes yatra-jaali-thread-arc {
-  0% {
-    stroke-dashoffset: 260;
-  }
-  100% {
-    stroke-dashoffset: -260;
-  }
+/* Soft feathered quiet zones around /account text blocks (no visible box borders) */
+[data-jaali-quiet-zone] {
+  position: relative;
+  isolation: isolate;
 }
 
-@keyframes yatra-jaali-thread-star {
-  0% {
-    stroke-dashoffset: 1080;
-  }
-  100% {
-    stroke-dashoffset: -1080;
-  }
-}
-
-.yatra-jaali-accent-1 {
-  stroke-dasharray: 56 204;
-  stroke-dashoffset: 260;
-  animation: yatra-jaali-thread-arc 13s linear infinite;
-}
-
-.yatra-jaali-accent-2 {
-  stroke-dasharray: 48 212;
-  stroke-dashoffset: 260;
-  animation: yatra-jaali-thread-arc 15s linear -4s infinite reverse;
-}
-
-.yatra-jaali-accent-3 {
-  stroke-dasharray: 96 984;
-  stroke-dashoffset: 1080;
-  animation: yatra-jaali-thread-star 16s linear -2s infinite;
-}
-
-.yatra-jaali-accent-4 {
-  stroke-dasharray: 72 1008;
-  stroke-dashoffset: 1080;
-  animation: yatra-jaali-thread-star 12s linear -6s infinite reverse;
-}
-
-.yatra-jaali-paused {
-  animation-play-state: paused !important;
+[data-jaali-quiet-zone]::before {
+  content: '';
+  position: absolute;
+  inset: -18px -26px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 9999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(248, 244, 236, 0.86) 0%,
+    rgba(248, 244, 236, 0.72) 52%,
+    rgba(248, 244, 236, 0) 100%
+  );
 }
 
 .yatra-error-shake {
@@ -283,13 +258,6 @@ body {
   .yatra-jaali-draw-core {
     animation: none !important;
     stroke-dashoffset: 0 !important;
-  }
-  .yatra-jaali-accent-1,
-  .yatra-jaali-accent-2,
-  .yatra-jaali-accent-3,
-  .yatra-jaali-accent-4 {
-    animation: none !important;
-    display: none !important;
   }
   .yatra-field-flash,
   .yatra-field-flash-replay {
