@@ -9,6 +9,7 @@ import {
   validatePasswordChange,
   PasswordValidationErrorCode,
 } from '@/lib/account/password-policy';
+import { PasskeysSubsection } from './PasskeysSubsection';
 
 interface AccountPreferencesSectionProps {
   contactEmail: string | null;
@@ -527,6 +528,9 @@ export function AccountPreferencesSection({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Passkeys (Native Supabase WebAuthn) */}
+        <PasskeysSubsection />
 
         {/* Calm helper note (strictly NO Forgot Password / email reset flow) */}
         <p className="mt-5 text-[11.5px] leading-relaxed text-[#82766C]">

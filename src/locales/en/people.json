@@ -542,6 +542,7 @@
     },
     "tabs": {
       "overview": "Overview & Identity",
+      "usage": "Usage & Activity",
       "auth": "Authentication History",
       "devices": "Registered Devices",
       "network": "Network Diagnostics",
@@ -617,6 +618,21 @@
         "message": "Message / Diagnostics",
         "endpoint": "Endpoint / Location"
       }
+    },
+    "usageLabels": {
+      "estimated7d": "Estimated Active (7d)",
+      "estimated30d": "Estimated Active (30d)",
+      "estimatedAll": "Estimated Active (All Time)",
+      "selectedRange": "Selected Range ({range})",
+      "mostUsedModule": "Most-Used Module",
+      "moduleBreakdownTitle": "Module-Wise Breakdown",
+      "subtitle": "Daily aggregated active time from user_daily_usage (Asia/Kolkata). Not payroll attendance.",
+      "dailyHistoryTitle": "Daily Usage History (IST)",
+      "dailyHistorySubtitle": "Grouped by IST date and module.",
+      "colDate": "Date",
+      "colModules": "Modules",
+      "colTotal": "Total",
+      "empty": "No tracked usage recorded yet for this period."
     },
     "securityLabels": {
       "title": "Security & Anomaly Signals",

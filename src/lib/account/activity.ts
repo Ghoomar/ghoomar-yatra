@@ -37,6 +37,60 @@ export type FriendlyModuleKey =
   | 'marketing'
   | 'settings';
 
+export const FRIENDLY_MODULE_KEYS: readonly FriendlyModuleKey[] = [
+  'dashboard',
+  'operations',
+  'sales',
+  'gate',
+  'purchases',
+  'expenses',
+  'utilities',
+  'profitability',
+  'inventory',
+  'sops',
+  'people',
+  'uniforms',
+  'reports',
+  'marketing',
+  'settings',
+] as const;
+
+const FRIENDLY_MODULE_KEY_SET = new Set<string>(FRIENDLY_MODULE_KEYS);
+
+export function isFriendlyModuleKey(value: unknown): value is FriendlyModuleKey {
+  return typeof value === 'string' && FRIENDLY_MODULE_KEY_SET.has(value);
+}
+
+export interface DailyUsageRow {
+  /** YYYY-MM-DD in Asia/Kolkata */
+  usage_date: string;
+  module_key: string;
+  active_seconds: number;
+}
+
+export interface AdminModuleUsageBreakdown {
+  module_key: FriendlyModuleKey;
+  seconds: number;
+  share_pct: number;
+}
+
+export interface AdminDailyUsageEntry {
+  usage_date: string;
+  total_seconds: number;
+  modules: Array<{ module_key: FriendlyModuleKey; seconds: number }>;
+}
+
+export interface AdminUsageSummary {
+  total_seconds_7d: number;
+  total_seconds_30d: number;
+  total_seconds_all: number;
+  selected_range_seconds: number;
+  active_days_in_range: number;
+  most_used_module: { key: FriendlyModuleKey; seconds: number; share_pct: number } | null;
+  modules: AdminModuleUsageBreakdown[];
+  daily_history: AdminDailyUsageEntry[];
+}
+
 export interface MostUsedModuleSummary {
   key: FriendlyModuleKey;
   labelKey: `account.modules.${FriendlyModuleKey}`;
@@ -358,5 +412,162 @@ export function aggregateAccountActivity(input: {
     daily7d,
     mostUsedModule: topModule,
     trackingNoteKey: 'account.activity.estimatedTooltip',
+  };
+}
+
+/**
+ * Aggregates compact daily usage rows from `public.user_daily_usage` (Asia/Kolkata dates)
+ * into rolling 30d/7d estimated active time, daily7d bars, and most-used module.
+ */
+export function aggregateDailyUsageRows(
+  rows: DailyUsageRow[] | null | undefined,
+  now: Date = new Date()
+): ActivitySummaryResult {
+  const keys30 = getRecentKolkataDateKeys(now, 30);
+  const keys7 = getRecentKolkataDateKeys(now, 7);
+  const set30 = new Set(keys30);
+  const set7 = new Set(keys7);
+
+  const dailySeconds7 = new Map<string, number>();
+  for (const k of keys7) dailySeconds7.set(k, 0);
+
+  let totalSeconds30 = 0;
+  let totalSeconds7 = 0;
+  const moduleSeconds30 = new Map<FriendlyModuleKey, number>();
+
+  for (const row of rows ?? []) {
+    if (!row || typeof row.usage_date !== 'string') continue;
+    if (!isFriendlyModuleKey(row.module_key)) continue;
+    const secs = Number(row.active_seconds);
+    if (!Number.isFinite(secs) || secs <= 0) continue;
+
+    if (set30.has(row.usage_date)) {
+      totalSeconds30 += secs;
+      moduleSeconds30.set(row.module_key, (moduleSeconds30.get(row.module_key) ?? 0) + secs);
+    }
+    if (set7.has(row.usage_date)) {
+      totalSeconds7 += secs;
+      dailySeconds7.set(row.usage_date, (dailySeconds7.get(row.usage_date) ?? 0) + secs);
+    }
+  }
+
+  if (totalSeconds30 <= 0) {
+    return {
+      timeSeriesAvailable: false,
+      estimatedActiveMinutes30d: null,
+      estimatedActiveMinutes7d: null,
+      daily7d: null,
+      mostUsedModule: null,
+      trackingNoteKey: 'account.activity.emptyDescription',
+    };
+  }
+
+  let topModule: MostUsedModuleSummary | null = null;
+  let topSeconds = 0;
+  for (const [key, secs] of moduleSeconds30.entries()) {
+    if (secs > topSeconds || (secs === topSeconds && topModule !== null && key < topModule.key)) {
+      topModule = {
+        key,
+        labelKey: `account.modules.${key}`,
+        source: 'heartbeat',
+      };
+      topSeconds = secs;
+    }
+  }
+
+  const daily7d: DailyActivityBucket[] = keys7.map((dateKey) => ({
+    dateKey,
+    dayNumber: dateKey.slice(8, 10).replace(/^0/, ''),
+    minutes: Math.round((dailySeconds7.get(dateKey) ?? 0) / 60),
+  }));
+
+  return {
+    timeSeriesAvailable: true,
+    estimatedActiveMinutes30d: Math.round(totalSeconds30 / 60),
+    estimatedActiveMinutes7d: Math.round(totalSeconds7 / 60),
+    daily7d,
+    mostUsedModule: topModule,
+    trackingNoteKey: 'account.activity.estimatedTooltip',
+  };
+}
+
+/**
+ * Summarizes daily usage rows for Admin Intelligence across 7d, 30d, and All Time.
+ */
+export function summarizeAdminDailyUsage(
+  rows: DailyUsageRow[] | null | undefined,
+  timeRange: '7d' | '30d' | 'all' = '30d',
+  now: Date = new Date()
+): AdminUsageSummary {
+  const set7 = new Set(getRecentKolkataDateKeys(now, 7));
+  const set30 = new Set(getRecentKolkataDateKeys(now, 30));
+
+  let total7 = 0;
+  let total30 = 0;
+  let totalAll = 0;
+  let selectedTotal = 0;
+
+  const moduleTotals = new Map<FriendlyModuleKey, number>();
+  const byDate = new Map<string, Map<FriendlyModuleKey, number>>();
+
+  for (const row of rows ?? []) {
+    if (!row || typeof row.usage_date !== 'string') continue;
+    if (!isFriendlyModuleKey(row.module_key)) continue;
+    const secs = Number(row.active_seconds);
+    if (!Number.isFinite(secs) || secs <= 0) continue;
+
+    totalAll += secs;
+    if (set30.has(row.usage_date)) total30 += secs;
+    if (set7.has(row.usage_date)) total7 += secs;
+
+    const inSelectedRange =
+      timeRange === 'all' ||
+      (timeRange === '7d' && set7.has(row.usage_date)) ||
+      (timeRange === '30d' && set30.has(row.usage_date));
+
+    if (!inSelectedRange) continue;
+
+    selectedTotal += secs;
+    moduleTotals.set(row.module_key, (moduleTotals.get(row.module_key) ?? 0) + secs);
+
+    let dayMap = byDate.get(row.usage_date);
+    if (!dayMap) {
+      dayMap = new Map<FriendlyModuleKey, number>();
+      byDate.set(row.usage_date, dayMap);
+    }
+    dayMap.set(row.module_key, (dayMap.get(row.module_key) ?? 0) + secs);
+  }
+
+  const modules: AdminModuleUsageBreakdown[] = Array.from(moduleTotals.entries())
+    .map(([module_key, seconds]) => ({
+      module_key,
+      seconds: Math.round(seconds),
+      share_pct: selectedTotal > 0 ? Math.round((seconds / selectedTotal) * 100) : 0,
+    }))
+    .sort((a, b) => b.seconds - a.seconds || a.module_key.localeCompare(b.module_key));
+
+  const mostUsed = modules[0]
+    ? { key: modules[0].module_key, seconds: modules[0].seconds, share_pct: modules[0].share_pct }
+    : null;
+
+  const daily_history: AdminDailyUsageEntry[] = Array.from(byDate.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([usage_date, dayMap]) => {
+      const mods = Array.from(dayMap.entries())
+        .map(([module_key, seconds]) => ({ module_key, seconds: Math.round(seconds) }))
+        .sort((a, b) => b.seconds - a.seconds || a.module_key.localeCompare(b.module_key));
+      const total_seconds = mods.reduce((sum, m) => sum + m.seconds, 0);
+      return { usage_date, total_seconds, modules: mods };
+    });
+
+  return {
+    total_seconds_7d: Math.round(total7),
+    total_seconds_30d: Math.round(total30),
+    total_seconds_all: Math.round(totalAll),
+    selected_range_seconds: Math.round(selectedTotal),
+    active_days_in_range: daily_history.length,
+    most_used_module: mostUsed,
+    modules,
+    daily_history,
   };
 }

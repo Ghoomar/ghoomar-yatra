@@ -4,13 +4,12 @@ import React, { useState, createContext, useContext, useEffect, useCallback } fr
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from '@/components/navigation/Sidebar';
-import { Header } from '@/components/navigation/Header';
 import { RoleName } from '@/lib/types/database';
 import { ServiceWorkerRegister } from '@/components/pwa/ServiceWorkerRegister';
 import { getDeviceEnrollment } from '@/lib/gate/offline-store';
 import { createClient } from '@/lib/supabase/client';
 import { hasPermission as evaluatePermission, getRequiredPermissionForPath } from '@/lib/rbac';
-import { ShieldAlert, RefreshCw, ArrowLeft } from 'lucide-react';
+import { ShieldAlert, RefreshCw, ArrowLeft, Menu } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { I18nProvider, useI18n } from '@/lib/i18n/context';
 import { useUserTelemetry } from '@/lib/telemetry/useUserTelemetry';
@@ -55,9 +54,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [permissions, setPermissions] = useState<string[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [offlineGateMode, setOfflineGateMode] = useState(false);
+  const [gateTelemetryUser, setGateTelemetryUser] = useState<any | null>(null);
 
-  // Mount lightweight user telemetry & reliability monitoring (zero-blocking, offline-safe)
-  useUserTelemetry(user, offlineGateMode);
+  // Mount lightweight user telemetry & usage tracking (zero-blocking, offline-safe, silent for Gate Staff)
+  useUserTelemetry(user || gateTelemetryUser, offlineGateMode && !gateTelemetryUser);
 
   // Gesture state refs
   const touchStartX = React.useRef<number | null>(null);
@@ -133,6 +133,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               setActiveRole('Gate Staff');
               setPermissions(['operations.gate']);
               setLoading(false);
+            }
+            // Non-blocking online session lookup strictly so background usage tracking still runs for online Gate Staff
+            if (typeof navigator !== 'undefined' && navigator.onLine) {
+              supabase.auth
+                .getSession()
+                .then(({ data }) => {
+                  if (isMounted && data?.session?.user) {
+                    setGateTelemetryUser(data.session.user);
+                  }
+                })
+                .catch(() => {});
             }
             return;
           }
@@ -238,6 +249,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Global Edge Swipe Navigation Handler
   useEffect(() => {
+    const isGateLocked = (activeRole === 'Gate Staff' || offlineGateMode) && pathname === '/operations/gate';
+    if (isGateLocked) return;
+
     const handleTouchStart = (e: TouchEvent) => {
       if (window.innerWidth >= 1024) return;
       const touch = e.touches[0];
@@ -308,7 +322,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('touchend', handleTouchEnd);
     };
-  }, [sidebarOpen]);
+  }, [sidebarOpen, activeRole, offlineGateMode, pathname]);
 
   const handleRoleChange = (newRole: RoleName) => {
     // Only Admin is allowed to switch perspectives for testing
@@ -367,6 +381,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? requiredPermission.some((p) => checkPermission(p))
       : checkPermission(requiredPermission));
 
+  const isGateStaffOnGate = (activeRole === 'Gate Staff' || offlineGateMode) && pathname === '/operations/gate';
+
   return (
     <I18nProvider userId={user?.id} profileLocale={profile?.locale}>
       <RoleContext.Provider
@@ -383,23 +399,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }}
       >
         <ServiceWorkerRegister />
-        <CommandPalette />
+        {!isGateStaffOnGate && <CommandPalette />}
         <div className="min-h-screen bg-[#FAF7F2] text-[#1C1917]">
-          <Sidebar
-            currentRole={activeRole}
-            onRoleChange={handleRoleChange}
-            isOpen={sidebarOpen}
-            onClose={() => setSidebarOpen(false)}
-          />
-          <div className="lg:pl-64 flex flex-col min-h-screen">
-            <Header
+          {!isGateStaffOnGate && (
+            <Sidebar
               currentRole={activeRole}
-              actualRole={actualRole}
               onRoleChange={handleRoleChange}
-              onOpenSidebar={() => setSidebarOpen(true)}
-              onSignOut={handleSignOut}
+              isOpen={sidebarOpen}
+              onClose={() => setSidebarOpen(false)}
             />
-            <main className={`flex-1 p-3 sm:p-4 md:p-6 w-full mx-auto min-w-0 ${pathname.startsWith('/inventory') || pathname.startsWith('/finance/purchases') || pathname.startsWith('/people/attendance') || pathname.startsWith('/people/financials') ? '' : 'max-w-7xl'}`}>
+          )}
+          <div className={`${isGateStaffOnGate ? '' : 'lg:pl-64'} flex flex-col min-h-screen`}>
+            {!isGateStaffOnGate && (
+              <MobileNavStrip onOpenSidebar={() => setSidebarOpen(true)} />
+            )}
+            <main className={`flex-1 p-3 sm:p-4 md:p-6 w-full mx-auto min-w-0 ${pathname.startsWith('/inventory') || pathname.startsWith('/finance/purchases') || pathname.startsWith('/people/attendance') || pathname.startsWith('/people/financials') || isGateStaffOnGate ? '' : 'max-w-7xl'}`}>
               {!isAuthorized ? (
                 <AccessRestrictedNotice
                   activeRole={activeRole}
@@ -414,6 +428,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </RoleContext.Provider>
     </I18nProvider>
+  );
+}
+
+function MobileNavStrip({ onOpenSidebar }: { onOpenSidebar: () => void }) {
+  const { t } = useI18n();
+  return (
+    <header className="lg:hidden sticky top-0 z-30 flex h-12 w-full max-w-full items-center gap-2.5 border-b border-[#E7E2D8] bg-white/95 px-2.5 backdrop-blur-xs">
+      <button
+        type="button"
+        onClick={onOpenSidebar}
+        className="rounded-lg p-2 text-stone-600 hover:bg-stone-100 focus:outline-none min-h-[44px] min-w-[44px] flex items-center justify-center touch-manipulation active:bg-stone-200 shrink-0 cursor-pointer"
+        aria-label={t('navigation.header.openSidebar')}
+      >
+        <Menu className="h-5 w-5" />
+      </button>
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="relative w-7 h-7 rounded-md overflow-hidden shrink-0 ring-1 ring-amber-400/35">
+          <Image
+            src="/images/yatra-logo-square.webp"
+            alt={t('common.app.brandName')}
+            width={56}
+            height={56}
+            sizes="28px"
+            className="w-full h-full object-cover"
+          />
+        </div>
+        <span className="font-bold text-stone-900 text-sm tracking-tight truncate">
+          {t('common.app.brandName')}
+        </span>
+      </div>
+    </header>
   );
 }
 

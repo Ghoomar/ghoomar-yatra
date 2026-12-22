@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
 import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
+import { formatEstimatedDuration } from '@/lib/account/activity';
 import {
   ArrowLeft,
   ShieldCheck,
@@ -58,7 +59,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<any>(null);
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | 'all'>('30d');
-  const [activeTab, setActiveTab] = useState<'overview' | 'auth' | 'devices' | 'network' | 'reliability' | 'security'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'usage' | 'auth' | 'devices' | 'network' | 'reliability' | 'security'>('overview');
   const [authFilter, setAuthFilter] = useState<string>('all');
   const [expandedDevices, setExpandedDevices] = useState<Record<string, boolean>>({});
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -157,8 +158,16 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
     );
   }
 
-  const { profile, summary, presenceStatus, lastSeenTime, auth_events, devices, network, reliability, security_signals } = data;
+  const { profile, summary, presenceStatus, lastSeenTime, auth_events, devices, network, reliability, usage, security_signals } = data;
   const isActive = profile.is_active !== false;
+
+  const formatUsageSeconds = (seconds: number | null | undefined): string => {
+    if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '—';
+    if (seconds > 0 && seconds < 60) {
+      return locale === 'hi' ? '<1 मि.' : '<1m';
+    }
+    return formatEstimatedDuration(seconds / 60, locale);
+  };
 
   const getDeviceIcon = (type?: string) => {
     switch (type) {
@@ -461,7 +470,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
         onKeyDown={(e) =>
           handleTabListKeyDown(
             e,
-            ['overview', 'auth', 'devices', 'network', 'reliability', 'security'] as const,
+            ['overview', 'usage', 'auth', 'devices', 'network', 'reliability', 'security'] as const,
             activeTab,
             setActiveTab
           )
@@ -480,6 +489,19 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
           }`}
         >
           {t('people.intelligence.tabs.overview')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'usage'}
+          onClick={() => setActiveTab('usage')}
+          className={`pb-3 border-b-2 transition-colors cursor-pointer shrink-0 ${
+            activeTab === 'usage'
+              ? 'border-amber-600 text-amber-600'
+              : 'border-transparent text-stone-500 hover:text-stone-700'
+          }`}
+        >
+          {t('people.intelligence.tabs.usage')}
         </button>
         <button
           type="button"
@@ -653,6 +675,155 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
                 ) : (
                   <div className="py-8 text-center text-stone-400">
                     {locale === 'hi' ? 'अभी तक कोई वातावरण डेटा दर्ज नहीं हुआ है।' : 'No device snapshots recorded yet. Telemetry is captured on user login.'}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1B: USAGE & ACTIVITY */}
+      {activeTab === 'usage' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Card className="p-3.5 border-stone-200 bg-white">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                {t('people.intelligence.usageLabels.estimated7d')}
+              </div>
+              <div className="mt-1.5 text-xl font-black text-stone-900 tabular-nums">
+                {formatUsageSeconds(usage?.total_seconds_7d ?? 0)}
+              </div>
+            </Card>
+            <Card className="p-3.5 border-stone-200 bg-white">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                {t('people.intelligence.usageLabels.estimated30d')}
+              </div>
+              <div className="mt-1.5 text-xl font-black text-stone-900 tabular-nums">
+                {formatUsageSeconds(usage?.total_seconds_30d ?? 0)}
+              </div>
+            </Card>
+            <Card className="p-3.5 border-stone-200 bg-white">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                {timeRange === 'all'
+                  ? t('people.intelligence.usageLabels.estimatedAll')
+                  : t('people.intelligence.usageLabels.selectedRange', { range: timeRange })}
+              </div>
+              <div className="mt-1.5 text-xl font-black text-amber-700 tabular-nums">
+                {formatUsageSeconds(usage?.selected_range_seconds ?? 0)}
+              </div>
+            </Card>
+            <Card className="p-3.5 border-stone-200 bg-white">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                {t('people.intelligence.usageLabels.mostUsedModule')}
+              </div>
+              <div className="mt-1.5 text-sm font-bold text-stone-900 truncate">
+                {usage?.most_used_module
+                  ? t(`account.modules.${usage.most_used_module.key}`)
+                  : '—'}
+              </div>
+              {usage?.most_used_module && (
+                <div className="text-[10px] text-stone-500 mt-0.5 tabular-nums">
+                  {formatUsageSeconds(usage.most_used_module.seconds)} · {usage.most_used_module.share_pct}%
+                </div>
+              )}
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Module Breakdown */}
+            <Card className="border-stone-200 bg-white">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-bold flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-amber-600" />
+                  {t('people.intelligence.usageLabels.moduleBreakdownTitle')}
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {t('people.intelligence.usageLabels.subtitle')}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-0">
+                {!usage || usage.modules.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-stone-400">
+                    {t('people.intelligence.usageLabels.empty')}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {usage.modules.map((mod: any) => (
+                      <div key={mod.module_key} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-stone-800 truncate">
+                            {t(`account.modules.${mod.module_key}`)}
+                          </span>
+                          <span className="font-mono text-stone-600 tabular-nums shrink-0">
+                            {formatUsageSeconds(mod.seconds)} ({mod.share_pct}%)
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-stone-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-amber-600"
+                            style={{ width: `${Math.max(2, Math.min(100, mod.share_pct))}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Daily Usage History (IST) */}
+            <Card className="border-stone-200 bg-white">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-bold flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-amber-600" />
+                  {t('people.intelligence.usageLabels.dailyHistoryTitle')}
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {t('people.intelligence.usageLabels.dailyHistorySubtitle')}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-0">
+                {!usage || usage.daily_history.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-stone-400">
+                    {t('people.intelligence.usageLabels.empty')}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 bg-stone-50 border-b border-stone-200 text-stone-500">
+                        <tr>
+                          <th className="py-2 px-3 font-semibold">{t('people.intelligence.usageLabels.colDate')}</th>
+                          <th className="py-2 px-3 font-semibold">{t('people.intelligence.usageLabels.colModules')}</th>
+                          <th className="py-2 px-3 font-semibold text-right">{t('people.intelligence.usageLabels.colTotal')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {usage.daily_history.map((day: any) => (
+                          <tr key={day.usage_date} className="hover:bg-stone-50/70">
+                            <td className="py-2 px-3 font-mono text-stone-700 whitespace-nowrap align-top">
+                              {formatDate(day.usage_date, 'short')}
+                            </td>
+                            <td className="py-2 px-3 text-stone-600">
+                              <div className="flex flex-wrap gap-1.5">
+                                {day.modules.map((m: any) => (
+                                  <span
+                                    key={m.module_key}
+                                    className="inline-flex items-center gap-1 rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-700 tabular-nums"
+                                  >
+                                    <span>{t(`account.modules.${m.module_key}`)}</span>
+                                    <span className="text-stone-500">{formatUsageSeconds(m.seconds)}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="py-2 px-3 font-mono font-bold text-stone-900 text-right whitespace-nowrap align-top tabular-nums">
+                              {formatUsageSeconds(day.total_seconds)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </CardContent>

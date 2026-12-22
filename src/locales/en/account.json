@@ -93,6 +93,33 @@
       "updateFailed": "We could not update your password. Please try again."
     }
   },
+  "passkeys": {
+    "title": "Passkeys",
+    "description": "Sign in faster using your fingerprint, Face ID, or device PIN. Passkeys sync safely across your personal devices.",
+    "addButton": "Add Passkey",
+    "empty": "No passkeys added yet.",
+    "unnamed": "Passkey",
+    "addedOn": "Added {date}",
+    "lastUsedOn": "Last used {date}",
+    "renameAction": "Rename passkey",
+    "renamePlaceholder": "e.g. Personal Phone",
+    "removeAction": "Remove passkey",
+    "confirmRemove": "Remove this passkey from your account?",
+    "confirmRemoveButton": "Remove",
+    "addedSuccess": "Passkey added successfully.",
+    "renamedSuccess": "Passkey renamed.",
+    "deletedSuccess": "Passkey removed.",
+    "errors": {
+      "unsupported": "Passkeys are not supported on this browser or device.",
+      "cancelled": "Passkey prompt was cancelled.",
+      "originMismatch": "Passkeys only work on the registered Ghoomar Yatra domain (ghoomaryatra.vercel.app).",
+      "challengeExpired": "Passkey request expired. Please try again.",
+      "alreadyRegistered": "This passkey is already saved on your account.",
+      "ineligible": "This account is not eligible for passkeys right now. Please contact Nirakh.",
+      "nameRequired": "Please enter a name for this passkey.",
+      "generic": "Could not complete the passkey request. Please try again."
+    }
+  },
   "footer": {
     "brandName": "Ghoomar Yatra",
     "tagline": "The Cultural Food Village."

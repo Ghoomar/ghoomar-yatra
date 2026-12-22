@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { summarizeAdminDailyUsage } from '@/lib/account/activity';
 
 async function verifyAdminCaller(request: Request) {
   const authHeader = request.headers.get('authorization');
@@ -187,6 +188,25 @@ export async function GET(
     }
     const { data: reliabilityEvents } = await reliabilityQuery.limit(100);
 
+    // 7b. Daily Aggregated Usage (strictly behind verifyAdminCaller; includes Gate Staff)
+    const normalizedRange: '7d' | '30d' | 'all' =
+      timeRange === '7d' ? '7d' : timeRange === 'all' ? 'all' : '30d';
+    let usageRows: Array<{ usage_date: string; module_key: string; active_seconds: number }> = [];
+    try {
+      const { data: fetchedUsage } = await adminClient
+        .from('user_daily_usage')
+        .select('usage_date, module_key, active_seconds')
+        .eq('user_id', userId)
+        .order('usage_date', { ascending: false })
+        .limit(2000);
+      if (Array.isArray(fetchedUsage)) {
+        usageRows = fetchedUsage;
+      }
+    } catch {
+      usageRows = [];
+    }
+    const usage = summarizeAdminDailyUsage(usageRows, normalizedRange, now);
+
     // 8. Aggregate Network Diagnostics & IP History
     const isLoopbackOrLocal = (ip: string) => {
       return (
@@ -354,6 +374,7 @@ export async function GET(
         },
         events: reliabilityEvents || [],
       },
+      usage,
       security_signals: securitySignals,
     });
   } catch (err: any) {

@@ -35,6 +35,19 @@ import { RoleName } from '@/lib/types/database';
 import { useAppRole } from '@/components/layout/AppShell';
 import { useI18n } from '@/lib/i18n/context';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+
+const PREVIEW_ROLES: RoleName[] = [
+  'Admin',
+  'Owner',
+  'General Manager',
+  'Accountant',
+  'Cashier',
+  'Storekeeper',
+  'Department Head',
+  'Gate Staff',
+  'Viewer',
+];
 
 interface SidebarProps {
   currentRole: RoleName;
@@ -43,7 +56,7 @@ interface SidebarProps {
   onClose: () => void;
 }
 
-export function Sidebar({ currentRole, isOpen, onClose }: SidebarProps) {
+export function Sidebar({ currentRole, onRoleChange, isOpen, onClose }: SidebarProps) {
   const pathname = usePathname();
   const { hasPermission, signOut, actualRole } = useAppRole();
   const { t } = useI18n();
@@ -222,34 +235,52 @@ export function Sidebar({ currentRole, isOpen, onClose }: SidebarProps) {
 
         {/* User Identity & Logout */}
         <div className="p-3 border-t border-[#2C1842] bg-[#130A1D] space-y-2">
-          <Link
-            href="/account"
-            onClick={onClose}
-            className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-              pathname === '/account'
-                ? 'bg-[#2C1842] text-amber-300 border border-amber-400/30'
-                : 'text-[#D4C9E2] hover:text-white hover:bg-[#241436]'
-            }`}
-          >
-            <UserCircle className={`w-4 h-4 shrink-0 ${pathname === '/account' ? 'text-amber-300' : 'text-[#A393B7]'}`} />
-            <span className="truncate">{t('navigation.items.myAccount')}</span>
-          </Link>
+          {actualRole !== 'Gate Staff' && (
+            <Link
+              href="/account"
+              onClick={onClose}
+              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                pathname === '/account'
+                  ? 'bg-[#2C1842] text-amber-300 border border-amber-400/30'
+                  : 'text-[#D4C9E2] hover:text-white hover:bg-[#241436]'
+              }`}
+            >
+              <UserCircle className={`w-4 h-4 shrink-0 ${pathname === '/account' ? 'text-amber-300' : 'text-[#A393B7]'}`} />
+              <span className="truncate">{t('navigation.items.myAccount')}</span>
+            </Link>
+          )}
           <div>
-            <div className="text-[10px] text-[#A393B7] uppercase font-semibold mb-1 px-1 flex items-center justify-between">
+            <div className="text-[10px] text-[#A393B7] uppercase font-semibold mb-1 px-1 flex items-center justify-between gap-2">
               <span>{t('navigation.header.activeRole')}</span>
               {actualRole === 'Admin' && currentRole !== 'Admin' && (
                 <span className="text-amber-400 text-[9px] lowercase font-normal">{t('navigation.header.previewMode')}</span>
               )}
             </div>
-            <div className="font-medium text-white flex items-center justify-between text-xs bg-[#241436] px-2.5 py-1.5 rounded-md border border-[#3A1F54]">
-              <span className="flex items-center gap-1.5 truncate">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block shrink-0"></span>
-                <span className="truncate">{t(`navigation.roles.${currentRole}`)}</span>
+            <div className="font-medium text-white flex items-center justify-between gap-1.5 text-xs bg-[#241436] px-2.5 py-1.5 rounded-md border border-[#3A1F54]">
+              <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className={`w-2 h-2 rounded-full inline-block shrink-0 ${actualRole === 'Admin' && currentRole !== 'Admin' ? 'bg-amber-400' : 'bg-emerald-400'}`}></span>
+                {actualRole === 'Admin' ? (
+                  <SearchableSelect
+                    value={currentRole}
+                    onChange={(val) => onRoleChange(val as RoleName)}
+                    searchable={false}
+                    size="xs"
+                    className="w-full min-w-0"
+                    triggerClassName="border-0 bg-transparent shadow-none px-0 py-0.5 min-h-[24px] font-medium text-white hover:bg-transparent focus:ring-0"
+                    aria-label={t('navigation.header.activeRole')}
+                    options={PREVIEW_ROLES.map((r) => ({
+                      value: r,
+                      label: `${t(`navigation.roles.${r}`)}${r !== 'Admin' ? ` ${t('navigation.header.preview')}` : ''}`,
+                    }))}
+                  />
+                ) : (
+                  <span className="truncate">{t(`navigation.roles.${currentRole}`)}</span>
+                )}
               </span>
               <button
                 onClick={signOut}
                 title={t('navigation.header.signOut')}
-                className="p-1 rounded text-[#A393B7] hover:text-rose-400 hover:bg-[#2C1842] transition-colors shrink-0"
+                className="p-1 rounded text-[#A393B7] hover:text-rose-400 hover:bg-[#2C1842] transition-colors shrink-0 cursor-pointer"
                 aria-label={t('navigation.header.signOut')}
               >
                 <LogOut className="w-3.5 h-3.5" />

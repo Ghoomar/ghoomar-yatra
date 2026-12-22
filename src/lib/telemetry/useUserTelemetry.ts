@@ -2,6 +2,13 @@
 
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
+import { FriendlyModuleKey, mapToFriendlyModuleKey } from '@/lib/account/activity';
+
+const ACTIVE_INTERACTION_WINDOW_MS = 120_000;
+const USAGE_TICK_INTERVAL_MS = 5_000;
+const USAGE_MAX_TICK_DELTA_SECONDS = 5;
+const USAGE_FLUSH_THRESHOLD_SECONDS = 300;
+const USAGE_MIN_SEND_SECONDS = 5;
 
 function getOrGenerateDeviceId(): string {
   if (typeof window === 'undefined') return 'unknown_device';
@@ -103,16 +110,23 @@ export function useUserTelemetry(user: any | null, offlineGateMode: boolean = fa
   const pathname = usePathname();
   const errorReportCount = useRef<number>(0);
   const lastHeartbeatTime = useRef<number>(0);
+  const activeUserId = user?.id ?? null;
 
+  // Lightweight in-memory usage accumulator refs (zero network traffic per tick)
+  const currentModuleRef = useRef<FriendlyModuleKey | null>(null);
+  const accumulatedSecondsRef = useRef<number>(0);
+  const lastInteractionAtRef = useRef<number>(0);
+  const lastTickAtRef = useRef<number>(0);
+
+  // 1. Existing device heartbeat & error telemetry (unchanged 5-minute interval, keyed on userId)
   useEffect(() => {
     // Strictly do NOT run telemetry if unauthenticated, offline, or in offline Gate mode
-    if (!user || offlineGateMode || typeof window === 'undefined') return;
+    if (!activeUserId || offlineGateMode || typeof window === 'undefined') return;
     if (pathname === '/login') return;
 
     const deviceId = getOrGenerateDeviceId();
     const envData = detectEnvironment();
 
-    // 1. Send initial environment snapshot
     const sendHeartbeat = () => {
       // Avoid frequent duplicate posts (throttle to minimum 60s)
       const now = Date.now();
@@ -136,10 +150,10 @@ export function useUserTelemetry(user: any | null, offlineGateMode: boolean = fa
     // Initial report
     sendHeartbeat();
 
-    // 2. Periodic lightweight heartbeat every 5 minutes (300,000ms)
+    // Periodic lightweight heartbeat every 5 minutes (300,000ms)
     const interval = setInterval(sendHeartbeat, 300000);
 
-    // 3. Tab visibility change listener (send heartbeat when tab becomes visible after being hidden)
+    // Tab visibility change listener (send heartbeat when tab becomes visible after being hidden)
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         sendHeartbeat();
@@ -147,7 +161,7 @@ export function useUserTelemetry(user: any | null, offlineGateMode: boolean = fa
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
-    // 4. Global window error listener (Sanitized, max 3 reports per session to prevent flooding)
+    // Global window error listener (Sanitized, max 3 reports per session to prevent flooding)
     const handleError = (e: ErrorEvent) => {
       if (errorReportCount.current >= 3 || !navigator.onLine) return;
       errorReportCount.current++;
@@ -195,5 +209,121 @@ export function useUserTelemetry(user: any | null, offlineGateMode: boolean = fa
       window.removeEventListener('error', handleError);
       window.removeEventListener('unhandledrejection', handleRejection);
     };
-  }, [user, pathname, offlineGateMode]);
+  }, [activeUserId, offlineGateMode, pathname === '/login']);
+
+  // 2. Ultra-lightweight daily aggregated usage tracker (silent for ALL users incl. Gate Staff)
+  useEffect(() => {
+    if (!activeUserId || offlineGateMode || typeof window === 'undefined') return;
+
+    const flushUsage = (reason: 'threshold' | 'module_change' | 'hidden' | 'pagehide') => {
+      const moduleKey = currentModuleRef.current;
+      const secs = Math.floor(accumulatedSecondsRef.current);
+
+      if (!moduleKey || secs < USAGE_MIN_SEND_SECONDS || !navigator.onLine) {
+        if (reason === 'module_change') {
+          accumulatedSecondsRef.current = 0;
+        }
+        return;
+      }
+
+      // Reset buffer synchronously BEFORE sending to prevent double-counting
+      const clamped = Math.min(USAGE_FLUSH_THRESHOLD_SECONDS, secs);
+      accumulatedSecondsRef.current = 0;
+
+      fetch('/api/telemetry/usage-ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moduleKey, seconds: clamped }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+
+    // Track user interactions (pointer/keyboard/scroll/touch) passively
+    const markInteraction = () => {
+      lastInteractionAtRef.current = Date.now();
+    };
+    markInteraction();
+    lastTickAtRef.current = Date.now();
+
+    const accumulateTick = () => {
+      const now = Date.now();
+      const rawDeltaSec = (now - lastTickAtRef.current) / 1000;
+      lastTickAtRef.current = now;
+
+      if (document.visibilityState !== 'visible') return;
+      if (!currentModuleRef.current) return;
+      if (now - lastInteractionAtRef.current > ACTIVE_INTERACTION_WINDOW_MS) return;
+
+      // Cap any single tick delta at 5s so device sleep never credits huge gaps
+      const delta = Math.min(USAGE_MAX_TICK_DELTA_SECONDS, Math.max(0, rawDeltaSec));
+      accumulatedSecondsRef.current += delta;
+
+      if (accumulatedSecondsRef.current >= USAGE_FLUSH_THRESHOLD_SECONDS) {
+        flushUsage('threshold');
+      }
+    };
+
+    const tickInterval = setInterval(accumulateTick, USAGE_TICK_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        accumulateTick();
+        flushUsage('hidden');
+      } else {
+        lastTickAtRef.current = Date.now();
+        markInteraction();
+      }
+    };
+
+    const handlePageHide = () => {
+      accumulateTick();
+      flushUsage('pagehide');
+    };
+
+    window.addEventListener('pointerdown', markInteraction, { passive: true });
+    window.addEventListener('keydown', markInteraction, { passive: true });
+    window.addEventListener('scroll', markInteraction, { passive: true });
+    window.addEventListener('touchstart', markInteraction, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      clearInterval(tickInterval);
+      window.removeEventListener('pointerdown', markInteraction);
+      window.removeEventListener('keydown', markInteraction);
+      window.removeEventListener('scroll', markInteraction);
+      window.removeEventListener('touchstart', markInteraction);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      flushUsage('pagehide');
+    };
+  }, [activeUserId, offlineGateMode]);
+
+  // 3. Flush prior module seconds immediately when route maps to a different module
+  useEffect(() => {
+    if (!activeUserId || offlineGateMode || typeof window === 'undefined') return;
+    const nextModule = pathname === '/login' ? null : mapToFriendlyModuleKey(pathname);
+    const prevModule = currentModuleRef.current;
+
+    if (prevModule && prevModule !== nextModule) {
+      const secs = Math.floor(accumulatedSecondsRef.current);
+      // Reset synchronously BEFORE sending
+      accumulatedSecondsRef.current = 0;
+      if (secs >= USAGE_MIN_SEND_SECONDS && navigator.onLine) {
+        const clamped = Math.min(USAGE_FLUSH_THRESHOLD_SECONDS, secs);
+        fetch('/api/telemetry/usage-ping', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ moduleKey: prevModule, seconds: clamped }),
+          keepalive: true,
+        }).catch(() => {});
+      }
+    }
+
+    currentModuleRef.current = nextModule;
+    lastTickAtRef.current = Date.now();
+    if (nextModule) {
+      lastInteractionAtRef.current = Date.now();
+    }
+  }, [activeUserId, offlineGateMode, pathname]);
 }

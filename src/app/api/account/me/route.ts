@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { aggregateAccountActivity } from '@/lib/account/activity';
+import { aggregateAccountActivity, aggregateDailyUsageRows, getRecentKolkataDateKeys } from '@/lib/account/activity';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,47 +35,73 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Account is inactive or unavailable.' }, { status: 403 });
     }
 
-    const now = new Date();
-    const thirtyDaysAgoIso = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const roleRelation = Array.isArray(profile.role) ? profile.role[0] ?? null : profile.role ?? null;
 
-    // Read only this user's own recent action entity types strictly to derive
-    // a single friendly module label (never exposing raw logs or operational counts).
-    // Uses server-only admin client purely because audit_logs RLS restricts SELECT to admins;
-    // the query is strictly pinned to eq('user_id', user.id).
-    let auditActions: Array<{ entityType: string; createdAt: string }> = [];
-    try {
-      const adminClient = createAdminClient();
-      const { data: auditRows } = await adminClient
-        .from('audit_logs')
-        .select('entity_type, created_at')
-        .eq('user_id', user.id)
-        .gte('created_at', thirtyDaysAgoIso)
-        .order('created_at', { ascending: false })
-        .limit(500);
-
-      if (Array.isArray(auditRows)) {
-        auditActions = auditRows
-          .filter((row) => typeof row.entity_type === 'string' && typeof row.created_at === 'string')
-          .map((row) => ({
-            entityType: row.entity_type,
-            createdAt: row.created_at,
-          }));
-      }
-    } catch {
-      // Non-fatal: omit module derivation gracefully if unavailable
-      auditActions = [];
+    // Gate Staff are locked to /operations/gate and must not access /account or usage stats
+    if (roleRelation?.name === 'Gate Staff') {
+      return NextResponse.json({ error: 'Access restricted for Gate Staff.' }, { status: 403 });
     }
 
-    // Current live schema upserts user_devices in place without a time-series heartbeat log.
-    // Pass heartbeats: [] so aggregateAccountActivity honestly reports timeSeriesAvailable: false
-    // instead of fabricating active hours from first_seen_at -> last_seen_at.
-    const activity = aggregateAccountActivity({
-      now,
-      heartbeats: [],
-      auditActions,
-    });
+    const now = new Date();
+    const recent30Keys = getRecentKolkataDateKeys(now, 30);
+    const oldestUsageDate = recent30Keys[0];
+    const todayUsageDate = recent30Keys[recent30Keys.length - 1];
 
-    const roleRelation = Array.isArray(profile.role) ? profile.role[0] ?? null : profile.role ?? null;
+    // 1. Prefer real daily aggregated usage rows (RLS + explicit eq('user_id', user.id))
+    let usageRows: Array<{ usage_date: string; module_key: string; active_seconds: number }> = [];
+    if (oldestUsageDate && todayUsageDate) {
+      try {
+        const { data: fetchedUsage } = await serverSupabase
+          .from('user_daily_usage')
+          .select('usage_date, module_key, active_seconds')
+          .eq('user_id', user.id)
+          .gte('usage_date', oldestUsageDate)
+          .lte('usage_date', todayUsageDate);
+
+        if (Array.isArray(fetchedUsage)) {
+          usageRows = fetchedUsage;
+        }
+      } catch {
+        usageRows = [];
+      }
+    }
+
+    const usageActivity = aggregateDailyUsageRows(usageRows, now);
+
+    let activity = usageActivity;
+    if (!usageActivity.timeSeriesAvailable) {
+      const thirtyDaysAgoIso = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+      // Fallback only when no user_daily_usage rows exist yet: derive friendly module label from user's own audit_logs
+      let auditActions: Array<{ entityType: string; createdAt: string }> = [];
+      try {
+        const adminClient = createAdminClient();
+        const { data: auditRows } = await adminClient
+          .from('audit_logs')
+          .select('entity_type, created_at')
+          .eq('user_id', user.id)
+          .gte('created_at', thirtyDaysAgoIso)
+          .order('created_at', { ascending: false })
+          .limit(500);
+
+        if (Array.isArray(auditRows)) {
+          auditActions = auditRows
+            .filter((row) => typeof row.entity_type === 'string' && typeof row.created_at === 'string')
+            .map((row) => ({
+              entityType: row.entity_type,
+              createdAt: row.created_at,
+            }));
+        }
+      } catch {
+        auditActions = [];
+      }
+
+      activity = aggregateAccountActivity({
+        now,
+        heartbeats: [],
+        auditActions,
+      });
+    }
 
     return NextResponse.json({
       profile: {

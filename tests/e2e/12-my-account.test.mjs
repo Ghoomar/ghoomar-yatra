@@ -12,7 +12,15 @@ const {
   mapToFriendlyModuleKey,
   formatEstimatedDuration,
   aggregateAccountActivity,
+  aggregateDailyUsageRows,
+  summarizeAdminDailyUsage,
+  isFriendlyModuleKey,
+  FRIENDLY_MODULE_KEYS,
 } = loadTsModule('src/lib/account/activity.ts');
+
+const {
+  classifyPasskeyError,
+} = loadTsModule('src/lib/auth/passkey-errors.ts');
 
 const {
   MIN_PASSWORD_LENGTH,
@@ -227,6 +235,7 @@ test('account UI adheres to Yatra standards, Next.js 16 preload, reduced-motion,
     'src/components/account/AccountCourtyardClient.tsx',
     'src/components/account/AccountActivitySection.tsx',
     'src/components/account/AccountPreferencesSection.tsx',
+    'src/components/account/PasskeysSubsection.tsx',
     'src/components/account/MotionPrimitives.tsx',
     'src/components/account/RajasthaniMotifs.tsx',
   ];
@@ -360,4 +369,181 @@ test('brand assets exist as ultra-light WebPs with legacy PNGs removed and every
   assert.ok(!/timed session heartbeats/i.test(enAccount), 'No developer jargon in English /account copy');
   assert.match(enAccount, /contact Nirakh/);
   assert.match(readText('src/locales/hi/navigation.json'), /मेरा अकाउंट/);
+});
+
+// ---------------------------------------------------------------------------
+// 4. Daily Aggregated Usage Tracking, Header Removal & Passkey Contracts
+// ---------------------------------------------------------------------------
+
+test('aggregateDailyUsageRows computes IST 7d/30d rollups, most-used module, empty state, and Arabic numerals', () => {
+  const now = new Date('2026-12-22T12:00:00+05:30');
+
+  const empty = aggregateDailyUsageRows([], now);
+  assert.equal(empty.timeSeriesAvailable, false);
+  assert.equal(empty.estimatedActiveMinutes30d, null);
+  assert.equal(empty.estimatedActiveMinutes7d, null);
+  assert.equal(empty.daily7d, null);
+  assert.equal(empty.mostUsedModule, null);
+
+  const rows = [
+    // Outside 30d window (Nov 22 or earlier — 30d inclusive of Dec 22 starts Nov 23)
+    { usage_date: '2026-11-22', module_key: 'dashboard', active_seconds: 3600 },
+    // Inside 30d, outside 7d
+    { usage_date: '2026-12-01', module_key: 'inventory', active_seconds: 1800 }, // 30m
+    // Inside 7d (Dec 16..Dec 22)
+    { usage_date: '2026-12-16', module_key: 'sales', active_seconds: 600 }, // 10m
+    { usage_date: '2026-12-22', module_key: 'sales', active_seconds: 1500 }, // 25m (today IST)
+    { usage_date: '2026-12-22', module_key: 'gate', active_seconds: 300 }, // 5m
+    // Unknown module ignored
+    { usage_date: '2026-12-22', module_key: 'unknown_mod', active_seconds: 9999 },
+  ];
+
+  const res = aggregateDailyUsageRows(rows, now);
+  assert.equal(res.timeSeriesAvailable, true);
+  assert.equal(res.estimatedActiveMinutes30d, 70); // 30 + 10 + 25 + 5
+  assert.equal(res.estimatedActiveMinutes7d, 40); // 10 + 25 + 5
+  assert.equal(res.daily7d.length, 7);
+  assert.equal(res.daily7d[0].dateKey, '2026-12-16');
+  assert.equal(res.daily7d[0].minutes, 10);
+  assert.equal(res.daily7d[6].dateKey, '2026-12-22');
+  assert.equal(res.daily7d[6].minutes, 30);
+  assert.deepEqual(res.mostUsedModule, {
+    key: 'sales',
+    labelKey: 'account.modules.sales',
+    source: 'heartbeat',
+  });
+  assert.ok(!/[०-९]/.test(formatEstimatedDuration(res.estimatedActiveMinutes30d, 'hi')));
+});
+
+test('summarizeAdminDailyUsage rolls up 7d/30d/all including gate module and daily history', () => {
+  const now = new Date('2026-12-22T12:00:00+05:30');
+  const rows = [
+    { usage_date: '2026-10-01', module_key: 'gate', active_seconds: 600 },
+    { usage_date: '2026-12-05', module_key: 'gate', active_seconds: 1200 },
+    { usage_date: '2026-12-21', module_key: 'gate', active_seconds: 900 },
+    { usage_date: '2026-12-22', module_key: 'operations', active_seconds: 300 },
+  ];
+
+  const s30 = summarizeAdminDailyUsage(rows, '30d', now);
+  assert.equal(s30.total_seconds_7d, 1200);
+  assert.equal(s30.total_seconds_30d, 2400);
+  assert.equal(s30.total_seconds_all, 3000);
+  assert.equal(s30.selected_range_seconds, 2400);
+  assert.equal(s30.active_days_in_range, 3);
+  assert.equal(s30.most_used_module.key, 'gate');
+  assert.equal(s30.most_used_module.seconds, 2100);
+  assert.equal(s30.daily_history[0].usage_date, '2026-12-22');
+
+  const sAll = summarizeAdminDailyUsage(rows, 'all', now);
+  assert.equal(sAll.selected_range_seconds, 3000);
+  assert.equal(sAll.active_days_in_range, 4);
+  assert.equal(isFriendlyModuleKey('gate'), true);
+  assert.ok(FRIENDLY_MODULE_KEYS.includes('gate'));
+});
+
+test('user_daily_usage migration satisfies HOT-safe, free-tier, RLS, and RPC contracts', () => {
+  const sql = readText('supabase/migrations/20261222120000_user_daily_usage.sql');
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.user_daily_usage/i);
+  assert.match(sql, /fillfactor\s*=\s*80/i);
+  assert.match(sql, /PRIMARY KEY\s*\(\s*user_id,\s*usage_date,\s*module_key\s*\)/i);
+  assert.match(sql, /active_seconds\s+integer\s+NOT NULL/i);
+  assert.ok(!/smallint/i.test(sql), 'active_seconds must be integer, not smallint');
+  assert.ok(!/CREATE\s+INDEX/i.test(sql), 'Must not add secondary indexes (keep HOT updates safe)');
+  assert.match(sql, /ENABLE ROW LEVEL SECURITY/i);
+  assert.match(sql, /REVOKE ALL ON TABLE public\.user_daily_usage FROM PUBLIC,\s*anon,\s*authenticated/i);
+  assert.match(sql, /GRANT SELECT ON TABLE public\.user_daily_usage TO authenticated/i);
+  assert.match(sql, /USING\s*\(\s*user_id\s*=\s*auth\.uid\(\)\s*\)/i);
+  assert.match(sql, /SECURITY DEFINER/i);
+  assert.match(sql, /SET search_path\s*=\s*public/i);
+  assert.match(sql, /p_seconds\s*<\s*1\s+OR\s+p_seconds\s*>\s*300/i);
+  assert.match(sql, /'gate'/);
+  assert.match(sql, /Asia\/Kolkata/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.increment_user_daily_usage\(text,\s*integer\) FROM PUBLIC,\s*anon/i);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.increment_user_daily_usage\(text,\s*integer\) TO authenticated/i);
+  // Every module key in JS allowlist must exist in SQL allowlist
+  for (const key of FRIENDLY_MODULE_KEYS) {
+    assert.ok(sql.includes(`'${key}'`), `SQL RPC allowlist missing module key: ${key}`);
+  }
+});
+
+test('usage-ping endpoint, telemetry tracker, /account/me, and Admin Intelligence enforce strict isolation', () => {
+  const pingRoute = readText('src/app/api/telemetry/usage-ping/route.ts');
+  assert.match(pingRoute, /serverSupabase\.auth\.getUser/);
+  assert.match(pingRoute, /isFriendlyModuleKey/);
+  assert.match(pingRoute, /MIN_PING_SECONDS\s*=\s*5/);
+  assert.match(pingRoute, /MAX_PING_SECONDS\s*=\s*300/);
+  assert.match(pingRoute, /increment_user_daily_usage/);
+  assert.ok(!/createAdminClient|service_role/i.test(pingRoute), 'usage-ping must not use admin/service role');
+  assert.ok(!/body\.user_id|body\.userId|body\.usage_date/i.test(pingRoute));
+
+  const telemetry = readText('src/lib/telemetry/useUserTelemetry.ts');
+  assert.match(telemetry, /ACTIVE_INTERACTION_WINDOW_MS\s*=\s*120_000/);
+  assert.match(telemetry, /USAGE_FLUSH_THRESHOLD_SECONDS\s*=\s*300/);
+  assert.match(telemetry, /USAGE_MAX_TICK_DELTA_SECONDS\s*=\s*5/);
+  assert.match(telemetry, /\/api\/telemetry\/usage-ping/);
+  assert.match(telemetry, /keepalive:\s*true/);
+  assert.match(telemetry, /pagehide/);
+  assert.match(telemetry, /setInterval\(sendHeartbeat,\s*300000\)/);
+
+  const meRoute = readText('src/app/api/account/me/route.ts');
+  assert.match(meRoute, /roleRelation\?\.name === 'Gate Staff'/);
+  assert.match(meRoute, /status:\s*403/);
+  assert.match(meRoute, /user_daily_usage/);
+  assert.match(meRoute, /aggregateDailyUsageRows/);
+
+  const intelRoute = readText('src/app/api/admin/users/[userId]/intelligence/route.ts');
+  assert.match(intelRoute, /verifyAdminCaller/);
+  assert.match(intelRoute, /user_daily_usage/);
+  assert.match(intelRoute, /summarizeAdminDailyUsage/);
+
+  const intelPage = readText('src/app/admin/users/[userId]/page.tsx');
+  assert.match(intelPage, /activeTab === 'usage'/);
+  assert.match(intelPage, /people\.intelligence\.tabs\.usage/);
+  assert.ok(!/<select[\s>]/i.test(intelPage), 'Admin Intelligence must not use native <select>');
+});
+
+test('global header is removed, Admin role preview moved to Sidebar, Gate Staff stays isolated, and Passkeys are opted in', () => {
+  assert.ok(!fs.existsSync(path.join(WORKSPACE_ROOT, 'src/components/navigation/Header.tsx')), 'Header.tsx should be removed');
+
+  const appShell = readText('src/components/layout/AppShell.tsx');
+  assert.ok(!/navigation\/Header|<Header\b/.test(appShell), 'AppShell must not render legacy Header');
+  assert.match(appShell, /<CommandPalette\s*\/>/);
+  assert.match(appShell, /MobileNavStrip/);
+  assert.match(appShell, /isGateStaffOnGate/);
+  assert.match(appShell, /gateTelemetryUser/);
+  assert.match(appShell, /useUserTelemetry\(user \|\| gateTelemetryUser,\s*offlineGateMode && !gateTelemetryUser\)/);
+
+  const sidebar = readText('src/components/navigation/Sidebar.tsx');
+  assert.match(sidebar, /actualRole === 'Admin'/);
+  assert.match(sidebar, /SearchableSelect/);
+  assert.match(sidebar, /actualRole !== 'Gate Staff'/);
+  assert.ok(!/<select[\s>]/i.test(sidebar), 'Sidebar must not use native <select>');
+
+  // Stale desktop top-16 sticky offset updated
+  const invoicesView = readText('src/components/purchases/PurchaseInvoicesView.tsx');
+  assert.ok(!/\bsticky top-16\b/.test(invoicesView), 'PurchaseInvoicesView sticky offset must not assume removed 64px header');
+  assert.match(invoicesView, /sticky top-12 lg:top-0/);
+
+  // Passkey SDK opt-in and login post-auth parity
+  const clientSrc = readText('src/lib/supabase/client.ts');
+  assert.match(clientSrc, /experimental:\s*\{\s*passkey:\s*true/);
+
+  const loginSrc = readText('src/app/login/page.tsx');
+  assert.match(loginSrc, /signInWithPasskey/);
+  assert.match(loginSrc, /completePostLogin/);
+  assert.match(loginSrc, /profile\.is_active === false/);
+  assert.match(loginSrc, /Sign in with Passkey/);
+
+  const passkeysComp = readText('src/components/account/PasskeysSubsection.tsx');
+  assert.match(passkeysComp, /supabase\.auth\.passkey\.list/);
+  assert.match(passkeysComp, /supabase\.auth\.registerPasskey/);
+  assert.match(passkeysComp, /supabase\.auth\.passkey\.update/);
+  assert.match(passkeysComp, /supabase\.auth\.passkey\.delete/);
+  assert.ok(!/<select[\s>]/i.test(passkeysComp));
+
+  assert.equal(classifyPasskeyError({ name: 'NotAllowedError' }), 'cancelled');
+  assert.equal(classifyPasskeyError({ name: 'SecurityError' }), 'originMismatch');
+  assert.equal(classifyPasskeyError({ name: 'InvalidStateError' }), 'alreadyRegistered');
+  assert.equal(classifyPasskeyError({ message: 'Email not confirmed' }), 'ineligible');
+  assert.equal(classifyPasskeyError({ message: 'challenge expired' }), 'challengeExpired');
 });

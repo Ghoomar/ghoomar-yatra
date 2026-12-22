@@ -94,7 +94,7 @@ export function AccountCourtyardClient() {
   return (
     <div
       ref={courtyardRef}
-      className="@container/courtyard relative bg-[#F8F4EC] text-[#29231F] -m-3 sm:-m-4 md:-m-6 px-3.5 pt-3.5 pb-8 sm:px-6 sm:pt-6 md:px-8 md:pt-7 min-h-[calc(100vh-4rem)] overflow-x-clip"
+      className="@container/courtyard relative bg-[#F8F4EC] text-[#29231F] -m-3 sm:-m-4 md:-m-6 px-3.5 pt-3.5 pb-8 sm:px-6 sm:pt-6 md:px-8 md:pt-7 min-h-[calc(100vh-3rem)] lg:min-h-screen overflow-x-clip"
     >
       {/* Layer 1: Permanent hexagonal 12-petal pure-vector jaali base lattice (0% ongoing CPU) */}
       <LivingJaaliLattice />

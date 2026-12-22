@@ -542,6 +542,7 @@
     },
     "tabs": {
       "overview": "विवरण व पहचान",
+      "usage": "उपयोग व सक्रियता",
       "auth": "ऑथेंटिकेशन इतिहास",
       "devices": "पंजीकृत उपकरण",
       "network": "नेटवर्क डायग्नोस्टिक्स",
@@ -617,6 +618,21 @@
         "message": "संदेश व डायग्नोस्टिक्स",
         "endpoint": "एंडपॉइंट / स्थान"
       }
+    },
+    "usageLabels": {
+      "estimated7d": "अनुमानित सक्रिय (7 दिन)",
+      "estimated30d": "अनुमानित सक्रिय (30 दिन)",
+      "estimatedAll": "अनुमानित सक्रिय (कुल)",
+      "selectedRange": "चयनित अवधि ({range})",
+      "mostUsedModule": "सबसे ज़्यादा इस्तेमाल",
+      "moduleBreakdownTitle": "मॉड्यूल-वार विवरण",
+      "subtitle": "user_daily_usage से दैनिक सक्रिय समय (Asia/Kolkata)। यह वेतन या हाजिरी नहीं है।",
+      "dailyHistoryTitle": "दैनिक उपयोग इतिहास (IST)",
+      "dailyHistorySubtitle": "IST तारीख और मॉड्यूल के अनुसार।",
+      "colDate": "तारीख",
+      "colModules": "मॉड्यूल",
+      "colTotal": "कुल",
+      "empty": "इस अवधि के लिए अभी कोई उपयोग दर्ज नहीं हुआ है।"
     },
     "securityLabels": {
       "title": "सुरक्षा व असामान्य गतिविधि संकेत",

@@ -7,9 +7,10 @@ import { useAppRole } from '@/components/layout/AppShell';
 import { saveDeviceEnrollment, getDeviceEnrollment } from '@/lib/gate/offline-store';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
-import { ShieldCheck, Lock, User, AlertCircle, RefreshCw, Car } from 'lucide-react';
+import { ShieldCheck, Lock, User, AlertCircle, RefreshCw, Car, KeyRound } from 'lucide-react';
 import { RoleName } from '@/lib/types/database';
 import { isValidIndianPhone, normalizeIndianPhone } from '@/lib/validation/phone';
+import { classifyPasskeyError, isPasskeySupported } from '@/lib/auth/passkey-errors';
 
 function LoginForm() {
   const router = useRouter();
@@ -20,13 +21,161 @@ function LoginForm() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [passkeySupported, setPasskeySupported] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setPasskeySupported(isPasskeySupported());
     if (searchParams.get('error') === 'deactivated') {
       setError('This account has been deactivated. Please contact your system administrator.');
     }
   }, [searchParams]);
+
+  const completePostLogin = async (
+    user: { id: string; email?: string | null },
+    authMethod: 'email' | 'phone' | 'passkey',
+    identifierHint: string,
+    skipRecordEvent: boolean = false
+  ) => {
+    // 1. Fetch profile and role
+    const { data: profile, error: profErr } = await supabase
+      .from('profiles')
+      .select('*, role:roles!profiles_role_id_fkey(name)')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (profErr || !profile) {
+      await supabase.auth.signOut();
+      throw new Error('User profile record not found. Please contact an administrator.');
+    }
+
+    // Enforce active account status
+    if (profile.is_active === false) {
+      await supabase.auth.signOut();
+      throw new Error('This account has been deactivated. Please contact your system administrator.');
+    }
+
+    // Record login event for email/passkey (phone and pre-recorded email flows pass skipRecordEvent)
+    if (!skipRecordEvent && authMethod !== 'phone') {
+      fetch('/api/auth/record-event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: user.id,
+          identifier: user.email || identifierHint || 'unknown',
+          event_type: 'login_success',
+          status: 'success',
+          metadata: { auth_method: authMethod },
+        }),
+      }).catch(() => {});
+    }
+
+    const userRole: RoleName = profile?.role?.name || 'Gate Staff';
+
+    // 2. If Gate Staff, perform Device Enrollment for offline authorization
+    if (userRole === 'Gate Staff') {
+      let deviceId: string | null = null;
+      try {
+        const existingEnrollment = await getDeviceEnrollment();
+        if (existingEnrollment?.deviceId) {
+          deviceId = existingEnrollment.deviceId;
+        }
+      } catch {}
+
+      if (!deviceId && typeof window !== 'undefined') {
+        deviceId = localStorage.getItem('ghoomar_device_id');
+      }
+
+      if (!deviceId) {
+        deviceId = crypto.randomUUID();
+      }
+
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('ghoomar_device_id', deviceId);
+      }
+
+      const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : 'Unknown';
+      const deviceName = userAgent.includes('Android') ? 'Android Gate Device' : 'Gate Mobile Device';
+
+      await supabase.from('gate_device_authorizations').upsert(
+        {
+          device_id: deviceId,
+          device_name: deviceName,
+          user_id: user.id,
+          role: 'Gate Staff',
+          is_active: true,
+          enrolled_at: new Date().toISOString(),
+        },
+        { onConflict: 'device_id' }
+      );
+
+      await saveDeviceEnrollment({
+        deviceId,
+        role: 'Gate Staff',
+        userEmail: user.email || identifierHint,
+        userId: user.id,
+        status: 'active',
+        enrolledAt: new Date().toISOString(),
+      });
+
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        caches.open('ghoomar-gate-v2').then((cache) => {
+          fetch('/operations/gate').then((res) => {
+            if (res.status === 200) cache.put('/operations/gate', res);
+          }).catch(() => {});
+        });
+      }
+
+      setRole('Gate Staff');
+      router.push('/operations/gate');
+      return;
+    }
+
+    // 3. Set active role and route to root / to resolve authorized landing page
+    setRole(userRole);
+    router.push('/');
+  };
+
+  const handlePasskeySignIn = async () => {
+    if (!passkeySupported) {
+      setError('Passkeys are not supported on this browser or device.');
+      return;
+    }
+    setPasskeyLoading(true);
+    setError(null);
+    try {
+      const { data, error: pkErr } = await supabase.auth.signInWithPasskey();
+      if (pkErr) {
+        const code = classifyPasskeyError(pkErr);
+        if (code === 'cancelled') {
+          setError('Passkey sign-in was cancelled.');
+        } else if (code === 'originMismatch') {
+          setError('Passkeys only work on the registered Ghoomar Yatra domain (ghoomaryatra.vercel.app).');
+        } else if (code === 'challengeExpired') {
+          setError('Passkey request expired. Please try again.');
+        } else {
+          setError('Passkey sign-in failed. Please try again or sign in with your password.');
+        }
+        return;
+      }
+      if (!data?.user) {
+        throw new Error('Authentication failed. Please try again.');
+      }
+      await completePostLogin(data.user, 'passkey', data.user.email || 'passkey');
+    } catch (err: any) {
+      const code = classifyPasskeyError(err);
+      if (code === 'cancelled') {
+        setError('Passkey sign-in was cancelled.');
+      } else if (err?.message && (err.message.includes('deactivated') || err.message.includes('profile'))) {
+        setError(err.message);
+      } else {
+        setError('Passkey sign-in failed. Please try again or sign in with your password.');
+      }
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,92 +265,9 @@ function LoginForm() {
         throw new Error('Authentication failed.');
       }
 
-      // 3. Fetch profile and role
-      const { data: profile, error: profErr } = await supabase
-        .from('profiles')
-        .select('*, role:roles!profiles_role_id_fkey(name)')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      if (profErr || !profile) {
-        await supabase.auth.signOut();
-        throw new Error('User profile record not found. Please contact an administrator.');
-      }
-
-      // Enforce active account status
-      if (profile.is_active === false) {
-        await supabase.auth.signOut();
-        throw new Error('This account has been deactivated. Please contact your system administrator.');
-      }
-
-      const userRole: RoleName = profile?.role?.name || 'Gate Staff';
-
-      // 4. If Gate Staff, perform Device Enrollment for offline authorization
-      if (userRole === 'Gate Staff') {
-        // Reuse persistent application-installation identifier or existing Gate enrollment
-        let deviceId: string | null = null;
-        try {
-          const existingEnrollment = await getDeviceEnrollment();
-          if (existingEnrollment?.deviceId) {
-            deviceId = existingEnrollment.deviceId;
-          }
-        } catch {}
-
-        if (!deviceId && typeof window !== 'undefined') {
-          deviceId = localStorage.getItem('ghoomar_device_id');
-        }
-
-        if (!deviceId) {
-          deviceId = crypto.randomUUID();
-        }
-
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('ghoomar_device_id', deviceId);
-        }
-
-        const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : 'Unknown';
-        const deviceName = userAgent.includes('Android') ? 'Android Gate Device' : 'Gate Mobile Device';
-
-        // Register in gate_device_authorizations on server
-        await supabase.from('gate_device_authorizations').upsert(
-          {
-            device_id: deviceId,
-            device_name: deviceName,
-            user_id: user.id,
-            role: 'Gate Staff',
-            is_active: true,
-            enrolled_at: new Date().toISOString(),
-          },
-          { onConflict: 'device_id' }
-        );
-
-        // Save enrollment token into IndexedDB for offline operation
-        await saveDeviceEnrollment({
-          deviceId,
-          role: 'Gate Staff',
-          userEmail: user.email || emailToAuth,
-          userId: user.id,
-          status: 'active',
-          enrolledAt: new Date().toISOString(),
-        });
-
-        // Precache the gate counter shell in Service Worker Cache
-        if (typeof window !== 'undefined' && 'caches' in window) {
-          caches.open('ghoomar-gate-v2').then((cache) => {
-            fetch('/operations/gate').then((res) => {
-              if (res.status === 200) cache.put('/operations/gate', res);
-            }).catch(() => {});
-          });
-        }
-
-        setRole('Gate Staff');
-        router.push('/operations/gate');
-        return;
-      }
-
-      // 5. Set active role and route to root / to resolve authorized landing page
-      setRole(userRole);
-      router.push('/');
+      const authMethod: 'email' | 'phone' = emailToAuth.includes('@') ? 'email' : 'phone';
+      // Event already recorded for email/phone flows during credential verification above
+      await completePostLogin(user, authMethod, emailToAuth, true);
     } catch (err: any) {
       console.error('Login error:', err);
       setError(err.message || 'Login failed. Please check your credentials.');
@@ -272,7 +338,7 @@ function LoginForm() {
               type="submit"
               variant="amber"
               className="w-full justify-center py-2.5 text-xs font-bold gap-2 mt-2"
-              disabled={loading}
+              disabled={loading || passkeyLoading}
             >
               {loading ? (
                 <>
@@ -283,6 +349,34 @@ function LoginForm() {
               )}
             </Button>
           </form>
+
+          <div className="pt-1 space-y-2">
+            <div className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-stone-400">
+              <span className="h-px flex-1 bg-stone-200" />
+              <span>or</span>
+              <span className="h-px flex-1 bg-stone-200" />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handlePasskeySignIn}
+              disabled={loading || passkeyLoading || !passkeySupported}
+              className="w-full justify-center py-2.5 text-xs font-semibold gap-2 border-stone-300 text-stone-800 hover:bg-stone-50"
+            >
+              {passkeyLoading ? (
+                <>
+                  <RefreshCw className="h-4 w-4 animate-spin text-amber-600" /> Waiting for Passkey...
+                </>
+              ) : (
+                <>
+                  <KeyRound className="h-4 w-4 text-amber-600" /> Sign in with Passkey
+                </>
+              )}
+            </Button>
+            <p className="text-center text-[11px] text-stone-500">
+              Use your fingerprint, Face ID or device security.
+            </p>
+          </div>
 
           <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-[11px] text-stone-400">
             <span>Yatra Gate Security Protocol</span>
