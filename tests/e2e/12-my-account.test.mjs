@@ -547,3 +547,34 @@ test('global header is removed, Admin role preview moved to Sidebar, Gate Staff 
   assert.equal(classifyPasskeyError({ message: 'Email not confirmed' }), 'ineligible');
   assert.equal(classifyPasskeyError({ message: 'challenge expired' }), 'challengeExpired');
 });
+
+test('every key returned by mapToFriendlyModuleKey matches increment_user_daily_usage SQL allowlist verbatim and window-sticky offsets clear mobile strip', () => {
+  const activitySrc = readText('src/lib/account/activity.ts');
+  const fnMatch = activitySrc.match(/export function mapToFriendlyModuleKey[\s\S]*?\n\}/);
+  assert.ok(fnMatch, 'Could not locate mapToFriendlyModuleKey function body');
+  const returnedKeys = Array.from(
+    new Set(Array.from(fnMatch[0].matchAll(/return\s+'([^']+)'/g), (m) => m[1]))
+  ).sort();
+  assert.ok(returnedKeys.length >= 15, `Expected at least 15 module keys, found ${returnedKeys.length}`);
+
+  const sql = readText('supabase/migrations/20261222120000_user_daily_usage.sql');
+  const allowMatch = sql.match(/p_module_key\s+NOT\s+IN\s*\(([\s\S]*?)\)/i);
+  assert.ok(allowMatch, 'Could not locate p_module_key NOT IN allowlist in migration');
+  const sqlKeys = Array.from(
+    new Set(Array.from(allowMatch[1].matchAll(/'([^']+)'/g), (m) => m[1]))
+  ).sort();
+
+  assert.deepEqual(returnedKeys, sqlKeys, 'mapToFriendlyModuleKey return values must match SQL RPC allowlist verbatim');
+  assert.deepEqual(
+    [...FRIENDLY_MODULE_KEYS].sort(),
+    sqlKeys,
+    'FRIENDLY_MODULE_KEYS constant must match SQL RPC allowlist verbatim'
+  );
+
+  // Confirm window is the scroll container (no overflow-y-auto on <main> or outer wrapper)
+  const appShell = readText('src/components/layout/AppShell.tsx');
+  assert.match(appShell, /<header className="lg:hidden sticky top-0 z-30 flex h-12\b/);
+  assert.ok(!/<main[^>]*overflow-y-(?:auto|scroll)/.test(appShell), '<main> should not trap vertical scroll; window scrolls');
+  const invoicesView = readText('src/components/purchases/PurchaseInvoicesView.tsx');
+  assert.match(invoicesView, /sticky top-12 lg:top-0/);
+});
