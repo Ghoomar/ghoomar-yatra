@@ -304,7 +304,7 @@ export function getCrossDimensionMeasureOptions(
       label:
         factor !== null
           ? `${symDisp} (1 ${symDisp} = ${formatSmartQty(factor, baseSym, locale, baseUnit?.symbol_hi)})`
-          : `${symDisp} (${locale === 'hi' ? 'घनत्व आवश्यक' : 'set density'})`,
+          : `${symDisp} (${locale === 'hi' ? 'कन्वर्जन डालें' : 'set density'})`,
       factorToBase: factor,
       isCrossDimension: true,
       requiresDensityPrompt: factor === null,
@@ -617,7 +617,7 @@ export function resolvePurchaseUnitSelection(
     parentPackagingUnitId: null,
     unitsPerParent: null,
     label: baseIsSmall
-      ? `${baseSymDisp} (${locale === 'hi' ? 'आधार इकाई' : 'Base unit'})`
+      ? `${baseSymDisp} (${locale === 'hi' ? 'बेस यूनिट' : 'Base unit'})`
       : baseSymDisp,
     shortSymbol: baseSymDisp,
     factorToBase: 1,

@@ -206,7 +206,7 @@ export function evaluatePurchaseLineAnomaly(params: {
       const refFmt = formatINR(Math.round((referenceBulkRate || 0) * 100) / 100);
       warningMessage =
         locale === 'hi'
-          ? `${qty} ${baseSym} के लिए ${typedRateFmt}/${baseSym} (= ${formatINR(Math.round(displayBulkRate))}/${bulk.unit}) सामान्य ${refFmt}/${bulk.unit} से ${ratio.toFixed(0)}× अधिक है। क्या आपका मतलब ${qty} ${bulk.unit} था?`
+          ? `${qty} ${baseSym} के लिए ${typedRateFmt}/${baseSym} (= ${formatINR(Math.round(displayBulkRate))}/${bulk.unit}) आम रेट ${refFmt}/${bulk.unit} से ${ratio.toFixed(0)}× ज़्यादा है। क्या आपका मतलब ${qty} ${bulk.unit} था?`
           : `${typedRateFmt}/${baseSym} for ${qty} ${baseSym} (= ${formatINR(Math.round(displayBulkRate))}/${bulk.unit}) is ${ratio.toFixed(0)}× your usual ${refFmt}/${bulk.unit}. Did you mean ${qty} ${bulk.unit}?`;
     }
   }
@@ -262,7 +262,7 @@ export function evaluatePurchaseLineAnomaly(params: {
       const curFmt = formatINR(Math.round(displayBulkRate * 100) / 100);
       warningMessage =
         locale === 'hi'
-          ? `असामान्य दर: ${curFmt}/${bulk.unit} (${ratio.toFixed(2)}× सामान्य ${refFmt}/${bulk.unit} से)`
+          ? `अजीब रेट: ${curFmt}/${bulk.unit} (आम रेट ${refFmt}/${bulk.unit} से ${ratio.toFixed(2)}×)`
           : `Unusual rate: ${curFmt}/${bulk.unit} (${ratio.toFixed(2)}× vs usual ${refFmt}/${bulk.unit})`;
     }
   } else if (absPctDelta > driftTolerancePct) {
@@ -279,8 +279,8 @@ export function evaluatePurchaseLineAnomaly(params: {
     const refWord =
       params.stats.sampleCount >= 2
         ? locale === 'hi'
-          ? 'औसत से'
-          : 'vs median'
+          ? 'आम रेट से'
+          : 'vs usual'
         : locale === 'hi'
         ? 'पिछले से'
         : 'vs last';

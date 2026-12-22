@@ -641,13 +641,13 @@ export function VehiclePrefixMasterModal({
             <div>
               <h2 className="text-base font-bold text-stone-900">
                 {locale === 'hi'
-                  ? 'कार ऑरिजिन व रजिस्ट्रेशन प्रीफिक्स मास्टर'
-                  : 'Car Origins & Vehicle Prefix Master'}
+                  ? 'गाड़ी के नंबर और शहर'
+                  : 'Car Origins & RTO Codes'}
               </h2>
               <p className="text-xs text-stone-500">
                 {locale === 'hi'
-                  ? 'रजिस्ट्रेशन प्रीफिक्स मैपिंग और गेट इवेंट्स में नंबर-प्लेट सुधार'
-                  : 'Registration prefix geographical mapping & admin correction tool'}
+                  ? 'नंबर-प्लेट कोड से शहर जोड़ें और गलत एंट्री ठीक करें।'
+                  : 'Map number-plate codes to cities and fix gate entry typos.'}
               </p>
             </div>
           </div>
@@ -733,11 +733,11 @@ export function VehiclePrefixMasterModal({
                     <span className="text-xs font-bold text-stone-800">
                       {editingPrefix
                         ? locale === 'hi'
-                          ? `प्रीफिक्स संपादित करें: ${editingPrefix.prefix}`
-                          : `Edit Prefix: ${editingPrefix.prefix}`
+                          ? `कोड बदलें: ${editingPrefix.prefix}`
+                          : `Edit Code: ${editingPrefix.prefix}`
                         : locale === 'hi'
-                        ? 'नया प्रीफिक्स जोड़ें'
-                        : 'Add New Prefix Mapping'}
+                        ? 'नया कोड जोड़ें'
+                        : 'Add Code'}
                     </span>
                     <Button
                       type="button"
@@ -762,8 +762,8 @@ export function VehiclePrefixMasterModal({
                         <span className="text-[11px] font-medium text-amber-700 flex items-center gap-1">
                           <Car className="h-3 w-3" />
                           {locale === 'hi'
-                            ? `गेट से ${pendingPrefixes.length} अनमैप्ड प्रीफिक्स लंबित`
-                            : `${pendingPrefixes.length} unmapped prefixes pending from Gate`}
+                            ? `गेट से ${pendingPrefixes.length} नए कोड बाकी`
+                            : `${pendingPrefixes.length} unmapped codes from Gate`}
                         </span>
                       )}
                     </div>
@@ -803,7 +803,7 @@ export function VehiclePrefixMasterModal({
                               type="button"
                               onClick={() => setIsPrefixDropdownOpen((prev) => !prev)}
                               className="absolute right-2 top-2 text-stone-400 hover:text-stone-600 p-0.5 rounded transition-colors"
-                              title={locale === 'hi' ? 'लंबित प्रीफिक्स सूची' : 'Pending prefixes list'}
+                              title={locale === 'hi' ? 'बाकी कोड की लिस्ट' : 'Unmapped codes list'}
                             >
                               <ChevronDown className={`h-3.5 w-3.5 transition-transform ${isPrefixDropdownOpen ? 'rotate-180' : ''}`} />
                             </button>
@@ -843,11 +843,11 @@ export function VehiclePrefixMasterModal({
                               <span className="text-[11px] font-bold text-stone-800 flex items-center gap-1.5">
                                 <Car className="h-3.5 w-3.5 text-amber-700" />
                                 {locale === 'hi'
-                                  ? 'गेट काउंटर से लंबित अनमैप्ड प्रीफिक्स'
-                                  : 'Pending unmapped prefixes from Gate Counter'}
+                                  ? 'गेट से आए अनमैप्ड कोड'
+                                  : 'Unmapped codes from Gate'}
                               </span>
                               <Badge variant="warning" className="text-[10px] py-0 px-1.5">
-                                {pendingPrefixes.length} {locale === 'hi' ? 'लंबित' : 'pending'}
+                                {pendingPrefixes.length} {locale === 'hi' ? 'बाकी' : 'pending'}
                               </Badge>
                             </div>
                             <p className="text-[10px] text-stone-500 mt-0.5">
@@ -901,11 +901,11 @@ export function VehiclePrefixMasterModal({
                             <div className="p-4 text-center text-xs text-stone-500">
                               {formPrefix.trim()
                                 ? locale === 'hi'
-                                  ? `"${formPrefix}" से मेल खाता कोई लंबित प्रीफिक्स नहीं मिला। मैन्युअल प्रविष्टि जारी रखें।`
-                                  : `No pending prefix matching "${formPrefix}". Manual entry active.`
+                                  ? `"${formPrefix}" जैसा कोई कोड नहीं मिला। नीचे शहर लिखें।`
+                                  : `No matching code for "${formPrefix}". Enter city below.`
                                 : locale === 'hi'
-                                ? 'गेट काउंटर से कोई लंबित अनमैप्ड प्रीफिक्स नहीं है।'
-                                : 'No pending unmapped prefixes from gate events.'}
+                                ? 'कोई नया कोड बाकी नहीं है।'
+                                : 'No unmapped codes left.'}
                             </div>
                           )}
 
@@ -939,7 +939,7 @@ export function VehiclePrefixMasterModal({
                         <span>{suggestionNotice}</span>
                       </div>
                       <span className="text-[10px] text-emerald-700 font-medium shrink-0 ml-2">
-                        {locale === 'hi' ? 'सभी फ़ील्ड्स संपादन योग्य' : 'Editable autofill'}
+                        {locale === 'hi' ? 'आप बदल सकते हैं' : 'You can edit'}
                       </span>
                     </div>
                   )}
@@ -1221,13 +1221,13 @@ export function VehiclePrefixMasterModal({
                 <span className="font-bold text-stone-800 flex items-center gap-1.5">
                   <History className="h-3.5 w-3.5 text-amber-600" />
                   {locale === 'hi'
-                    ? 'एडमिन गेट इवेंट सुधार टूल (Audit Trail Verified)'
-                    : 'Admin Gate Event Correction Tool (Central Audit Trail)'}
+                    ? 'गेट एंट्री नंबर सुधारें'
+                    : 'Fix Gate Entry Codes'}
                 </span>
                 <p>
                   {locale === 'hi'
-                    ? 'गार्ड द्वारा गलत दर्ज किए गए प्रीफिक्स (जैसे IP21 को UP21, DL80 को DL08) को सीधे सही करें। सभी बदलाव सिस्टम ऑडिट ट्रेल में हमेशा के लिए दर्ज होते हैं।'
-                    : 'Correct human typing mistakes from guard entry (e.g. IP21 ➔ UP21, DL80 ➔ DL08). Authoritative event data is updated directly, and full mutation history is preserved in the Central Audit Trail.'}
+                    ? 'गेट पर गलत टाइप हुए नंबर (जैसे IP21 को UP21, DL80 को DL08) यहाँ ठीक करें। सभी बदलाव रिकॉर्ड में सेव होते हैं।'
+                    : 'Fix typos from gate entry (e.g. IP21 → UP21, DL80 → DL08). Changes are saved to history.'}
                 </p>
               </div>
 
@@ -1652,7 +1652,9 @@ export function VehiclePrefixMasterModal({
         {/* Footer */}
         <div className="px-6 py-3 border-t border-stone-200 bg-stone-50 flex items-center justify-between text-xs text-stone-500">
           <span>
-            {prefixes.length} total prefixes mapped • Active offline-safe gate synchronization
+            {locale === 'hi'
+              ? `${prefixes.length} कोड सेव हैं`
+              : `${prefixes.length} codes mapped`}
           </span>
           <Button variant="outline" size="sm" onClick={onClose} className="text-xs">
             {locale === 'hi' ? 'बंद करें' : 'Close'}

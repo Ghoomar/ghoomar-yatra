@@ -11,7 +11,7 @@ export async function POST(request: NextRequest) {
 
     if (!auth.canEditPurchases) {
       return NextResponse.json(
-        { error: 'Forbidden. You do not have permission to edit purchase invoices.' },
+        { error: 'You cannot edit purchase bills.' },
         { status: 403 }
       );
     }
@@ -27,19 +27,19 @@ export async function POST(request: NextRequest) {
     } = body;
 
     if (!purchase_id) {
-      return NextResponse.json({ error: 'Purchase ID is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Bill ID is missing.' }, { status: 400 });
     }
 
     if (!vendor_id) {
-      return NextResponse.json({ error: 'Vendor is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Pick a vendor.' }, { status: 400 });
     }
 
     if (!purchase_date) {
-      return NextResponse.json({ error: 'Purchase date is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Pick a bill date.' }, { status: 400 });
     }
 
     if (!lines || !Array.isArray(lines) || lines.length === 0) {
-      return NextResponse.json({ error: 'Purchase must have at least one line item' }, { status: 400 });
+      return NextResponse.json({ error: 'Add at least 1 item to the bill.' }, { status: 400 });
     }
 
     // Format lines for RPC (preserving exact entered order)

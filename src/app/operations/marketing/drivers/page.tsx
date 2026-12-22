@@ -141,9 +141,7 @@ export default function DriversPage() {
                 }`}
               >
                 {status === "all"
-                  ? locale === "hi"
-                    ? "सभी"
-                    : "All"
+                  ? t("marketing.filterAll")
                   : t(`marketing.${status}`)}
               </button>
             ))}
@@ -169,9 +167,7 @@ export default function DriversPage() {
               </h3>
               <p className="text-xs text-stone-500 max-w-sm">
                 {search
-                  ? locale === "hi"
-                    ? `"${search}" से मेल खाता कोई ड्राइवर नहीं मिला। खोज रीसेट करने का प्रयास करें।`
-                    : `No drivers matched your search for "${search}". Try clearing your filters.`
+                  ? t("marketing.noSearchMatch", { query: search })
                   : t("marketing.directoryHelp")}
               </p>
             </div>
@@ -184,7 +180,7 @@ export default function DriversPage() {
                   setPage(1);
                 }}
               >
-                {locale === "hi" ? "खोज रीसेट करें" : "Clear Search"}
+                {t("marketing.clearSearch")}
               </Button>
             )}
           </div>
@@ -196,7 +192,7 @@ export default function DriversPage() {
                   <th className="py-3.5 px-4">{t("marketing.fields.name")}</th>
                   <th className="py-3.5 px-4">{t("marketing.fields.phone")}</th>
                   <th className="py-3.5 px-4">{t("marketing.fields.is_active")}</th>
-                  <th className="py-3.5 px-4 text-right">{locale === "hi" ? "कार्यवाही" : "Action"}</th>
+                  <th className="py-3.5 px-4 text-right">{t("marketing.actionLabel")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E7E2D8]/60 text-sm">
@@ -263,7 +259,7 @@ export default function DriversPage() {
                             size="sm"
                             className="gap-1 text-xs text-amber-800 hover:text-amber-900"
                           >
-                            <span>{locale === "hi" ? "प्रोफ़ाइल देखें" : "View Profile"}</span>
+                            <span>{t("marketing.viewProfile")}</span>
                             <ArrowRight className="h-3.5 w-3.5" />
                           </Button>
                         </Link>
@@ -282,9 +278,7 @@ export default function DriversPage() {
             <div>
               <span>
                 {t("marketing.page", { page, total: totalDrivers })} ·{" "}
-                {locale === "hi"
-                  ? `कुल ${totalPages} पृष्ठ`
-                  : `${totalPages} page(s)`}
+                {t("marketing.pagesCount", { count: totalPages })}
               </span>
             </div>
 
@@ -319,18 +313,16 @@ export default function DriversPage() {
         )}
       </Card>
 
-      {/* 5. AUTHORITATIVE INCENTIVE RATES SUMMARY CARD */}
+      {/* 5. INCENTIVE RATES SUMMARY CARD */}
       <Card className="border-[#E7E2D8] shadow-xs">
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E7E2D8]/80">
           <div>
             <CardTitle className="text-sm font-bold flex items-center gap-2">
               <Car className="h-4 w-4 text-amber-600" />
-              <span>{locale === "hi" ? "मान्य टैक्सी प्रोत्साहन दरें" : "Authoritative Taxi Incentive Rates"}</span>
+              <span>{t("marketing.ratesTitle")}</span>
             </CardTitle>
             <CardDescription className="text-xs text-stone-500">
-              {locale === "hi"
-                ? "वर्तमान में लागू प्रति वाहन आगमन प्रोत्साहन राशि"
-                : "Authoritative incentive amounts applied to taxi arrivals based on vehicle category"}
+              {t("marketing.ratesSubtitle")}
             </CardDescription>
           </div>
 
@@ -365,7 +357,7 @@ export default function DriversPage() {
                       {rate}
                     </span>
                     <span className="text-[11px] text-stone-400 font-semibold">
-                      {locale === "hi" ? "/ आगमन" : "/ visit"}
+                      {t("marketing.perVisit")}
                     </span>
                   </div>
                 </div>

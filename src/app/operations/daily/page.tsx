@@ -316,8 +316,8 @@ export default function DailyOperationsPage() {
         const lineVal =
           Number(m.total_value) > 0 ? Number(m.total_value) : qty * wac;
 
-        const localizedName = getLocalizedMasterName(item, locale) || item.name || 'Store Item';
-        const localizedUnit = getLocalizedMasterSymbol(item.unit, locale) || 'pcs';
+        const localizedName = getLocalizedMasterName(item, locale) || item.name || t('operations.daily.consumption.itemFallback');
+        const localizedUnit = getLocalizedMasterSymbol(item.unit, locale) || t('operations.uniforms.pcs');
 
         if (!consumptionMap[item.id]) {
           consumptionMap[item.id] = {
@@ -469,7 +469,7 @@ export default function DailyOperationsPage() {
             onClick={loadAllDailyOperations}
             disabled={loading}
             className="h-8.5 px-2.5 cursor-pointer"
-            title="Refresh"
+            title={t('operations.daily.refresh')}
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </Button>
@@ -655,7 +655,7 @@ export default function DailyOperationsPage() {
                     </span>
                     {isUnmapped && (
                       <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-amber-200/60 text-amber-800">
-                        {locale === 'hi' ? 'अवर्गीकृत' : 'Unmapped'}
+                        {t('operations.daily.gate.unmapped')}
                       </span>
                     )}
                     <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-md bg-white border border-stone-200 text-xs font-black text-amber-700 min-w-[20px]">
@@ -813,12 +813,8 @@ export default function DailyOperationsPage() {
               <div className="flex items-center gap-1 text-stone-400">
                 <span className="text-[11px]">
                   {isCalendarExpanded
-                    ? locale === 'hi'
-                      ? 'छुपाएं'
-                      : 'Hide'
-                    : locale === 'hi'
-                    ? 'देखें'
-                    : 'Show'}
+                    ? t('operations.daily.petpooja.hide')
+                    : t('operations.daily.petpooja.show')}
                 </span>
                 {isCalendarExpanded ? (
                   <ChevronUp className="h-4 w-4" />

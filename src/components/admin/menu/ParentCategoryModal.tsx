@@ -71,7 +71,7 @@ export function ParentCategoryModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Please provide a Parent Category name.');
+      setError('Enter a parent category name.');
       return;
     }
 
@@ -100,7 +100,7 @@ export function ParentCategoryModal({
 
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || 'Failed to save Parent Category.');
+        throw new Error(json.error || 'Could not save parent category.');
       }
 
       onSuccess();
@@ -121,7 +121,7 @@ export function ParentCategoryModal({
               {parentCategory ? 'Edit Parent Category' : 'New Parent Category'}
             </h3>
             <p className="text-[11px] text-stone-500 mt-0.5">
-              Top-level reporting & operational group
+              Top-level group for reports & menu
             </p>
           </div>
           <button
@@ -148,13 +148,13 @@ export function ParentCategoryModal({
             englishLabel="Parent Category Name (English)"
             hindiLabel="Parent Category Name (Hindi)"
             placeholderEnglish="e.g. Rajasthani, Beverages, Indian"
-            placeholderHindi="उदा. राजस्थानी, बेवरेज, भारतीय भोजन"
+            placeholderHindi="जैसे राजस्थानी, ड्रिंक्स, इंडियन"
             required
           />
 
           <div>
             <label className="block text-xs font-semibold text-stone-700 mb-1">
-              Reporting & Chart Colour
+              Chart Colour
             </label>
             <div className="flex items-center gap-2 mb-2">
               <div
@@ -213,7 +213,7 @@ export function ParentCategoryModal({
                   onChange={(e) => setIsActive(e.target.checked)}
                   className="rounded text-amber-600 focus:ring-amber-500 h-4 w-4"
                 />
-                <span>Active Status</span>
+                <span>Active</span>
               </label>
             </div>
           </div>

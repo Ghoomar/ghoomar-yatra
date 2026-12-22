@@ -209,7 +209,7 @@ function RecipesContent() {
   const handleQuickAddPrep = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickPrepName.trim()) {
-      setQuickPrepError(locale === 'hi' ? 'रेसिपी का नाम आवश्यक है' : 'Recipe name is required');
+      setQuickPrepError(locale === 'hi' ? 'रेसिपी का नाम लिखें।' : 'Enter a recipe name.');
       return;
     }
 
@@ -405,7 +405,7 @@ function RecipesContent() {
               {t('sops.recipes.title')}
             </h1>
             <Badge variant="outline" className="font-mono text-xs text-stone-600 bg-stone-50">
-              {recipes.length} {locale === 'hi' ? 'रेसिपी' : 'Formulations'}
+              {recipes.length} {locale === 'hi' ? 'रेसिपी' : 'Recipes'}
             </Badge>
           </div>
           <p className="text-sm text-stone-500 mt-1">
@@ -491,7 +491,7 @@ function RecipesContent() {
       >
         {[
           { key: 'FINAL_DISH', label: t('sops.recipes.finalDishes') },
-          { key: 'PREPARATION', label: locale === 'hi' ? 'पूर्व-तैयारियां (YM)' : 'Preparations (YM)' },
+          { key: 'PREPARATION', label: locale === 'hi' ? 'बेस तैयारी (YM)' : 'Base Prep (YM)' },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -540,7 +540,7 @@ function RecipesContent() {
             value={statusFilter}
             onChange={setStatusFilter}
             options={[
-              { value: 'ALL', label: locale === 'hi' ? 'सभी स्थितियां' : 'All Statuses' },
+              { value: 'ALL', label: locale === 'hi' ? 'सभी स्टेटस' : 'All Statuses' },
               { value: 'COSTED_ELIGIBLE', label: t('sops.statuses.COSTED_ELIGIBLE') },
               { value: 'UNCOSTED', label: t('sops.statuses.UNCOSTED') },
               { value: 'COSTING_INCOMPLETE', label: t('sops.statuses.COSTING_INCOMPLETE') },
@@ -555,15 +555,15 @@ function RecipesContent() {
           {loading ? (
             <div className="p-12 text-center text-stone-500 flex flex-col items-center gap-2">
               <RefreshCw className="h-6 w-6 animate-spin text-amber-600" />
-              <span>{locale === 'hi' ? 'रेसिपी लोड हो रही हैं...' : 'Loading formulations...'}</span>
+              <span>{locale === 'hi' ? 'रेसिपी लोड हो रही हैं...' : 'Loading recipes...'}</span>
             </div>
           ) : error ? (
             <div className="p-8 text-center text-rose-600 bg-rose-50/50 rounded-xl m-4 border border-rose-200">
               <AlertTriangle className="h-6 w-6 mx-auto mb-2 text-rose-500" />
-              <p className="font-semibold">{locale === 'hi' ? 'त्रुटि हुई' : 'Error loading recipes'}</p>
+              <p className="font-semibold">{locale === 'hi' ? 'रेसिपी लोड नहीं हुईं' : 'Could not load recipes'}</p>
               <p className="text-xs text-rose-700 mt-1">{error}</p>
               <Button variant="outline" size="sm" onClick={fetchRecipes} className="mt-4">
-                {locale === 'hi' ? 'पुनः प्रयास करें' : 'Try Again'}
+                {locale === 'hi' ? 'दोबारा कोशिश करें' : 'Try Again'}
               </Button>
             </div>
           ) : filteredRecipes.length === 0 ? (
@@ -780,10 +780,10 @@ function RecipesContent() {
                 isCustomHindi={isQuickCustomHindi}
                 onCustomHindiChange={setIsQuickCustomHindi}
                 entityType="recipe"
-                englishLabel={locale === 'hi' ? 'रेसिपी का नाम (अंग्रेज़ी) *' : 'Recipe Name (English) *'}
-                hindiLabel={locale === 'hi' ? 'रेसिपी का नाम (हिंदी) - वैकल्पिक' : 'Recipe Name (Hindi) — Optional'}
+                englishLabel={locale === 'hi' ? 'रेसिपी का नाम (English) *' : 'Recipe Name (English) *'}
+                hindiLabel={locale === 'hi' ? 'रेसिपी का नाम (हिंदी) - छोड़ सकते हैं' : 'Recipe Name (Hindi) — Optional'}
                 placeholderEnglish="e.g. Tomato Gravy Base"
-                placeholderHindi="उदा. टमाटर ग्रेवी बेस"
+                placeholderHindi="जैसे टमाटर ग्रेवी बेस"
                 required
               />
 
@@ -791,7 +791,7 @@ function RecipesContent() {
                 <Badge variant="info" className="text-[10px]">
                   {t('sops.recipes.preparations')}
                 </Badge>
-                <span>{locale === 'hi' ? 'श्रेणी स्वतः बेस तैयारी (PREPARATION) पर सेट होगी' : 'Category automatically set to Base Preparation'}</span>
+                <span>{locale === 'hi' ? 'यह अपने आप बेस तैयारी में जुड़ेगी' : 'Saved as a Base Prep'}</span>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -809,7 +809,7 @@ function RecipesContent() {
                   disabled={quickPrepCreating || !quickPrepName.trim()}
                   className="bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
                 >
-                  {quickPrepCreating ? (locale === 'hi' ? 'सहेजा जा रहा है...' : 'Creating...') : (locale === 'hi' ? 'तैयारी बनाएं' : 'Create Preparation')}
+                  {quickPrepCreating ? (locale === 'hi' ? 'सेव हो रहा है...' : 'Creating...') : (locale === 'hi' ? 'बेस तैयारी बनाएं' : 'Create Base Prep')}
                 </Button>
               </div>
             </form>
@@ -849,10 +849,10 @@ function RecipesContent() {
                 isCustomHindi={isCustomHindi}
                 onCustomHindiChange={setIsCustomHindi}
                 entityType="recipe"
-                englishLabel={locale === 'hi' ? 'रेसिपी का नाम (अंग्रेज़ी)' : 'Recipe Name (English)'}
+                englishLabel={locale === 'hi' ? 'रेसिपी का नाम (English)' : 'Recipe Name (English)'}
                 hindiLabel={locale === 'hi' ? 'रेसिपी का नाम (हिंदी)' : 'Recipe Name (Hindi)'}
                 placeholderEnglish="e.g. Makhani Gravy Base"
-                placeholderHindi="उदा. मखनी ग्रेवी बेस"
+                placeholderHindi="जैसे मखनी ग्रेवी बेस"
                 required
               />
 
@@ -950,7 +950,7 @@ function RecipesContent() {
                   <div className="max-h-36 overflow-y-auto border border-[#E7E2D8] rounded bg-white divide-y divide-[#E7E2D8] text-xs">
                     {groupsLoading ? (
                       <p className="p-2 text-stone-400 italic">
-                        {locale === 'hi' ? 'सामग्री लोड हो रही है...' : 'Loading food raw materials...'}
+                        {locale === 'hi' ? 'सामान लोड हो रहा है...' : 'Loading ingredients...'}
                       </p>
                     ) : matchingFoodGroups.length === 0 ? (
                       <p className="p-2 text-stone-400 italic">No food raw materials matched.</p>

@@ -15,7 +15,7 @@ async function verifyAdminCaller(request: Request) {
     return {
       authorized: false as const,
       status: 401,
-      error: 'Authentication required. Please log in.',
+      error: 'Please sign in to continue.',
     };
   }
 
@@ -29,7 +29,7 @@ async function verifyAdminCaller(request: Request) {
     return {
       authorized: false as const,
       status: 403,
-      error: 'Access denied. Account is inactive or unverified.',
+      error: 'Your account is inactive.',
     };
   }
 
@@ -47,7 +47,7 @@ async function verifyAdminCaller(request: Request) {
     return {
       authorized: false as const,
       status: 403,
-      error: 'Access denied. System Administrator privilege required.',
+      error: 'Admin access required.',
     };
   }
 
@@ -65,11 +65,11 @@ export async function POST(request: Request) {
     const { eventId, newPrefix } = body;
 
     if (!eventId || typeof eventId !== 'string') {
-      return NextResponse.json({ error: 'Valid eventId is required.' }, { status: 400 });
+      return NextResponse.json({ error: 'Please select a valid vehicle entry.' }, { status: 400 });
     }
 
     if (!newPrefix || typeof newPrefix !== 'string' || !newPrefix.trim()) {
-      return NextResponse.json({ error: 'Valid newPrefix is required.' }, { status: 400 });
+      return NextResponse.json({ error: 'Please enter a valid RTO code.' }, { status: 400 });
     }
 
     const cleanNewPrefix = newPrefix.trim().toUpperCase();
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       .single();
 
     if (fetchErr || !existingEvent) {
-      return NextResponse.json({ error: 'Gate vehicle event not found.' }, { status: 404 });
+      return NextResponse.json({ error: 'Vehicle entry not found.' }, { status: 404 });
     }
 
     const oldPrefix = existingEvent.vehicle_prefix;
@@ -118,7 +118,7 @@ export async function POST(request: Request) {
   } catch (err: any) {
     console.error('Error in correct-prefix route:', err);
     return NextResponse.json(
-      { error: err.message || 'Failed to correct vehicle prefix.' },
+      { error: err.message || 'Could not update the RTO code.' },
       { status: 500 }
     );
   }

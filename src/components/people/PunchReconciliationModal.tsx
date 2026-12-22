@@ -177,7 +177,7 @@ export function PunchReconciliationModal({
         { cache: 'no-store' }
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load reconciliation workbench.');
+      if (!res.ok) throw new Error(data.error || 'Could not load punches.');
 
       setBasePunches(data.punches || []);
       const attMap: Record<string, any> = {};
@@ -447,7 +447,7 @@ export function PunchReconciliationModal({
   const handleStageManualAdd = (colDate: string) => {
     const parsed = parsePunchTimeToken(addTimeStr);
     if (!parsed) {
-      setError('Invalid punch time');
+      setError(t('people.attendance.reconcile.invalidTime'));
       return;
     }
     const physicalDate = addNextMorning ? addCalendarDaysIso(colDate, 1) : colDate;
@@ -467,7 +467,7 @@ export function PunchReconciliationModal({
   const handleStageEditTime = (punch: PunchEventRecord) => {
     const parsed = parsePunchTimeToken(editTimeStr);
     if (!parsed) {
-      setError('Invalid punch time');
+      setError(t('people.attendance.reconcile.invalidTime'));
       return;
     }
     const colDate = String(punch.effective_business_date).slice(0, 10);
@@ -592,7 +592,7 @@ export function PunchReconciliationModal({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to save reconciliation.');
+        throw new Error(data.error || 'Could not save changes.');
       }
 
       onSaved({
@@ -682,7 +682,7 @@ export function PunchReconciliationModal({
                 {labelTitle}
               </div>
               <div className="text-[11px] font-mono text-stone-500">
-                {formatShortCalendarDate(colDate, shortLocale)} · {colDate}
+                {colDate}
               </div>
             </div>
             <div className="text-right">
@@ -1240,12 +1240,13 @@ export function PunchReconciliationModal({
                   <div className="grid grid-cols-3 gap-1.5 lg:hidden">
                     {(['prev', 'curr', 'next'] as const).map((tabKey) => {
                       const dVal = tabKey === 'prev' ? prevDate : tabKey === 'curr' ? modalDate : nextDate;
+                      const dLabel = formatShortCalendarDate(dVal, shortLocale);
                       const lbl =
                         tabKey === 'prev'
-                          ? t('people.attendance.reconcile.yesterdayCol')
+                          ? t('people.attendance.reconcile.yesterdayCol', { date: dLabel })
                           : tabKey === 'curr'
-                          ? t('people.attendance.reconcile.selectedCol')
-                          : t('people.attendance.reconcile.tomorrowCol');
+                          ? t('people.attendance.reconcile.selectedCol', { date: dLabel })
+                          : t('people.attendance.reconcile.tomorrowCol', { date: dLabel });
                       return (
                         <button
                           key={tabKey}
@@ -1258,9 +1259,6 @@ export function PunchReconciliationModal({
                           }`}
                         >
                           <div className="truncate">{lbl}</div>
-                          <div className="text-[10px] font-mono opacity-85">
-                            {formatShortCalendarDate(dVal, shortLocale)}
-                          </div>
                         </button>
                       );
                     })}
@@ -1268,17 +1266,17 @@ export function PunchReconciliationModal({
 
                   {/* Desktop 3-Column Timeline + Mobile Selected Column */}
                   <div className="hidden lg:grid lg:grid-cols-3 gap-3">
-                    {renderDayColumn(prevDate, t('people.attendance.reconcile.yesterdayCol'), false)}
-                    {renderDayColumn(modalDate, t('people.attendance.reconcile.selectedCol'), true)}
-                    {renderDayColumn(nextDate, t('people.attendance.reconcile.tomorrowCol'), false)}
+                    {renderDayColumn(prevDate, t('people.attendance.reconcile.yesterdayCol', { date: formatShortCalendarDate(prevDate, shortLocale) }), false)}
+                    {renderDayColumn(modalDate, t('people.attendance.reconcile.selectedCol', { date: formatShortCalendarDate(modalDate, shortLocale) }), true)}
+                    {renderDayColumn(nextDate, t('people.attendance.reconcile.tomorrowCol', { date: formatShortCalendarDate(nextDate, shortLocale) }), false)}
                   </div>
                   <div className="lg:hidden">
                     {mobileDayFocus === 'prev' &&
-                      renderDayColumn(prevDate, t('people.attendance.reconcile.yesterdayCol'), false)}
+                      renderDayColumn(prevDate, t('people.attendance.reconcile.yesterdayCol', { date: formatShortCalendarDate(prevDate, shortLocale) }), false)}
                     {mobileDayFocus === 'curr' &&
-                      renderDayColumn(modalDate, t('people.attendance.reconcile.selectedCol'), true)}
+                      renderDayColumn(modalDate, t('people.attendance.reconcile.selectedCol', { date: formatShortCalendarDate(modalDate, shortLocale) }), true)}
                     {mobileDayFocus === 'next' &&
-                      renderDayColumn(nextDate, t('people.attendance.reconcile.tomorrowCol'), false)}
+                      renderDayColumn(nextDate, t('people.attendance.reconcile.tomorrowCol', { date: formatShortCalendarDate(nextDate, shortLocale) }), false)}
                   </div>
                 </div>
               )}

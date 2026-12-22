@@ -83,15 +83,15 @@ export interface DependencyCheckResponse {
 }
 
 export const LOCATION_TYPES = [
-  { value: 'central_store', labelEn: 'Central Store Room', labelHi: 'सेंट्रल स्टोर रूम' },
-  { value: 'kitchen_section', labelEn: 'Kitchen Production Area', labelHi: 'किचन प्रोडक्शन एरिया' },
-  { value: 'service_bar', labelEn: 'Beverage Counter / Bar', labelHi: 'बेवरेज काउंटर' },
-  { value: 'stall_counter', labelEn: 'Snacks Stall / Counter', labelHi: 'स्नैक्स स्टॉल / काउंटर' },
+  { value: 'central_store', labelEn: 'Central Store', labelHi: 'मेन स्टोर' },
+  { value: 'kitchen_section', labelEn: 'Kitchen Section', labelHi: 'किचन सेक्शन' },
+  { value: 'service_bar', labelEn: 'Beverage Counter', labelHi: 'ड्रिंक्स काउंटर' },
+  { value: 'stall_counter', labelEn: 'Snacks Stall', labelHi: 'स्नैक्स स्टॉल' },
   { value: 'dining_hall', labelEn: 'Dining Hall', labelHi: 'डाइनिंग हॉल' },
-  { value: 'customer_fridge', labelEn: 'Customer Display Fridge', labelHi: 'कस्टमर फ्रिज' },
-  { value: 'activity_area', labelEn: 'Entertainment / Activity Area', labelHi: 'एक्टिविटी / मनोरंजन क्षेत्र' },
-  { value: 'restroom', labelEn: 'Restroom / Washroom', labelHi: 'शौचालय' },
-  { value: 'general_storage', labelEn: 'General Storage', labelHi: 'सामान्य स्टोरेज' },
+  { value: 'customer_fridge', labelEn: 'Customer Fridge', labelHi: 'कस्टमर फ्रिज' },
+  { value: 'activity_area', labelEn: 'Activity Area', labelHi: 'एक्टिविटी एरिया' },
+  { value: 'restroom', labelEn: 'Washroom', labelHi: 'वॉशरूम' },
+  { value: 'general_storage', labelEn: 'General Store', labelHi: 'अन्य स्टोर' },
 ];
 
 interface LocationModalProps {
@@ -701,7 +701,7 @@ export function LocationModal({ isOpen, onClose, departments = [], onUpdated }: 
         {/* Footer */}
         <div className="px-6 py-3 border-t border-stone-200 flex justify-end bg-stone-50">
           <Button variant="secondary" size="sm" onClick={onClose}>
-            {locale === 'hi' ? 'पूर्ण' : 'Done'}
+            {locale === 'hi' ? 'हो गया' : 'Done'}
           </Button>
         </div>
       </div>
@@ -787,7 +787,7 @@ export function LocationModal({ isOpen, onClose, departments = [], onUpdated }: 
                       <div className="border border-stone-200 rounded-xl overflow-hidden">
                         <div className="px-3 py-2 bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold flex items-center justify-between text-[11px]">
                           <span>
-                            {locale === 'hi' ? 'प्रभावित सामग्री और वर्तमान स्टॉक' : 'Affected Items & Balances'} (
+                            {locale === 'hi' ? 'यहाँ का बचा स्टॉक' : 'Stock at this Location'} (
                             {dependencyData.currentStock.items.length})
                           </span>
                         </div>
@@ -836,7 +836,7 @@ export function LocationModal({ isOpen, onClose, departments = [], onUpdated }: 
                         {/* Breakdown */}
                         <div className="border border-stone-200 rounded-xl overflow-hidden divide-y divide-stone-100 text-[11px]">
                           <div className="px-3 py-2 bg-stone-50 text-stone-700 font-semibold">
-                            {locale === 'hi' ? 'ऐतिहासिक संदर्भ सारांश' : 'Historical Reference Breakdown'}
+                            {locale === 'hi' ? 'पुराने रिकॉर्ड' : 'Past Records'}
                           </div>
                           <div className="px-3 py-1.5 flex justify-between">
                             <span className="text-stone-600">

@@ -125,13 +125,13 @@ export function AssetDetailModal({
     e.preventDefault();
     if (!transferFromLoc || !transferToLoc || transferQty <= 0) return;
     if (transferFromLoc === transferToLoc) {
-      setMessage({ type: 'error', text: 'Source and destination locations cannot be identical.' });
+      setMessage({ type: 'error', text: 'From and To locations must be different.' });
       return;
     }
 
     const srcStock = asset.location_stocks?.find((ls: any) => ls.location_id === transferFromLoc)?.quantity || 0;
     if (Number(srcStock) < transferQty) {
-      setMessage({ type: 'error', text: `Insufficient stock in source location! Only ${srcStock} available.` });
+      setMessage({ type: 'error', text: `Not enough stock here. Only ${srcStock} available.` });
       return;
     }
 
@@ -154,14 +154,14 @@ export function AssetDetailModal({
 
       if (error) throw error;
 
-      setMessage({ type: 'success', text: `Successfully transferred ${transferQty} pcs.` });
+      setMessage({ type: 'success', text: `Moved ${transferQty} pcs.` });
       setTransferQty(1);
       setTransferNotes('');
       onRefresh();
       loadAssetHistory();
       setActiveTab('overview');
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Error executing transfer.' });
+      setMessage({ type: 'error', text: err.message || 'Could not move asset.' });
     } finally {
       setSaving(false);
     }
@@ -172,24 +172,24 @@ export function AssetDetailModal({
     if (actionQty <= 0) return;
 
     if (actionType !== 'repair' && !actionLoc) {
-      setMessage({ type: 'error', text: 'Please select the location of the affected asset.' });
+      setMessage({ type: 'error', text: 'Select the location where this asset is.' });
       return;
     }
 
     if (actionType === 'repair' && !actionLoc) {
-      setMessage({ type: 'error', text: 'Please select destination location where repaired asset is being placed.' });
+      setMessage({ type: 'error', text: 'Select where the repaired asset is placed.' });
       return;
     }
 
     if (actionType !== 'repair') {
       const srcStock = asset.location_stocks?.find((ls: any) => ls.location_id === actionLoc)?.quantity || 0;
       if (Number(srcStock) < actionQty) {
-        setMessage({ type: 'error', text: `Insufficient stock in selected location! Only ${srcStock} available.` });
+        setMessage({ type: 'error', text: `Not enough stock here. Only ${srcStock} available.` });
         return;
       }
     } else {
       if (brokenQty < actionQty) {
-        setMessage({ type: 'error', text: `Cannot repair ${actionQty} pcs! Only ${brokenQty} pcs currently marked broken.` });
+        setMessage({ type: 'error', text: `Only ${brokenQty} pcs are marked broken.` });
         return;
       }
     }
@@ -249,7 +249,7 @@ export function AssetDetailModal({
 
       setMessage({
         type: 'success',
-        text: `Successfully recorded ${actionType} (${actionQty} pcs).`,
+        text: `Saved ${actionType} (${actionQty} pcs).`,
       });
       setActionQty(1);
       setActionNotes('');
@@ -257,7 +257,7 @@ export function AssetDetailModal({
       loadAssetHistory();
       setActiveTab('overview');
     } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Error recording asset status.' });
+      setMessage({ type: 'error', text: err.message || 'Could not save asset status.' });
     } finally {
       setSaving(false);
     }

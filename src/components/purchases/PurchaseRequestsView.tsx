@@ -133,10 +133,10 @@ export function PurchaseRequestsView({
         onRefresh();
         showToast('success', t('purchases.requestBuiltSuccess') || 'Successfully created purchase request from Smart Suggestions!');
       } else {
-        showToast('error', data.error || 'Failed to create request');
+        showToast('error', data.error || 'Could not create request.');
       }
     } catch (err: any) {
-      showToast('error', err.message || 'Failed to build request');
+      showToast('error', err.message || 'Could not create request.');
     } finally {
       setBuildingRequest(false);
     }
@@ -235,7 +235,7 @@ export function PurchaseRequestsView({
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || 'Failed to process approver action');
+        throw new Error(errJson.error || 'Could not save action.');
       }
 
       // Reset action drawer

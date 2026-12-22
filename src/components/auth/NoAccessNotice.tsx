@@ -27,12 +27,12 @@ export function NoAccessNotice({ roleName }: { roleName: string }) {
         </div>
         <div className="space-y-2">
           <h2 className="text-xl font-bold text-stone-900">
-            {locale === 'hi' ? 'कोई अधिकृत मॉड्यूल उपलब्ध नहीं है' : 'No Authorized Modules Available'}
+            {locale === 'hi' ? 'कोई पेज खुला नहीं है' : 'No Access Assigned'}
           </h2>
           <p className="text-xs text-stone-600 leading-relaxed">
             {locale === 'hi'
-              ? `आपके खाते को '${roleName}' रोल सौंपा गया है, लेकिन किसी भी मॉड्यूल की अनुमति सक्रिय नहीं है। कृपया सिस्टम प्रशासक से संपर्क करें।`
-              : `Your account is assigned the '${roleName}' role, but no accessible module permissions are currently granted. Please contact a system administrator to configure page access.`}
+              ? `आपके रोल '${roleName}' के लिए अभी कोई पेज चालू नहीं है। एडमिन से कहें कि एक्सेस दें।`
+              : `Your role ('${roleName}') does not have access to any pages yet. Ask your admin to turn on access.`}
           </p>
         </div>
         <div className="pt-4 border-t border-stone-100">
@@ -43,7 +43,7 @@ export function NoAccessNotice({ roleName }: { roleName: string }) {
             className="gap-2 mx-auto text-stone-700 border-stone-300 hover:bg-stone-50"
           >
             <LogOut className="h-4 w-4 text-stone-500" />
-            {locale === 'hi' ? 'लॉग आउट करें' : 'Sign Out'}
+            {locale === 'hi' ? 'लॉग आउट' : 'Log Out'}
           </Button>
         </div>
       </div>

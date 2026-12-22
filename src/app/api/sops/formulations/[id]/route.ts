@@ -11,7 +11,7 @@ export async function GET(
   try {
     const { id } = await params;
     if (!id) {
-      return NextResponse.json({ error: 'Formulation ID is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Recipe ID is required' }, { status: 400 });
     }
 
     const caller = await resolveCallerAuth(request);
@@ -50,7 +50,7 @@ export async function GET(
 
     if (formErr) throw formErr;
     if (!formulation) {
-      return NextResponse.json({ error: 'Formulation not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Recipe not found' }, { status: 404 });
     }
 
     // Costing snapshot
@@ -93,7 +93,7 @@ export async function PUT(
   try {
     const { id } = await params;
     if (!id) {
-      return NextResponse.json({ error: 'Formulation ID is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Recipe ID is required' }, { status: 400 });
     }
 
     const caller = await resolveCallerAuth(request);

@@ -777,8 +777,8 @@ export function PurchaseModal({
       if (groupAliasList.some((al) => al.trim().toLowerCase() === cleanBrand.toLowerCase())) {
         setErrorMessage(
           locale === 'hi'
-            ? `"${cleanBrand}" पहले से एक उपनाम/पहचान शब्द के रूप में जुड़ा है; इसे नया ब्रांड नहीं बनाया जा सकता।`
-            : `"${cleanBrand}" is already registered as an alias/variant spelling and cannot be added as a separate brand.`
+            ? `"${cleanBrand}" पहले से दूसरे नाम के रूप में जुड़ा है; इसे नया ब्रांड नहीं बना सकते।`
+            : `"${cleanBrand}" is already saved as another name for this item. Pick it instead of adding a new brand.`
         );
         setShowAddBrandModal(false);
         return;

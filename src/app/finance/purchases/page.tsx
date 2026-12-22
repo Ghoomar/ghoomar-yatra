@@ -401,7 +401,7 @@ function PurchasesContent() {
       loadData();
     } catch (err: any) {
       console.error('Error cancelling invoice:', err);
-      alert('Failed to cancel invoice: ' + err.message);
+      alert(locale === 'hi' ? 'बिल रद्द नहीं हुआ: ' + err.message : 'Could not cancel bill: ' + err.message);
     } finally {
       setCancellingLoading(false);
     }
@@ -434,7 +434,7 @@ function PurchasesContent() {
       loadData();
     } catch (err: any) {
       console.error('Error deleting purchase invoice:', err);
-      alert(err.message || 'Failed to delete purchase invoice');
+      alert(err.message || (locale === 'hi' ? 'बिल हट नहीं पाया।' : 'Could not delete bill.'));
     } finally {
       setDeleteInvoiceLoading(false);
     }
@@ -476,11 +476,13 @@ function PurchasesContent() {
 
       setMessage({
         type: 'success',
-        text: `Vendor "${vendorSummary.vendor_name}" has been marked as ${newStatus ? 'Active' : 'Inactive'}.`,
+        text: locale === 'hi'
+          ? `"${vendorSummary.vendor_name}" अब ${newStatus ? 'चालू' : 'बंद'} है।`
+          : `"${vendorSummary.vendor_name}" is now ${newStatus ? 'Active' : 'Inactive'}.`,
       });
       loadData();
     } catch (err: any) {
-      setMessage({ type: 'error', text: 'Failed to update status: ' + err.message });
+      setMessage({ type: 'error', text: (locale === 'hi' ? 'स्टेटस नहीं बदला: ' : 'Could not update status: ') + err.message });
     }
   };
 
@@ -518,7 +520,7 @@ function PurchasesContent() {
       }
     } catch (err: any) {
       console.error(err);
-      setCannotDeleteReason('Unable to verify transaction history: ' + err.message);
+      setCannotDeleteReason((locale === 'hi' ? 'पुराना हिसाब चेक नहीं हो सका: ' : 'Could not check past bills: ') + err.message);
     } finally {
       setDeleteChecking(false);
     }
@@ -539,12 +541,14 @@ function PurchasesContent() {
 
       setMessage({
         type: 'success',
-        text: `Vendor "${deleteModalVendor.vendor_name}" was permanently removed.`,
+        text: locale === 'hi'
+          ? `"${deleteModalVendor.vendor_name}" हट गया।`
+          : `"${deleteModalVendor.vendor_name}" deleted.`,
       });
       setDeleteModalVendor(null);
       loadData();
     } catch (err: any) {
-      setMessage({ type: 'error', text: 'Failed to delete vendor: ' + err.message });
+      setMessage({ type: 'error', text: (locale === 'hi' ? 'वेंडर हट नहीं पाया: ' : 'Could not delete vendor: ') + err.message });
     }
   };
 
@@ -624,7 +628,7 @@ function PurchasesContent() {
       loadData();
     } catch (err: any) {
       console.error(err);
-      setMessage({ type: 'error', text: err.message || 'Failed to record payment.' });
+      setMessage({ type: 'error', text: err.message || (locale === 'hi' ? 'पेमेंट सेव नहीं हुई।' : 'Could not save payment.') });
     } finally {
       setPaymentSaving(false);
     }

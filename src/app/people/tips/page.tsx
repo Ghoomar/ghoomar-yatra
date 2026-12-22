@@ -7,7 +7,7 @@ import { DatePicker } from '@/components/ui/DatePicker';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { createClient } from '@/lib/supabase/client';
 import { formatINR, getTodayBusinessDate } from '@/lib/utils';
-import { Sparkles, RefreshCw, CheckCircle, AlertCircle, HeartHandshake } from 'lucide-react';
+import { Sparkles, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 
@@ -127,14 +127,6 @@ export default function TipsPage() {
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </Button>
         </div>
-      </div>
-
-      {/* Accounting Notice Badge */}
-      <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl flex items-center gap-2.5 text-xs text-amber-900">
-        <HeartHandshake className="h-4 w-4 text-amber-700 shrink-0" />
-        <span>
-          <strong>{t('people.tips.accountingNoticeBold')}</strong> {t('people.tips.accountingNotice')}
-        </span>
       </div>
 
       {message && (
@@ -258,7 +250,7 @@ export default function TipsPage() {
                         <td className="py-2.5 px-3 font-semibold text-stone-900">
                           {tItem.employee?.name || (tItem.department ? getLocalizedMasterName(tItem.department, locale) : t('people.tips.generalPool'))}
                         </td>
-                        <td className="py-2.5 px-3 text-stone-600">{tItem.source || 'Dining'}</td>
+                        <td className="py-2.5 px-3 text-stone-600">{tItem.source || t('people.tips.defaultSource')}</td>
                         <td className="py-2.5 px-3 text-right font-bold text-emerald-700">
                           {formatINR(Number(tItem.amount))}
                         </td>

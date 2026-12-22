@@ -142,7 +142,7 @@ export function SalaryPaymentModal({
               <div>
                 <h3 className="font-semibold text-stone-900 text-base">{record.employee_name}</h3>
                 <p className="text-xs text-stone-500">
-                  {locale === 'hi' ? (record.department_name_hi || record.department_name || 'सामान्य') : (record.department_name || 'General')} • {locale === 'hi' ? (record.role_name_hi || record.role_name || 'स्टाफ') : (record.role_name || 'Staff')} {record.employee_code && `(${record.employee_code})`}
+                  {locale === 'hi' ? (record.department_name_hi || record.department_name || t('people.employees.unassigned')) : (record.department_name || t('people.employees.unassigned'))} • {locale === 'hi' ? (record.role_name_hi || record.role_name || t('people.employees.staff')) : (record.role_name || t('people.employees.staff'))} {record.employee_code && `(${record.employee_code})`}
                 </p>
               </div>
               <div className="text-right">
@@ -150,7 +150,7 @@ export function SalaryPaymentModal({
                   {record.salary_month}
                 </span>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  {locale === 'hi' ? `मासिक पगार: ${formatINR(record.monthly_salary)}` : `Salary: ${formatINR(record.monthly_salary)}/mo`}
+                  {t('people.paymentModal.monthlySalaryLabel', { amount: formatINR(record.monthly_salary) })}
                 </p>
               </div>
             </div>
@@ -268,7 +268,7 @@ export function SalaryPaymentModal({
               </label>
               <input
                 type="text"
-                placeholder={locale === 'hi' ? 'उदा. यूपीआई/यूटीआर नंबर या चेक #00129' : 'e.g. UTR-98213892 or Chq #00129'}
+                placeholder={t('people.paymentModal.referencePlaceholder')}
                 value={referenceNumber}
                 onChange={(e) => setReferenceNumber(e.target.value)}
                 className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
@@ -281,7 +281,7 @@ export function SalaryPaymentModal({
               </label>
               <textarea
                 rows={2}
-                placeholder={locale === 'hi' ? 'भुगतान से संबंधित वैकल्पिक विवरण...' : 'Optional notes or remarks regarding this payout...'}
+                placeholder={t('people.paymentModal.notesPlaceholder')}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"

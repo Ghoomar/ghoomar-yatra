@@ -183,7 +183,7 @@ export async function POST(request: NextRequest) {
       }
 
       if (period.status === 'closed') {
-        return NextResponse.json({ error: 'Cannot edit a closed period. Historical record is locked.' }, { status: 400 });
+        return NextResponse.json({ error: 'This month is locked. Unlock it first to make changes.' }, { status: 400 });
       }
 
       const updatedManualDeductions =
@@ -310,7 +310,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         closedCount,
-        message: `Successfully closed ${closedCount} salary period(s).`,
+        message: `Locked ${closedCount} salary record(s).`,
       });
     }
 
@@ -339,7 +339,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         reopenedCount: (reopened || []).length,
-        message: `Reopened ${(reopened || []).length} salary period(s).`,
+        message: `Unlocked ${(reopened || []).length} salary record(s).`,
       });
     }
 

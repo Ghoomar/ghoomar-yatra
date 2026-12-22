@@ -754,7 +754,9 @@ export function SalesForecastView() {
                   disabled={submittingContext}
                   className="bg-amber-600 hover:bg-amber-700 text-white"
                 >
-                  {submittingContext ? 'Saving...' : (t('common.save') || 'Save Forecast Context')}
+                  {submittingContext
+                    ? (locale === 'hi' ? 'सेव हो रहा है...' : 'Saving...')
+                    : (t('common.save') || 'Save')}
                 </Button>
               </div>
             </form>
@@ -786,21 +788,29 @@ export function SalesForecastView() {
 
             <div className="p-5 space-y-4 text-xs text-stone-600 leading-relaxed">
               <p>
-                <strong>Ghoomar Yatra's Self-Learning Forecasting Engine</strong> maintains two completely independent prediction models:
+                {locale === 'hi'
+                  ? 'यह अनुमान पिछले ऑर्डर और बुक किए गए ग्रुप को देखकर 2 चीज़ें बताता है:'
+                  : 'This forecast predicts 2 separate numbers from past sales and planned groups:'}
               </p>
               <ul className="list-disc pl-5 space-y-1.5">
                 <li>
-                  <strong className="text-stone-900">Quantity Track:</strong> Learns physical plate, portion, and beverage volumes. Evaluates tracking signals and rolling WAPE on units. Powers kitchen prep and BOM raw material ordering.
+                  <strong className="text-stone-900">{locale === 'hi' ? 'अनुमानित प्लेटें:' : 'Dish Count:'}</strong>{' '}
+                  {locale === 'hi'
+                    ? 'किचन की तैयारी और सामान ऑर्डर के लिए कितनी प्लेटें बिकेंगी।'
+                    : 'Helps plan kitchen prep and raw material orders.'}
                 </li>
                 <li>
-                  <strong className="text-stone-900">Revenue Track:</strong> Learns financial rupee turnover, discounting elasticity, and APC (Average Per Cover). Powers financial cash-flow planning and P&amp;L closing.
+                  <strong className="text-stone-900">{locale === 'hi' ? 'अनुमानित कमाई:' : 'Daily Sales:'}</strong>{' '}
+                  {locale === 'hi'
+                    ? 'कैश और रोज़ के P&L के लिए अंदाजन नेट सेल।'
+                    : 'Helps plan daily cash flow and P&L.'}
                 </li>
               </ul>
               <div className="bg-amber-50 p-3 rounded-xl border border-amber-200 text-amber-900 space-y-1">
-                <div className="font-bold">Confidence Tier Criteria:</div>
-                <div>&bull; <span className="font-semibold text-emerald-800">High (&ge; 75%)</span>: Error &lt; 12%, stable tracking signal, &gt; 8 sample weeks.</div>
-                <div>&bull; <span className="font-semibold text-amber-800">Medium (55–74%)</span>: Normal demand variance or initial post-shock adaptation.</div>
-                <div>&bull; <span className="font-semibold text-rose-800">Low (&lt; 55%)</span>: Recent unmodeled macro shock or first-time festival.</div>
+                <div className="font-bold">{locale === 'hi' ? 'भरोसे का मतलब:' : 'How reliable:'}</div>
+                <div>&bull; <span className="font-semibold text-emerald-800">{locale === 'hi' ? 'ज़्यादा (≥ 75%)' : 'High (≥ 75%)'}</span>: {locale === 'hi' ? 'अनुमान आम तौर पर 12% के अंदर सही रहता है।' : 'Usually within 12% of actual sales.'}</div>
+                <div>&bull; <span className="font-semibold text-amber-800">{locale === 'hi' ? 'ठीक (55–74%)' : 'Medium (55–74%)'}</span>: {locale === 'hi' ? 'बिक्री में थोड़ा उतार-चढ़ाव है।' : 'Normal day-to-day swings.'}</div>
+                <div>&bull; <span className="font-semibold text-rose-800">{locale === 'hi' ? 'कम (< 55%)' : 'Low (< 55%)'}</span>: {locale === 'hi' ? 'नया त्योहार या हाल में बड़ा बदलाव हुआ है।' : 'New festival or sudden jump in sales.'}</div>
               </div>
             </div>
 

@@ -60,7 +60,7 @@ export function HousekeepingCapBanner({
             </div>
             {!compact && (
               <p className="text-[11px] opacity-80 mt-0.5">
-                {t('people.attendance.housekeepingCap.subtitle', { date: effLabel })}
+                {t('people.attendance.housekeepingCap.subtitle', { date: effLabel, cap: summary.dailyCap })}
               </p>
             )}
           </div>

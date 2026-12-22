@@ -576,13 +576,13 @@ export async function syncMonthAttendanceToPeriods(
     return {
       success: true,
       updatedCount,
-      message: `Successfully synchronized ${updatedCount} staff salary records for ${salaryMonth}.`,
+      message: `Updated ${updatedCount} staff salary record(s) for ${salaryMonth}.`,
     };
   } catch (err: any) {
     return {
       success: false,
       updatedCount: 0,
-      message: err.message || 'Error synchronizing salary periods.',
+      message: err.message || 'Could not update salaries.',
     };
   }
 }

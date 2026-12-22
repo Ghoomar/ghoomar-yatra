@@ -93,7 +93,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
     if (action === 'toggle_status') {
       confirmMsg = data?.profile?.is_active
         ? t('people.intelligence.actions.confirmDeactivate')
-        : (locale === 'hi' ? 'क्या आप इस यूजर को पुनः सक्रिय करना चाहते हैं?' : 'Are you sure you want to activate this user account?');
+        : (locale === 'hi' ? 'क्या आप इस यूज़र का अकाउंट चालू करना चाहते हैं?' : 'Turn this user account back on?');
     } else if (action === 'force_logout') {
       confirmMsg = t('people.intelligence.actions.confirmForceLogout');
     } else if (action === 'deregister_device') {
@@ -128,7 +128,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
       <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
         <RefreshCw className="h-8 w-8 animate-spin text-amber-600" />
         <p className="text-xs text-stone-500 font-medium tracking-wide">
-          {locale === 'hi' ? 'यूजर इंटेलीजेंस लोड हो रहा है...' : 'Loading User Intelligence & Diagnostics...'}
+          {locale === 'hi' ? 'यूज़र की जानकारी लोड हो रही है...' : 'Loading user details...'}
         </p>
       </div>
     );
@@ -141,7 +141,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
           <AlertCircle className="h-10 w-10 text-rose-600 mx-auto" />
           <div>
             <h2 className="text-base font-bold text-stone-900">
-              {locale === 'hi' ? 'डेटा लोड करने में त्रुटि' : 'Unable to Load User Intelligence'}
+              {locale === 'hi' ? 'डेटा लोड नहीं हुआ' : 'Could Not Load User Details'}
             </h2>
             <p className="text-xs text-stone-500 mt-1">{error}</p>
           </div>
@@ -289,7 +289,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
                 </span>
                 <span className="flex items-center gap-1 text-stone-400">
                   <Calendar className="h-3.5 w-3.5" />
-                  {locale === 'hi' ? 'निर्मित:' : 'Created:'} {formatDate(profile.created_at, 'short')}
+                  {locale === 'hi' ? 'बनाया:' : 'Created:'} {formatDate(profile.created_at, 'short')}
                 </span>
               </div>
             </div>
@@ -338,7 +338,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
         <div className="px-4 sm:px-6 py-2.5 bg-stone-50/80 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-stone-500 font-medium">
             <SlidersHorizontal className="h-3.5 w-3.5 text-stone-400" />
-            <span>{locale === 'hi' ? 'एनालिटिक्स समय विंडो:' : 'Analytics Time Window:'}</span>
+            <span>{locale === 'hi' ? 'समय:' : 'Time Range:'}</span>
           </div>
           <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-stone-200 shadow-2xs">
             <button
@@ -595,7 +595,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-bold flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 text-amber-600" />
-                  {locale === 'hi' ? 'पहचान व सुरक्षा स्थिति' : 'Identity & Security Profile'}
+                  {locale === 'hi' ? 'अकाउंट की जानकारी' : 'Account Details'}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
@@ -631,7 +631,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-bold flex items-center gap-2">
                   <Monitor className="h-4 w-4 text-amber-600" />
-                  {locale === 'hi' ? 'नवीनतम क्लाइंट वातावरण' : 'Latest Environment Snapshot'}
+                  {locale === 'hi' ? 'हाल का डिवाइस' : 'Latest Device'}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
@@ -674,7 +674,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
                   </>
                 ) : (
                   <div className="py-8 text-center text-stone-400">
-                    {locale === 'hi' ? 'अभी तक कोई वातावरण डेटा दर्ज नहीं हुआ है।' : 'No device snapshots recorded yet. Telemetry is captured on user login.'}
+                    {locale === 'hi' ? 'अभी तक कोई डिवाइस डेटा नहीं है।' : 'No device info recorded yet.'}
                   </div>
                 )}
               </CardContent>
@@ -842,7 +842,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
                 {t('people.intelligence.timeline.title')}
               </CardTitle>
               <CardDescription className="text-xs">
-                Chronological ledger of user logins, failed attempts, and administrative session events.
+                Recent logins, failed tries, and logouts.
               </CardDescription>
             </div>
             {/* Filter Pills */}
@@ -1160,7 +1160,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
               <div className="py-12 text-center text-stone-400 text-xs flex flex-col items-center justify-center gap-2">
                 <CheckCircle2 className="h-8 w-8 text-emerald-500" />
                 <p className="font-semibold text-stone-700">{t('people.intelligence.reliabilityLabels.noErrors')}</p>
-                <p className="text-[11px] text-stone-400">Zero client crashes, unhandled promises, or failed API calls recorded.</p>
+                <p className="text-[11px] text-stone-400">No crashes or failed requests recorded.</p>
               </div>
             ) : (
               <div className="overflow-x-auto text-xs">
@@ -1221,7 +1221,7 @@ export default function UserDetailPage({ params }: UserDetailPageProps) {
               <div className="py-12 text-center text-stone-400 text-xs flex flex-col items-center justify-center gap-2">
                 <ShieldCheck className="h-8 w-8 text-emerald-500" />
                 <p className="font-semibold text-stone-700">{t('people.intelligence.securityLabels.noSignals')}</p>
-                <p className="text-[11px] text-stone-400">All authentication requests follow expected behavioral patterns.</p>
+                <p className="text-[11px] text-stone-400">No unusual login activity found.</p>
               </div>
             ) : (
               <div className="space-y-3">

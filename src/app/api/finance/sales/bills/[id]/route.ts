@@ -34,7 +34,7 @@ export async function GET(
 
     if (!canView) {
       return NextResponse.json(
-        { error: 'Forbidden: Insufficient permissions to view bill details.' },
+        { error: 'You do not have access to view bill details.' },
         { status: 403 }
       );
     }
@@ -55,7 +55,7 @@ export async function GET(
       return NextResponse.json({ error: orderErr.message }, { status: 500 });
     }
     if (!order) {
-      return NextResponse.json({ error: 'Sales order not found.' }, { status: 404 });
+      return NextResponse.json({ error: 'Bill not found.' }, { status: 404 });
     }
 
     const kotIds = String(order.kot_numbers || '')
@@ -364,7 +364,7 @@ export async function PATCH(
       return NextResponse.json({ error: orderErr.message }, { status: 500 });
     }
     if (!existingOrder) {
-      return NextResponse.json({ error: 'Sales order not found.' }, { status: 404 });
+      return NextResponse.json({ error: 'Bill not found.' }, { status: 404 });
     }
 
     const originalSnapshot =
@@ -600,7 +600,7 @@ export async function DELETE(
     }
     if (!auth.isAdmin && auth.roleName !== 'Admin') {
       return NextResponse.json(
-        { error: 'Forbidden: Only Admin users can revert POS bill edits.' },
+        { error: 'Only Admins can undo manual bill edits.' },
         { status: 403 }
       );
     }
@@ -624,7 +624,7 @@ export async function DELETE(
 
     if (!existingOrder || !activeEdit) {
       return NextResponse.json(
-        { error: 'No active manual edit found for this bill.' },
+        { error: 'No manual edit found for this bill.' },
         { status: 404 }
       );
     }

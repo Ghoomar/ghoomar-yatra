@@ -33,7 +33,7 @@ export function ReclassifySalesModal({
       .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
 
     if (dates.length === 0) {
-      setError('Please enter at least one valid date in YYYY-MM-DD format.');
+      setError('Enter at least one date in YYYY-MM-DD format.');
       return;
     }
 
@@ -50,7 +50,7 @@ export function ReclassifySalesModal({
 
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || 'Failed to reclassify sales.');
+        throw new Error(json.error || 'Could not update past sales categories.');
       }
 
       setResults(json.results);
@@ -72,10 +72,10 @@ export function ReclassifySalesModal({
             </div>
             <div>
               <h3 className="font-bold text-stone-900 text-sm">
-                Reclassify Historical Sales
+                Update Past Sales Categories
               </h3>
               <p className="text-[11px] text-stone-500">
-                Apply current Menu Master hierarchy & aliases to specific historical dates
+                Apply current Menu Master categories & aliases to selected past dates
               </p>
             </div>
           </div>
@@ -98,17 +98,17 @@ export function ReclassifySalesModal({
           <div className="p-3.5 bg-amber-50/60 border border-amber-200/80 rounded-xl text-xs text-amber-900 space-y-1">
             <p className="font-semibold flex items-center gap-1.5 text-amber-950">
               <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-              Audited Administrative Action
+              Admin Action (Saved in Log)
             </p>
             <p className="text-[11px] text-amber-800 leading-relaxed">
-              Standard category edits in Settings do NOT rewrite historical records automatically.
-              Use this tool when you intentionally want selected past dates to adopt updated category definitions or newly assigned parent categories (such as moving Rajasthani Specialities under Rajasthani). Total sales and item quantities are strictly conserved.
+              Category edits do NOT change past sales automatically.
+              Use this only when you want selected past dates to use updated categories (like moving Rajasthani Specialities under Rajasthani). Total sales and quantities stay exactly the same.
             </p>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-stone-700 mb-1">
-              Business Dates to Reclassify (comma-separated YYYY-MM-DD)
+              Dates to Update (comma-separated YYYY-MM-DD)
             </label>
             <div className="flex gap-2">
               <div className="relative flex-1">
@@ -128,7 +128,7 @@ export function ReclassifySalesModal({
                 onClick={handleRunReclassify}
                 disabled={loading}
               >
-                {loading ? 'Reclassifying...' : 'Run Reclassification'}
+                {loading ? 'Updating...' : 'Update Past Dates'}
               </Button>
             </div>
             <div className="flex gap-2 mt-2">
@@ -147,7 +147,7 @@ export function ReclassifySalesModal({
 
           {results && (
             <div className="space-y-4 pt-3 border-t border-stone-100">
-              <h4 className="text-xs font-bold text-stone-900">Reclassification Results</h4>
+              <h4 className="text-xs font-bold text-stone-900">Results</h4>
               {Object.entries(results).map(([date, data]: [string, any]) => (
                 <div
                   key={date}
@@ -158,12 +158,12 @@ export function ReclassifySalesModal({
                     {data.isConserved ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                         <CheckCircle2 className="h-3 w-3" />
-                        Sales & Qty 100% Conserved
+                        Sales & Qty Match 100%
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
                         <AlertTriangle className="h-3 w-3" />
-                        Discrepancy Detected
+                        Totals Mismatch
                       </span>
                     )}
                   </div>

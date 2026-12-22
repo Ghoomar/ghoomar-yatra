@@ -21,8 +21,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'Ghoomar Yatra | Operations Intelligence & Command Center',
-  description: 'Operations Intelligence & Profit Management System for Ghoomar Yatra Highway Destination',
+  title: 'Ghoomar Yatra | Operations & Billing',
+  description: 'Daily operations, sales, stock, and staff management for Ghoomar Yatra.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [

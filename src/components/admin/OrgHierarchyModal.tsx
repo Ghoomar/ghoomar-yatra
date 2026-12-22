@@ -173,8 +173,8 @@ export function OrgHierarchyModal({
     } catch (err: any) {
       setErrorMessage(
         locale === 'hi'
-          ? 'विभाग हटाया नहीं जा सकता। यदि इसमें टीमें या कर्मचारी जुड़े हैं, तो इसे निष्क्रिय करें।'
-          : (err.message || 'Cannot delete department. Please deactivate it instead if it has linked teams or employees.')
+          ? 'यह डिपार्टमेंट हट नहीं सकता। पहले इसे बंद करें।'
+          : (err.message || 'Cannot delete department. Turn it off instead if it has teams or staff.')
       );
     }
   };
@@ -244,8 +244,8 @@ export function OrgHierarchyModal({
     } catch (err: any) {
       setErrorMessage(
         locale === 'hi'
-          ? 'टीम हटाई नहीं जा सकती। यदि इसमें कर्मचारी या सामग्री निकासी जुड़ी है, तो इसे निष्क्रिय करें।'
-          : (err.message || 'Cannot delete team. Please deactivate it instead if it has linked employees or store issues.')
+          ? 'यह टीम हट नहीं सकती। पहले इसे बंद करें।'
+          : (err.message || 'Cannot delete team. Turn it off instead if it has staff or store issues.')
       );
     }
   };
@@ -314,12 +314,12 @@ export function OrgHierarchyModal({
             </div>
             <div>
               <h2 className="text-base font-bold text-stone-900">
-                {locale === 'hi' ? 'संगठनात्मक ढांचा मास्टर' : 'Organization Structure Master'}
+                {locale === 'hi' ? 'डिपार्टमेंट, टीम और रोल' : 'Departments, Teams & Roles'}
               </h2>
               <p className="text-xs text-stone-500">
                 {locale === 'hi'
-                  ? 'विभाग → टीमें/कार्य → परिचालन भूमिकाएँ व अनुमतियाँ प्रबंधित करें'
-                  : 'Manage Departments → Teams/Functions → Operational Roles & Capabilities'}
+                  ? 'डिपार्टमेंट → टीम → रोल सेट करें'
+                  : 'Manage Departments → Teams → Staff Roles'}
               </p>
             </div>
           </div>
@@ -361,7 +361,7 @@ export function OrgHierarchyModal({
                 : 'border-transparent text-stone-500 hover:text-stone-700'
             }`}
           >
-            {locale === 'hi' ? `1. विभाग (${departments.length})` : `1. Departments (${departments.length})`}
+            {locale === 'hi' ? `1. डिपार्टमेंट (${departments.length})` : `1. Departments (${departments.length})`}
           </button>
           <button
             type="button"
@@ -377,7 +377,7 @@ export function OrgHierarchyModal({
                 : 'border-transparent text-stone-500 hover:text-stone-700'
             }`}
           >
-            {locale === 'hi' ? `2. टीमें व कार्य (${teams.length})` : `2. Teams & Functions (${teams.length})`}
+            {locale === 'hi' ? `2. टीमें (${teams.length})` : `2. Teams (${teams.length})`}
           </button>
           <button
             type="button"
@@ -393,7 +393,7 @@ export function OrgHierarchyModal({
                 : 'border-transparent text-stone-500 hover:text-stone-700'
             }`}
           >
-            {locale === 'hi' ? `3. परिचालन भूमिकाएँ (${roles.length})` : `3. Operational Roles (${roles.length})`}
+            {locale === 'hi' ? `3. रोल (${roles.length})` : `3. Roles (${roles.length})`}
           </button>
         </div>
 
@@ -416,8 +416,8 @@ export function OrgHierarchyModal({
                 <div className="font-semibold text-stone-800 flex items-center justify-between">
                   <span>
                     {deptId
-                      ? locale === 'hi' ? 'विभाग संपादित करें' : 'Edit Department'
-                      : locale === 'hi' ? 'नया विभाग जोड़ें' : 'Add Department'}
+                      ? locale === 'hi' ? 'डिपार्टमेंट बदलें' : 'Edit Department'
+                      : locale === 'hi' ? 'नया डिपार्टमेंट जोड़ें' : 'Add Department'}
                   </span>
                   {deptId && (
                     <button
@@ -435,10 +435,10 @@ export function OrgHierarchyModal({
                   hindiName={deptNameHi}
                   onChangeHindi={(val) => setDeptNameHi(val)}
                   entityType="department"
-                  englishLabel={locale === 'hi' ? 'विभाग का नाम (अंग्रेज़ी)' : 'Department Name (English)'}
-                  hindiLabel={locale === 'hi' ? 'विभाग का नाम (हिंदी)' : 'Department Name (Hindi)'}
+                  englishLabel={locale === 'hi' ? 'डिपार्टमेंट का नाम (अंग्रेज़ी)' : 'Department Name (English)'}
+                  hindiLabel={locale === 'hi' ? 'डिपार्टमेंट का नाम (हिंदी)' : 'Department Name (Hindi)'}
                   placeholderEnglish="e.g. Kitchen & Production"
-                  placeholderHindi="उदा. रसोई एवं उत्पादन"
+                  placeholderHindi="उदा. किचन"
                   required
                 />
                 <div>
@@ -456,10 +456,10 @@ export function OrgHierarchyModal({
                 <div className="flex justify-end pt-1">
                   <Button type="submit" variant="amber" size="sm" disabled={saving}>
                     {saving
-                      ? locale === 'hi' ? 'सहेजा जा रहा है...' : 'Saving...'
+                      ? locale === 'hi' ? 'सेव हो रहा है...' : 'Saving...'
                       : deptId
-                      ? locale === 'hi' ? 'बदलाव सहेजें' : 'Save Changes'
-                      : locale === 'hi' ? '+ विभाग जोड़ें' : '+ Add Department'}
+                      ? locale === 'hi' ? 'बदलाव सेव करें' : 'Save Changes'
+                      : locale === 'hi' ? '+ डिपार्टमेंट जोड़ें' : '+ Add Department'}
                   </Button>
                 </div>
               </form>
@@ -486,8 +486,8 @@ export function OrgHierarchyModal({
                       )}
                       <Badge variant={d.is_active ? 'success' : 'default'} className="ml-2">
                         {d.is_active
-                          ? locale === 'hi' ? 'सक्रिय' : 'Active'
-                          : locale === 'hi' ? 'निष्क्रिय' : 'Inactive'}
+                          ? locale === 'hi' ? 'चालू' : 'Active'
+                          : locale === 'hi' ? 'बंद' : 'Inactive'}
                       </Badge>
                     </div>
                     <div className="flex items-center gap-1">
@@ -511,8 +511,8 @@ export function OrgHierarchyModal({
                         }`}
                         title={
                           d.is_active
-                            ? locale === 'hi' ? 'विभाग निष्क्रिय करें' : 'Deactivate department'
-                            : locale === 'hi' ? 'विभाग सक्रिय करें' : 'Activate department'
+                            ? locale === 'hi' ? 'डिपार्टमेंट बंद करें' : 'Deactivate department'
+                            : locale === 'hi' ? 'डिपार्टमेंट चालू करें' : 'Activate department'
                         }
                       >
                         <Power className="h-3.5 w-3.5" />
@@ -521,7 +521,7 @@ export function OrgHierarchyModal({
                         type="button"
                         onClick={() => handleDeleteDept(d)}
                         className="p-1.5 rounded text-stone-400 hover:text-rose-600 hover:bg-stone-100"
-                        title={locale === 'hi' ? 'विभाग हटाएं' : 'Delete department'}
+                        title={locale === 'hi' ? 'डिपार्टमेंट हटाएं' : 'Delete department'}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -542,7 +542,7 @@ export function OrgHierarchyModal({
                 <div className="font-semibold text-stone-800 flex items-center justify-between">
                   <span>
                     {teamFormId
-                      ? locale === 'hi' ? 'टीम संपादित करें' : 'Edit Team'
+                      ? locale === 'hi' ? 'टीम बदलें' : 'Edit Team'
                       : locale === 'hi' ? 'नई टीम जोड़ें' : 'Add Team'}
                   </span>
                   {teamFormId && (
@@ -558,7 +558,7 @@ export function OrgHierarchyModal({
                 <div className="space-y-3">
                   <div>
                     <label className="block font-medium text-stone-700 mb-1">
-                      {locale === 'hi' ? 'मूल विभाग' : 'Parent Department'}{' '}
+                      {locale === 'hi' ? 'डिपार्टमेंट' : 'Department'}{' '}
                       <span className="text-rose-500">*</span>
                     </label>
                     <SearchableSelect
@@ -601,9 +601,9 @@ export function OrgHierarchyModal({
                 <div className="flex justify-end pt-1">
                   <Button type="submit" variant="amber" size="sm" disabled={saving}>
                     {saving
-                      ? locale === 'hi' ? 'सहेजा जा रहा है...' : 'Saving...'
+                      ? locale === 'hi' ? 'सेव हो रहा है...' : 'Saving...'
                       : teamFormId
-                      ? locale === 'hi' ? 'बदलाव सहेजें' : 'Save Changes'
+                      ? locale === 'hi' ? 'बदलाव सेव करें' : 'Save Changes'
                       : locale === 'hi' ? '+ टीम जोड़ें' : '+ Add Team'}
                   </Button>
                 </div>
@@ -634,8 +634,8 @@ export function OrgHierarchyModal({
                       )}
                       <Badge variant={t.is_active ? 'success' : 'default'} className="ml-2">
                         {t.is_active
-                          ? locale === 'hi' ? 'सक्रिय' : 'Active'
-                          : locale === 'hi' ? 'निष्क्रिय' : 'Inactive'}
+                          ? locale === 'hi' ? 'चालू' : 'Active'
+                          : locale === 'hi' ? 'बंद' : 'Inactive'}
                       </Badge>
                     </div>
                     <div className="flex items-center gap-1">
@@ -660,8 +660,8 @@ export function OrgHierarchyModal({
                         }`}
                         title={
                           t.is_active
-                            ? locale === 'hi' ? 'टीम निष्क्रिय करें' : 'Deactivate section'
-                            : locale === 'hi' ? 'टीम सक्रिय करें' : 'Activate section'
+                            ? locale === 'hi' ? 'टीम बंद करें' : 'Deactivate section'
+                            : locale === 'hi' ? 'टीम चालू करें' : 'Activate section'
                         }
                       >
                         <Power className="h-3.5 w-3.5" />
@@ -691,8 +691,8 @@ export function OrgHierarchyModal({
                 <div className="font-semibold text-stone-800 flex items-center justify-between">
                   <span>
                     {roleFormId
-                      ? locale === 'hi' ? 'परिचालन भूमिका संपादित करें' : 'Edit Operational Role'
-                      : locale === 'hi' ? 'नई परिचालन भूमिका जोड़ें' : 'Add Operational Role'}
+                      ? locale === 'hi' ? 'रोल बदलें' : 'Edit Role'
+                      : locale === 'hi' ? 'नया रोल जोड़ें' : 'Add Role'}
                   </span>
                   {roleFormId && (
                     <button
@@ -707,7 +707,7 @@ export function OrgHierarchyModal({
                 <div className="space-y-3">
                   <div>
                     <label className="block font-medium text-stone-700 mb-1">
-                      {locale === 'hi' ? 'निर्धारित टीम' : 'Assigned Team'}{' '}
+                      {locale === 'hi' ? 'टीम' : 'Assigned Team'}{' '}
                       <span className="text-rose-500">*</span>
                     </label>
                     <SearchableSelect
@@ -729,8 +729,8 @@ export function OrgHierarchyModal({
                     hindiName={roleNameHi}
                     onChangeHindi={(val) => setRoleNameHi(val)}
                     entityType="role"
-                    englishLabel={locale === 'hi' ? 'भूमिका का नाम (अंग्रेज़ी)' : 'Role Title (English)'}
-                    hindiLabel={locale === 'hi' ? 'भूमिका का नाम (हिंदी)' : 'Role Title (Hindi)'}
+                    englishLabel={locale === 'hi' ? 'रोल का नाम (अंग्रेज़ी)' : 'Role Title (English)'}
+                    hindiLabel={locale === 'hi' ? 'रोल का नाम (हिंदी)' : 'Role Title (Hindi)'}
                     placeholderEnglish="e.g. Head Chef, Captain, Cook"
                     placeholderHindi="उदा. हेड शेफ, कैप्टन, कुक"
                     required
@@ -741,13 +741,13 @@ export function OrgHierarchyModal({
                   <div>
                     <div className="font-semibold text-stone-800">
                       {locale === 'hi'
-                        ? 'स्टोर से सामग्री ले सकते हैं (रसोई/कच्चा माल)'
-                        : 'Can Receive Store Issues (Kitchen/Raw Materials)'}
+                        ? 'स्टोर से सामान ले सकते हैं'
+                        : 'Can Receive Store Issues'}
                     </div>
                     <div className="text-[11px] text-stone-500">
                       {locale === 'hi'
-                        ? 'सक्रिय होने पर, इस भूमिका के कर्मचारी स्टोर निकासी में "जिम्मेदार शेफ" चयनकर्ता में दिखेंगे।'
-                        : 'When enabled, active employees with this role appear in the Store Issue "Responsible Chef" selector.'}
+                        ? 'चालू होने पर ये स्टाफ स्टोर से सामान लेने वाली लिस्ट में दिखेंगे।'
+                        : 'Shows this role in the Store Issue receiver list.'}
                     </div>
                   </div>
                   <input
@@ -761,10 +761,10 @@ export function OrgHierarchyModal({
                 <div className="flex justify-end pt-1">
                   <Button type="submit" variant="amber" size="sm" disabled={saving}>
                     {saving
-                      ? locale === 'hi' ? 'सहेजा जा रहा है...' : 'Saving...'
+                      ? locale === 'hi' ? 'सेव हो रहा है...' : 'Saving...'
                       : roleFormId
-                      ? locale === 'hi' ? 'बदलाव सहेजें' : 'Save Changes'
-                      : locale === 'hi' ? '+ भूमिका जोड़ें' : '+ Add Role'}
+                      ? locale === 'hi' ? 'बदलाव सेव करें' : 'Save Changes'
+                      : locale === 'hi' ? '+ रोल जोड़ें' : '+ Add Role'}
                   </Button>
                 </div>
               </form>
@@ -790,13 +790,13 @@ export function OrgHierarchyModal({
                       )}
                       {r.can_receive_store_issues && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold border border-amber-200">
-                          {locale === 'hi' ? 'स्टोर निकासी प्राप्तकर्ता' : 'Store Issue Receiver'}
+                          {locale === 'hi' ? 'स्टोर से सामान लेता है' : 'Receives Store Issues'}
                         </span>
                       )}
                       <Badge variant={r.is_active ? 'success' : 'default'} className="ml-2">
                         {r.is_active
-                          ? locale === 'hi' ? 'सक्रिय' : 'Active'
-                          : locale === 'hi' ? 'निष्क्रिय' : 'Inactive'}
+                          ? locale === 'hi' ? 'चालू' : 'Active'
+                          : locale === 'hi' ? 'बंद' : 'Inactive'}
                       </Badge>
                     </div>
                     <div className="flex items-center gap-1">
@@ -821,8 +821,8 @@ export function OrgHierarchyModal({
                         }`}
                         title={
                           r.is_active
-                            ? locale === 'hi' ? 'भूमिका निष्क्रिय करें' : 'Deactivate role'
-                            : locale === 'hi' ? 'भूमिका सक्रिय करें' : 'Activate role'
+                            ? locale === 'hi' ? 'रोल बंद करें' : 'Deactivate role'
+                            : locale === 'hi' ? 'रोल चालू करें' : 'Activate role'
                         }
                       >
                         <Power className="h-3.5 w-3.5" />
@@ -838,7 +838,7 @@ export function OrgHierarchyModal({
         {/* Footer */}
         <div className="px-6 py-3 border-t border-stone-200 flex justify-end bg-stone-50">
           <Button variant="secondary" size="sm" onClick={onClose}>
-            {locale === 'hi' ? 'पूर्ण' : 'Done'}
+            {locale === 'hi' ? 'हो गया' : 'Done'}
           </Button>
         </div>
       </div>

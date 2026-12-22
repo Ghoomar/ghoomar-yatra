@@ -40,25 +40,25 @@ export function OperatingMetrics({ from, to, className }: OperatingMetricsProps)
     const isHindi = locale === "hi";
 
     downloadCsv(`operating-metrics-${from}-${to}.csv`, [
-      [isHindi ? "प्रारंभ तिथि" : "From Date", from],
-      [isHindi ? "समाप्ति तिथि" : "To Date", to],
-      [isHindi ? "तैयार किया गया" : "Generated At", new Date().toISOString()],
-      [isHindi ? "डेटा कवरेज" : "Data Coverage", `${data.imported_days}/${data.expected_days} days`],
-      [isHindi ? "पूर्णतः रिपोर्टेड" : "Complete Coverage", data.complete ? "Yes" : "No"],
+      [isHindi ? "शुरू तारीख" : "From Date", from],
+      [isHindi ? "अंतिम तारीख" : "To Date", to],
+      [isHindi ? "बनाने का समय" : "Generated At", new Date().toISOString()],
+      [isHindi ? "रिपोर्ट डेटा" : "Data Coverage", `${data.imported_days}/${data.expected_days} days`],
+      [isHindi ? "पूरा डेटा" : "Complete Coverage", data.complete ? (isHindi ? "हाँ" : "Yes") : (isHindi ? "नहीं" : "No")],
       ["", ""],
-      [isHindi ? "मीट्रिक" : "Metric", isHindi ? "मान" : "Value"],
-      [isHindi ? "भोजन शुद्ध बिक्री (₹)" : "Dining Net Sales (₹)", data.net_sales],
-      [isHindi ? "भोजन कवर (लोग)" : "Dining Covers (pax)", data.covers],
-      [isHindi ? "भोजन बिल" : "Dining Bills", data.bills],
-      [isHindi ? "प्रति व्यक्ति खर्च (₹)" : "Spend per Cover (₹)", data.spend_per_cover ?? "—"],
+      [isHindi ? "आँकड़ा" : "Metric", isHindi ? "मान" : "Value"],
+      [isHindi ? "डाइनिंग नेट सेल (₹)" : "Dining Net Sales (₹)", data.net_sales],
+      [isHindi ? "डाइनिंग लोग (PAX)" : "Dining Guests (pax)", data.covers],
+      [isHindi ? "डाइनिंग बिल" : "Dining Bills", data.bills],
+      [isHindi ? "खर्च प्रति व्यक्ति (₹)" : "Spend per Guest (₹)", data.spend_per_cover ?? "—"],
       [isHindi ? "कार (टैक्सी सहित)" : "Cars (incl. Taxis)", data.cars],
       [isHindi ? "बाइक" : "Bikes", data.bikes],
       [isHindi ? "ट्रैवलर / मिनी बस" : "Travellers / Mini Buses", data.travellers],
       [isHindi ? "बड़ी बस" : "Large Buses", data.buses],
-      [isHindi ? "प्रति बिल खर्च (₹)" : "Spend per Bill (₹)", data.spend_per_bill ?? "—"],
-      [isHindi ? "प्रति बिल कवर (लोग)" : "Covers per Bill", data.covers_per_bill ?? "—"],
-      [isHindi ? "प्रति कार कवर (लोग)" : "Covers per Car", data.covers_per_car ?? "—"],
-      [isHindi ? "प्रति कार खर्च (₹)" : "Spend per Car (₹)", data.spend_per_car ?? "—"],
+      [isHindi ? "खर्च प्रति बिल (₹)" : "Spend per Bill (₹)", data.spend_per_bill ?? "—"],
+      [isHindi ? "लोग प्रति बिल" : "Guests per Bill", data.covers_per_bill ?? "—"],
+      [isHindi ? "लोग प्रति कार" : "Guests per Car", data.covers_per_car ?? "—"],
+      [isHindi ? "सेल प्रति कार (₹)" : "Sales per Car (₹)", data.spend_per_car ?? "—"],
     ]);
   };
 
@@ -76,15 +76,15 @@ export function OperatingMetrics({ from, to, className }: OperatingMetricsProps)
               <>
                 {data.live ? (
                   <Badge variant="warning" className="text-[10px] font-bold">
-                    {t("marketing.periods.today")} (Live) · {data.imported_days}/{data.expected_days}d
+                    {t("marketing.periods.today")} · {data.imported_days}/{data.expected_days}d
                   </Badge>
                 ) : data.complete ? (
                   <Badge variant="success" className="text-[10px] font-bold">
-                    ✓ 100% Reconciled
+                    ✓ {t("marketing.allDaysImported")}
                   </Badge>
                 ) : (
                   <Badge variant="warning" className="text-[10px] font-bold">
-                    {data.imported_days}/{data.expected_days} {locale === "hi" ? "दिन आयातित" : "days imported"}
+                    {t("marketing.daysImportedShort", { imported: data.imported_days, total: data.expected_days })}
                   </Badge>
                 )}
               </>
@@ -124,7 +124,7 @@ export function OperatingMetrics({ from, to, className }: OperatingMetricsProps)
             <div className="space-y-2">
               <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
                 <UtensilsCrossed className="h-3.5 w-3.5 text-amber-600" />
-                <span>{locale === "hi" ? "भोजन व बिक्री" : "Dining & Revenue"}</span>
+                <span>{t("marketing.groupDining")}</span>
               </span>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
@@ -174,7 +174,7 @@ export function OperatingMetrics({ from, to, className }: OperatingMetricsProps)
             <div className="space-y-2">
               <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
                 <Car className="h-3.5 w-3.5 text-sky-600" />
-                <span>{locale === "hi" ? "वाहन आवक" : "Vehicle Volumes"}</span>
+                <span>{t("marketing.groupVehicles")}</span>
               </span>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
@@ -224,7 +224,7 @@ export function OperatingMetrics({ from, to, className }: OperatingMetricsProps)
             <div className="space-y-2">
               <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
                 <Calculator className="h-3.5 w-3.5 text-purple-600" />
-                <span>{locale === "hi" ? "इकाई अर्थशास्त्र" : "Unit Economics"}</span>
+                <span>{t("marketing.groupAverages")}</span>
               </span>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">

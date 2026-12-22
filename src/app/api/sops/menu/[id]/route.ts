@@ -405,7 +405,7 @@ export async function PUT(
 
       if (hasQty !== hasUnit) {
         return NextResponse.json({
-          error: 'Invalid portion specification: serving_quantity and serving_unit must both be provided together for an override, or both set to null to inherit from the recipe default.',
+          error: 'Enter both serving size and unit to use a custom size, or leave both blank to use the recipe default.',
         }, { status: 400 });
       }
 

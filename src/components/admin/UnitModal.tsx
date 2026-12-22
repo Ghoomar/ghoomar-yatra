@@ -141,9 +141,9 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
               <Scale className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-stone-900">Unit of Measure Master</h2>
+              <h2 className="text-base font-bold text-stone-900">Units (kg, L, pcs)</h2>
               <p className="text-xs text-stone-500">
-                Standard units for inventory procurement, recipes, and kitchen consumption
+                Units used for stock, purchases, and recipes.
               </p>
             </div>
           </div>
@@ -218,7 +218,7 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block font-medium text-stone-700 mb-1">
-                  {locale === 'hi' ? 'प्रतीक / कोड (अंग्रेज़ी)' : 'Symbol / Code (English)'} <span className="text-rose-500">*</span>
+                  {locale === 'hi' ? 'शॉर्ट नाम (अंग्रेज़ी)' : 'Short Symbol (English)'} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -232,7 +232,7 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
 
               <div>
                 <label className="block font-medium text-stone-700 mb-1">
-                  {locale === 'hi' ? 'प्रतीक (हिंदी)' : 'Symbol (Hindi)'}
+                  {locale === 'hi' ? 'शॉर्ट नाम (हिंदी)' : 'Short Symbol (Hindi)'}
                 </label>
                 <input
                   type="text"
@@ -265,7 +265,7 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
           <div className="space-y-2">
             <div className="flex items-center justify-between text-stone-700 font-semibold border-b pb-1">
               <span>
-                {locale === 'hi' ? `माप इकाइयाँ (${units.length})` : `Defined Units (${units.length})`}
+                {locale === 'hi' ? `इकाइयाँ (${units.length})` : `Units (${units.length})`}
               </span>
               <button onClick={loadUnits} className="text-stone-400 hover:text-stone-600 p-1">
                 <RefreshCw className="h-3.5 w-3.5" />

@@ -160,12 +160,12 @@ export function PaymentMethodModal({ isOpen, onClose, onUpdated }: PaymentMethod
             </div>
             <div>
               <h2 className="text-base font-bold text-stone-900">
-                {locale === 'hi' ? 'पेमेंट के तरीके और चैनल कमीशन' : 'Payment Methods & Channel Commission'}
+                {locale === 'hi' ? 'पेमेंट तरीके और कमीशन' : 'Payment Methods & Commissions'}
               </h2>
               <p className="text-xs text-stone-500">
                 {locale === 'hi'
-                  ? 'कार्ड शुल्क, डिलीवरी कमीशन (लांचो 15-20%) और पेमेंट गेटवे सेट करें'
-                  : 'Configure MDR, delivery commission (Lancho 15–20%), and payment gateways'}
+                  ? 'कार्ड फीस और डिलीवरी कमीशन (जैसे लांचो) सेट करें।'
+                  : 'Set card fees and delivery commission (e.g. Lancho 15–20%).'}
               </p>
             </div>
           </div>

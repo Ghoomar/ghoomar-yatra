@@ -19,7 +19,7 @@ async function verifyAdminCaller(request: Request) {
     return {
       authorized: false as const,
       status: 401,
-      error: 'Authentication required. Please log in.',
+      error: 'Please sign in to continue.',
     };
   }
 
@@ -33,7 +33,7 @@ async function verifyAdminCaller(request: Request) {
     return {
       authorized: false as const,
       status: 403,
-      error: 'Access denied. Account is inactive or unverified.',
+      error: 'Your account is inactive.',
     };
   }
 
@@ -50,7 +50,7 @@ async function verifyAdminCaller(request: Request) {
     return {
       authorized: false as const,
       status: 403,
-      error: 'Access denied. System Administrator privilege required.',
+      error: 'Admin access required.',
     };
   }
 
@@ -130,7 +130,7 @@ export async function GET(request: NextRequest) {
   // Case B: Prefix Lookup & Suggestion
   if (!rawPrefix) {
     return NextResponse.json(
-      { error: 'Prefix parameter is required.' },
+      { error: 'Please enter an RTO code.' },
       { status: 400 }
     );
   }

@@ -114,7 +114,7 @@ function PeriodicStockCount() {
       setAliases(aliasData || []);
     } catch (err: any) {
       console.error('Error loading inventory count data:', err);
-      setMessage({ type: 'error', text: 'Failed to load inventory for verification.' });
+      setMessage({ type: 'error', text: 'Could not load stock for counting.' });
     } finally {
       setLoading(false);
     }
@@ -412,12 +412,12 @@ function PeriodicStockCount() {
 
       setMessage({
         type: 'success',
-        text: `Physical count verification saved for ${locName}. ${adjustmentsCreated} variance adjustments reconciled.`,
+        text: `Count saved for ${locName}. ${adjustmentsCreated} stock differences updated.`,
       });
       loadData();
     } catch (err: any) {
       console.error('Error saving physical count:', err);
-      setMessage({ type: 'error', text: err.message || 'Failed to save physical verification.' });
+      setMessage({ type: 'error', text: err.message || 'Could not save stock count.' });
     } finally {
       setSaving(false);
     }
@@ -478,7 +478,7 @@ function PeriodicStockCount() {
               })}
             </div>
             <div className="text-[11px] text-amber-700">
-              {highControlStats.completed} / {highControlStats.total} {locale === 'hi' ? 'साप्ताहिक गिनती पूर्ण' : 'counted within last 7 days'}
+              {highControlStats.completed} / {highControlStats.total} {locale === 'hi' ? 'पिछले 7 दिन में गिने गए' : 'counted in last 7 days'}
             </div>
           </div>
         </div>

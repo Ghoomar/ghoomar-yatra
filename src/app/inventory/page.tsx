@@ -275,7 +275,7 @@ function InventoryContent() {
       if (!map[s.item_id]) map[s.item_id] = [];
       map[s.item_id].push({
         location_id: s.location_id,
-        location_name: getLocalizedMasterName(s.location, locale) || (locale === 'hi' ? 'स्थान' : 'Location'),
+        location_name: getLocalizedMasterName(s.location, locale) || (locale === 'hi' ? 'जगह' : 'Location'),
         location_code: s.location?.code || '',
         quantity: Number(s.quantity) || 0,
       });
@@ -304,7 +304,7 @@ function InventoryContent() {
       if (error) throw error;
       loadData();
     } catch (err: any) {
-      alert('Failed to update status: ' + err.message);
+      alert('Could not update status: ' + err.message);
     }
   };
 
@@ -758,7 +758,7 @@ function InventoryContent() {
                     </div>
                     <div className="text-[11px] text-stone-500 mt-1.5 pt-1.5 border-t border-stone-100 flex items-center justify-between gap-1 flex-wrap">
                       {!hasCostAccess ? (
-                        <span className="text-stone-400 font-mono">🔒 {locale === 'hi' ? 'लागत सुरक्षित' : 'Costs restricted'}</span>
+                        <span className="text-stone-400 font-mono">🔒 {locale === 'hi' ? 'रेट छुपा है' : 'Cost hidden'}</span>
                       ) : (
                         <>
                           <span>{t('inventory.stock.secondaryKpi.assetsValue', { val: formatINR(physicalAssetsValue) })}</span>

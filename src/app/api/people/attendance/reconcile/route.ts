@@ -160,7 +160,7 @@ export async function GET(request: NextRequest) {
       isAdmin: caller.isAdmin,
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Failed to load reconciliation workbench.' }, { status: 500 });
+    return NextResponse.json({ error: err?.message || 'Could not load punch details.' }, { status: 500 });
   }
 }
 

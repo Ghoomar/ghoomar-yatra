@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   try {
     const auth = await resolveFinanceCallerAuth(request);
     if (!auth) {
-      return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
+      return NextResponse.json({ error: 'Please sign in to view this report.' }, { status: 401 });
     }
 
     const hasReportPermission =
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
     if (!hasReportPermission) {
       return NextResponse.json(
-        { error: 'Forbidden: Reports permission required.' },
+        { error: 'You do not have permission to view reports.' },
         { status: 403 }
       );
     }
@@ -44,13 +44,13 @@ export async function GET(request: NextRequest) {
     const { data, error } = await admin.rpc('get_month_end_summary', { p_month: month });
     if (error) {
       console.error('get_month_end_summary RPC error:', error);
-      return NextResponse.json({ error: error.message || 'Failed to load summary' }, { status: 500 });
+      return NextResponse.json({ error: error.message || 'Could not load month-end summary.' }, { status: 500 });
     }
 
     return NextResponse.json({ success: true, summary: data });
   } catch (err: unknown) {
     console.error('Month-end summary error:', err);
-    const message = err instanceof Error ? err.message : 'Failed to load month-end summary';
+    const message = err instanceof Error ? err.message : 'Could not load month-end summary.';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -58,6 +58,6 @@ export function isValidIndianPhone(
 
 export function getPhoneValidationMessage(locale: 'en' | 'hi' = 'en'): string {
   return locale === 'hi'
-    ? 'कृपया ठीक 10 अंकों का वैध मोबाइल नंबर दर्ज करें।'
-    : 'Please enter a valid 10-digit mobile number.';
+    ? '10 अंकों का सही मोबाइल नंबर डालें।'
+    : 'Enter a valid 10-digit mobile number.';
 }

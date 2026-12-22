@@ -393,10 +393,10 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
       if (whereUsed.menuItems.length > 0 || whereUsed.combos.length > 0) {
         setWarningDialog({
           open: true,
-          title: locale === 'hi' ? 'श्रेणी परिवर्तन चेतावनी' : 'Category Change Warning',
+          title: locale === 'hi' ? 'रेसिपी का प्रकार बदलें?' : 'Change Recipe Type?',
           message: locale === 'hi'
-            ? 'इस रेसिपी से मेन्यू आइटम या कॉम्बो जुड़े हैं। पूर्व-तैयारी में बदलने पर सुनिश्चित करें कि बैच यील्ड सही है।'
-            : 'Active menu items or combos are linked to this dish. Converting to Preparation will treat it as a sub-assembly.',
+            ? 'इस रेसिपी से मेन्यू आइटम या कॉम्बो जुड़े हैं। बेस तैयारी बनाने से पहले देख लें कि बैच साइज़ सही है।'
+            : 'Menu items or combos use this recipe. Check the batch size before switching it to Base Prep.',
           items: [
             ...whereUsed.menuItems.map((m: any) => `Menu: ${m.menuItemName || m.name}`),
             ...whereUsed.combos.map((c: any) => `Combo: ${c.name || c.componentName}`),
@@ -587,10 +587,10 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
       ];
       setBlockerDialog({
         open: true,
-        title: locale === 'hi' ? 'हटाना अवरुद्ध: सक्रिय निर्भरताएं मौजूद हैं' : 'Cannot Delete: Active Dependencies Exist',
+        title: locale === 'hi' ? 'हटा नहीं सकते: यह रेसिपी अभी जुड़ी है' : 'Cannot Delete: Still in Use',
         message: locale === 'hi'
-          ? 'इस रेसिपी को हटाया या संग्रहीत नहीं किया जा सकता क्योंकि अन्य मेन्यू आइटम या रेसिपी इस पर निर्भर हैं। कृपया पहले इन निर्भरताओं को हटाएं:'
-          : 'This recipe SOP cannot be deleted or archived while active items depend on it. Please unlink or reassign the following items first:',
+          ? 'यह रेसिपी दूसरे मेन्यू आइटम या रेसिपी में जुड़ी है। हटाने से पहले इन्हें अलग करें:'
+          : 'Unlink this recipe from these items before deleting or hiding it:',
         items,
       });
       return;
@@ -598,10 +598,10 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
 
     setWarningDialog({
       open: true,
-      title: locale === 'hi' ? 'रेसिपी संग्रहीत करें?' : 'Archive Recipe SOP?',
+      title: locale === 'hi' ? 'रेसिपी छुपाएं?' : 'Hide Recipe?',
       message: locale === 'hi'
-        ? `क्या आप वाकई "${recipe?.name}" को संग्रहीत करना चाहते हैं? यह निष्क्रिय हो जाएगा और सक्रिय सूचियों से हटा दिया जाएगा।`
-        : `Are you sure you want to archive "${recipe?.name}"? It will be marked inactive and removed from active recipe lists.`,
+        ? `"${recipe?.name}" को बंद करके लिस्ट से छुपाएं?`
+        : `Hide "${recipe?.name}" from active recipes?`,
       items: [],
       onConfirm: async () => {
         try {
@@ -937,7 +937,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
               className="gap-1.5 border-rose-200 text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-              <span>{locale === 'hi' ? 'संग्रहीत करें' : 'Archive / Delete'}</span>
+              <span>{locale === 'hi' ? 'छुपाएं / हटाएं' : 'Hide / Delete'}</span>
             </Button>
           )}
 
@@ -1193,7 +1193,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                  {locale === 'hi' ? 'रेसिपी श्रेणी' : 'Recipe Category'}
+                  {locale === 'hi' ? 'रेसिपी का प्रकार' : 'Recipe Type'}
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
@@ -1333,7 +1333,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
               {isEditing ? t('sops.recipeDetail.editIngredients') : t('sops.recipeDetail.ingredientsTitle')}
             </CardTitle>
             <CardDescription>
-              {isEditing ? editableIngredients.length : ingredients.length} {locale === 'hi' ? 'घटक सामग्री' : 'ingredients and sub-preparations in this recipe'}
+              {isEditing ? editableIngredients.length : ingredients.length} {locale === 'hi' ? 'सामान' : 'items in this recipe'}
             </CardDescription>
           </div>
           {isEditing && (
@@ -1372,7 +1372,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                   type="text"
                   value={quickSearch}
                   onChange={(e) => setQuickSearch(e.target.value)}
-                  placeholder={locale === 'hi' ? 'सामग्री तुरंत खोजें और जोड़ें (उदा. पनीर, मक्खन, ग्रेवी)...' : 'Quick search and add ingredient (e.g. Paneer, Butter, Gravy)...'}
+                  placeholder={locale === 'hi' ? 'सामान खोजकर जोड़ें (जैसे पनीर, मक्खन, ग्रेवी)...' : 'Search and add ingredient (e.g. Paneer, Butter, Gravy)...'}
                   className="w-full pl-8 pr-3 py-1.5 border border-[#E7E2D8] rounded-lg text-xs bg-white text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
                 {quickSearch.trim() && (
@@ -1508,7 +1508,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                               labelKey="display_label"
                               valueKey="id"
                               secondaryLabelKey="name_hi"
-                              placeholder={locale === 'hi' ? 'पूर्व-तैयारी चुनें...' : 'Select preparation...'}
+                              placeholder={locale === 'hi' ? 'बेस तैयारी चुनें...' : 'Select base prep...'}
                               className="text-xs"
                             />
                           ) : (
@@ -1530,7 +1530,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                               valueKey="id"
                               secondaryLabelKey="name_hi"
                               getSearchableText={(g: any) => getSearchableItemText(g, aliasesMap)}
-                              placeholder={locale === 'hi' ? 'कच्ची सामग्री चुनें...' : 'Select raw material...'}
+                              placeholder={locale === 'hi' ? 'कच्चा माल चुनें...' : 'Select raw material...'}
                               className="text-xs"
                             />
                           )}
@@ -1566,7 +1566,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                             type="text"
                             value={row.notes || ''}
                             onChange={(e) => handleUpdateIngredient(idx, { notes: e.target.value })}
-                            placeholder={locale === 'hi' ? 'टिप्पणी' : 'Notes'}
+                            placeholder={locale === 'hi' ? 'नोट' : 'Notes'}
                             className="w-full px-2 py-1.5 border border-[#E7E2D8] rounded-lg text-xs bg-white text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
                           />
                         </div>
@@ -1962,7 +1962,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                 ))}
               </div>
               <p className="text-xs text-stone-500 italic">
-                {locale === 'hi' ? 'श्रेणी बदलने से पहले इन मूल रेसिपी से यह उप-तैयारी हटाना अनिवार्य है।' : 'You must remove this sub-preparation from all parent recipes before converting it to a Final Dish.'}
+                {locale === 'hi' ? 'मेन डिश बनाने से पहले इस बेस तैयारी को ऊपर की सभी रेसिपी से हटाएं।' : 'Remove this base prep from those recipes before switching it to a Final Dish.'}
               </p>
               <div className="flex justify-end pt-2">
                 <Button
@@ -1971,7 +1971,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                   onClick={() => setBlockerDialog(null)}
                   className="bg-stone-800 hover:bg-stone-900 text-white cursor-pointer"
                 >
-                  {locale === 'hi' ? 'समझ गया' : 'Understood'}
+                  {locale === 'hi' ? 'ठीक है' : 'OK'}
                 </Button>
               </div>
             </div>
@@ -2026,7 +2026,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                   }}
                   className="bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
                 >
-                  {locale === 'hi' ? 'परिवर्तन जारी रखें' : 'Proceed with Change'}
+                  {locale === 'hi' ? 'बदल दें' : 'Change It'}
                 </Button>
               </div>
             </div>

@@ -270,7 +270,7 @@ export function TaxiArrivalModal({
         if (activeDriver) {
           setName(activeDriver.name);
           setSelectedDriverId(activeDriver.id);
-          setPhoneLookupMessage(`Known Driver: ${activeDriver.name}`);
+          setPhoneLookupMessage(t("marketing.knownDriverFound", { name: activeDriver.name }));
         } else {
           setPhoneLookupMessage(null);
         }
@@ -363,14 +363,14 @@ export function TaxiArrivalModal({
               <span>{t("marketing.taxiArrival")}</span>
             </h2>
             <p className="text-xs text-stone-500">
-              {t("marketing.modalSubtitle") || "Quick-entry for commercial taxis & drivers"}
+              {t("marketing.modalSubtitle")}
             </p>
           </div>
           <button
             type="button"
             onClick={handleClose}
             className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
-            aria-label="Close"
+            aria-label={t("marketing.closeLabel")}
           >
             <X className="h-5 w-5" />
           </button>
@@ -380,7 +380,7 @@ export function TaxiArrivalModal({
         {configLoading && !config ? (
           <div className="py-12 flex flex-col items-center justify-center space-y-3 text-stone-500">
             <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
-            <p className="text-xs font-semibold">{t("marketing.loadingConfig") || "Loading taxi configuration…"}</p>
+            <p className="text-xs font-semibold">{t("marketing.loadingConfig")}</p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -409,7 +409,7 @@ export function TaxiArrivalModal({
                     className="w-24 sm:w-28 h-16 text-center font-mono text-2xl sm:text-3xl font-black rounded-xl border-2 border-amber-400 bg-amber-50/50 text-stone-900 focus:outline-none focus:ring-4 focus:ring-amber-500/20 uppercase tracking-widest"
                   />
                   <span className="text-[10px] text-stone-500 mt-1 font-bold uppercase tracking-wider">
-                    {t("marketing.prefixLabel") || "Prefix (RTO)"}
+                    {t("marketing.prefixLabel")}
                   </span>
                 </div>
 
@@ -437,7 +437,7 @@ export function TaxiArrivalModal({
                     className="w-full h-16 text-center font-mono text-2xl sm:text-3xl font-black rounded-xl border-2 border-amber-400 bg-amber-50/50 text-stone-900 focus:outline-none focus:ring-4 focus:ring-amber-500/20 uppercase tracking-widest"
                   />
                   <span className="text-[10px] text-stone-500 mt-1 font-bold uppercase tracking-wider">
-                    {t("marketing.numberLabel") || "Number"}
+                    {t("marketing.numberLabel")}
                   </span>
                 </div>
               </div>
@@ -445,7 +445,7 @@ export function TaxiArrivalModal({
               {/* Quick Prefix Chips for 1-Tap Entry */}
               <div className="flex items-center gap-1.5 flex-wrap justify-center pt-0.5">
                 <span className="text-[11px] font-bold text-stone-400 mr-1">
-                  {t("marketing.quickPrefixes") || "Quick:"}
+                  {t("marketing.quickPrefixes")}
                 </span>
                 {QUICK_PREFIXES.map((chip) => (
                   <button
@@ -481,19 +481,19 @@ export function TaxiArrivalModal({
                   {lookupBusy ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-stone-800 bg-amber-300 px-2 py-0.5 rounded-md">
                       <Loader2 className="h-3 w-3 animate-spin" />
-                      <span>Checking</span>
+                      <span>{t("marketing.checking")}</span>
                     </span>
                   ) : vehicle ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-950 bg-emerald-300 px-2 py-0.5 rounded-md">
                       <CheckCircle2 className="h-3 w-3 text-emerald-900" />
-                      <span>{t("marketing.returningTaxi") || "Known"}</span>
+                      <span>{t("marketing.returningTaxi")}</span>
                     </span>
                   ) : validRegistration(fullRegistration) && lookupDone ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-950 bg-amber-200 px-2 py-0.5 rounded-md">
-                      <span>{t("marketing.newTaxi") || "New"}</span>
+                      <span>{t("marketing.newTaxi")}</span>
                     </span>
                   ) : (
-                    <span className="text-[11px] text-amber-900/70 font-semibold font-mono">TAXI</span>
+                    <span className="text-[11px] text-amber-900/70 font-semibold font-mono">{t("marketing.taxiBadge")}</span>
                   )}
                 </div>
               </div>
@@ -554,7 +554,7 @@ export function TaxiArrivalModal({
                             }}
                             className="text-xs font-bold text-amber-700 hover:text-amber-800 underline cursor-pointer"
                           >
-                            + {t("marketing.differentDriver") || "Different driver operating today?"}
+                            + {t("marketing.differentDriver")}
                           </button>
                         </div>
                       ) : (
@@ -588,7 +588,7 @@ export function TaxiArrivalModal({
                               type="text"
                               value={name}
                               onChange={(e) => setName(e.target.value)}
-                              placeholder="Driver full name"
+                              placeholder={t("marketing.driverNamePlaceholder")}
                               className="w-full h-11 px-3 text-sm rounded-lg border border-stone-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                               required
                             />
@@ -602,7 +602,7 @@ export function TaxiArrivalModal({
                               }}
                               className="text-xs font-bold text-stone-600 hover:underline cursor-pointer"
                             >
-                              ← {t("marketing.backToKnownDrivers") || "Back to registered drivers"}
+                              ← {t("marketing.backToKnownDrivers")}
                             </button>
                           )}
                         </div>
@@ -614,7 +614,7 @@ export function TaxiArrivalModal({
                   <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/50 space-y-3">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
                       <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
-                      <span>{t("marketing.newTaxiHelp") || "New taxi. Select category and record driver:"}</span>
+                      <span>{t("marketing.newTaxiHelp")}</span>
                     </div>
 
                     {/* 4 Large Touch Category Buttons */}
@@ -652,13 +652,13 @@ export function TaxiArrivalModal({
                     {/* Make / Model Input */}
                     <div>
                       <label className="block text-[11px] font-semibold text-stone-600">
-                        {t("marketing.fields.make_model")} (Optional)
+                        {t("marketing.fields.make_model")} {t("marketing.optionalLabel")}
                       </label>
                       <input
                         type="text"
                         value={makeModel}
                         onChange={(e) => setMakeModel(e.target.value)}
-                        placeholder="e.g. Dzire, Ertiga, Innova"
+                        placeholder={t("marketing.makeModelPlaceholder")}
                         className="w-full h-10 px-3 text-sm rounded-lg border border-stone-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
                     </div>
@@ -697,7 +697,7 @@ export function TaxiArrivalModal({
                           type="text"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
-                          placeholder="Driver Name"
+                          placeholder={t("marketing.driverNamePlaceholder")}
                           className="w-full h-10 px-3 text-sm rounded-lg border border-stone-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                           required
                         />
@@ -722,7 +722,7 @@ export function TaxiArrivalModal({
                       }`}
                     >
                       <Users className="h-4 w-4" />
-                      <span>{t("marketing.withGuests") || "Yes · Brought Guests"}</span>
+                      <span>{t("marketing.withGuests")}</span>
                     </button>
                     <button
                       type="button"
@@ -734,7 +734,7 @@ export function TaxiArrivalModal({
                       }`}
                     >
                       <X className="h-4 w-4" />
-                      <span>{t("marketing.emptyTaxi") || "No · Empty Taxi (₹0)"}</span>
+                      <span>{t("marketing.emptyTaxi")}</span>
                     </button>
                   </div>
                 </div>
@@ -777,7 +777,7 @@ export function TaxiArrivalModal({
                 onClick={handleClose}
                 className="h-12 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm transition-transform active:scale-95 cursor-pointer"
               >
-                {t("marketing.cancel") || "Cancel"}
+                {t("marketing.cancel")}
               </button>
 
               <button

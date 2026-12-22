@@ -15,7 +15,7 @@ export async function PATCH(
 
     if (!auth.canApprovePurchases) {
       return NextResponse.json(
-        { error: 'Forbidden. You do not have permission to review purchase requests.' },
+        { error: 'You cannot review purchase requests.' },
         { status: 403 }
       );
     }
@@ -24,7 +24,7 @@ export async function PATCH(
     const { action, approved_quantity, new_max_par, review_note } = body;
 
     if (!['approve', 'adjust_and_approve', 'set_max_par_and_approve', 'reject'].includes(action)) {
-      return NextResponse.json({ error: 'Invalid approver action' }, { status: 400 });
+      return NextResponse.json({ error: 'Invalid action.' }, { status: 400 });
     }
 
     const admin = createAdminClient();
@@ -38,7 +38,7 @@ export async function PATCH(
       .single();
 
     if (lineFetchErr || !line) {
-      return NextResponse.json({ error: 'Purchase request line not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Request item not found.' }, { status: 404 });
     }
 
     if (['purchased', 'rejected'].includes(line.approval_status)) {
@@ -62,14 +62,14 @@ export async function PATCH(
     } else if (action === 'adjust_and_approve') {
       const parsedQty = Number(approved_quantity);
       if (isNaN(parsedQty) || parsedQty <= 0) {
-        return NextResponse.json({ error: 'Adjusted approved quantity must be greater than zero' }, { status: 400 });
+        return NextResponse.json({ error: 'Approved qty must be above 0.' }, { status: 400 });
       }
       lineUpdates.approval_status = 'approved';
       lineUpdates.approved_quantity = parsedQty;
     } else if (action === 'set_max_par_and_approve') {
       const parsedMaxPar = Number(new_max_par);
       if (isNaN(parsedMaxPar) || parsedMaxPar <= 0) {
-        return NextResponse.json({ error: 'New Max-Par must be greater than zero' }, { status: 400 });
+        return NextResponse.json({ error: 'Max stock must be above 0.' }, { status: 400 });
       }
 
       // Update item master max_stock_level

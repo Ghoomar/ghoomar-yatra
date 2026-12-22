@@ -532,7 +532,7 @@ test('global header is removed, Admin role preview moved to Sidebar, Gate Staff 
   assert.match(loginSrc, /signInWithPasskey/);
   assert.match(loginSrc, /completePostLogin/);
   assert.match(loginSrc, /profile\.is_active === false/);
-  assert.match(loginSrc, /Sign in with Passkey/);
+  assert.match(loginSrc, /Log in with Passkey/);
 
   const passkeysComp = readText('src/components/account/PasskeysSubsection.tsx');
   assert.match(passkeysComp, /supabase\.auth\.passkey\.list/);

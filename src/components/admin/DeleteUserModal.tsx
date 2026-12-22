@@ -140,9 +140,9 @@ export function DeleteUserModal({
               <Trash2 className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-stone-900">Delete User Account</h2>
+              <h2 className="text-base font-bold text-stone-900">Delete User</h2>
               <p className="text-[11px] text-stone-500">
-                Permanently remove user credentials and account identity
+                Remove this account permanently.
               </p>
             </div>
           </div>
@@ -178,7 +178,7 @@ export function DeleteUserModal({
           {loading && (
             <div className="py-8 flex flex-col items-center justify-center gap-2 text-stone-500">
               <RefreshCw className="h-5 w-5 animate-spin text-amber-600" />
-              <span>Checking account dependencies and business records...</span>
+              <span>Checking linked records...</span>
             </div>
           )}
 
@@ -197,10 +197,10 @@ export function DeleteUserModal({
                 <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-amber-800">
                   <div className="flex items-center gap-2 font-bold text-amber-900">
                     <ShieldAlert className="h-4 w-4 shrink-0" />
-                    Self-Deletion Prevented
+                    Cannot Delete Yourself
                   </div>
                   <p className="leading-relaxed">
-                    You cannot delete your own account. Another System Administrator must manage this account.
+                    You cannot delete your own account. Ask another admin to do this.
                   </p>
                 </div>
               )}
@@ -210,10 +210,10 @@ export function DeleteUserModal({
                 <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-amber-800">
                   <div className="flex items-center gap-2 font-bold text-amber-900">
                     <ShieldAlert className="h-4 w-4 shrink-0" />
-                    Final Administrator Safeguard
+                    Last Active Admin
                   </div>
                   <p className="leading-relaxed">
-                    The final active Administrator cannot be deleted. Create or activate another Administrator first.
+                    You cannot delete the last active admin. Add another admin first.
                   </p>
                 </div>
               )}
@@ -224,10 +224,10 @@ export function DeleteUserModal({
                   <div className="p-3.5 bg-amber-50/80 border border-amber-200 rounded-xl text-amber-900 space-y-1.5">
                     <div className="flex items-center gap-2 font-bold">
                       <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
-                      Cannot Delete: Historical Business Records Exist
+                      Cannot Delete — Past Records Exist
                     </div>
                     <p className="leading-relaxed text-amber-800 text-[11px]">
-                      This user cannot be permanently deleted because they have historical records associated with their account. Deactivate the user instead to revoke access while preserving financial, operational, and audit integrity.
+                      This user has past entries, so deleting is blocked. Turn off the account instead to stop login while keeping old records safe.
                     </p>
                   </div>
 
@@ -235,9 +235,9 @@ export function DeleteUserModal({
                     <div className="px-3 py-2 bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold flex items-center justify-between text-[11px]">
                       <span className="flex items-center gap-1.5">
                         <FileText className="h-3.5 w-3.5 text-stone-500" />
-                        Associated Records ({checkResult.totalRecords})
+                        Linked Records ({checkResult.totalRecords})
                       </span>
-                      <span className="text-stone-400">Strict Foreign Key Protection</span>
+                      <span className="text-stone-400">Protected</span>
                     </div>
                     <div className="max-h-40 overflow-y-auto divide-y divide-stone-100">
                       {checkResult.dependencies.map((dep) => (
@@ -259,19 +259,19 @@ export function DeleteUserModal({
                   <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-800 space-y-1.5">
                     <div className="flex items-center gap-2 font-bold text-red-900">
                       <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
-                      Warning: Irreversible Action
+                      Cannot Be Undone
                     </div>
                     <p className="leading-relaxed text-[11px]">
-                      Permanent deletion will immediately remove this user's authentication credentials from Supabase Auth and delete their system profile.
+                      This permanently deletes the user login and profile.
                     </p>
                     <p className="font-semibold text-red-900 text-[11px]">
-                      This action CANNOT be undone.
+                      You cannot undo this action.
                     </p>
                   </div>
 
                   <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-[11px] flex items-center gap-2">
                     <CheckCircle className="h-4 w-4 shrink-0 text-emerald-600" />
-                    <span>0 historical business records found. This account is safe to permanently delete.</span>
+                    <span>No past records found. Safe to delete.</span>
                   </div>
                 </div>
               )}
@@ -307,7 +307,7 @@ export function DeleteUserModal({
                     ) : (
                       <UserX className="h-4 w-4" />
                     )}
-                    Deactivate User Instead
+                    Turn Off Account Instead
                   </Button>
                 )}
 
@@ -324,7 +324,7 @@ export function DeleteUserModal({
                     ) : (
                       <Trash2 className="h-4 w-4" />
                     )}
-                    Permanently Delete User
+                    Delete Permanently
                   </button>
                 )}
               </>

@@ -194,7 +194,7 @@ export function RolePermissionMatrix({ roles, onPermissionsUpdated }: RolePermis
     return (
       <Card>
         <CardContent className="py-12 text-center text-stone-400 text-xs flex items-center justify-center gap-2">
-          <RefreshCw className="h-4 w-4 animate-spin text-amber-600" /> Loading Role-Based Access Control matrix...
+          <RefreshCw className="h-4 w-4 animate-spin text-amber-600" /> Loading roles &amp; permissions...
         </CardContent>
       </Card>
     );
@@ -207,10 +207,10 @@ export function RolePermissionMatrix({ roles, onPermissionsUpdated }: RolePermis
           <div>
             <CardTitle className="flex items-center gap-2 text-base text-stone-900">
               <Shield className="h-5 w-5 text-amber-600" />
-              Dynamic Role &amp; Permission Management
+              Roles &amp; Permissions
             </CardTitle>
             <CardDescription className="text-xs text-stone-500 mt-0.5">
-              Authoritative database RBAC matrix. Configure operational capabilities, navigation visibility, and page access for each role.
+              Choose which pages and actions each role can use.
             </CardDescription>
           </div>
           <Button
@@ -245,7 +245,7 @@ export function RolePermissionMatrix({ roles, onPermissionsUpdated }: RolePermis
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs flex items-center gap-2 animate-fadeIn">
             <Check className="h-4 w-4 shrink-0 text-emerald-600" />
             <span className="font-semibold">
-              Permissions successfully saved for {selectedRole?.name}! Updates take effect immediately across all sessions.
+              Saved for {selectedRole?.name}. Active right away.
             </span>
           </div>
         )}
@@ -392,7 +392,7 @@ export function RolePermissionMatrix({ roles, onPermissionsUpdated }: RolePermis
                     <div className="text-emerald-700 flex items-center gap-1.5 bg-emerald-50/70 border border-emerald-200/80 p-2 rounded-lg">
                       <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                       <span className="font-medium">
-                        {locale === 'hi' ? 'अनुमतियों द्वारा सत्यापित' : 'Authorized by assigned permissions'}
+                        {locale === 'hi' ? 'सही है' : 'Allowed for this role'}
                       </span>
                     </div>
                   )}
@@ -460,7 +460,7 @@ export function RolePermissionMatrix({ roles, onPermissionsUpdated }: RolePermis
                             </span>
                             {isProtectedAdminManage && (
                               <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-amber-800 bg-amber-100/80 px-1.5 py-0.2 rounded">
-                                <Lock className="h-2.5 w-2.5" /> Core Lockout Protection
+                                <Lock className="h-2.5 w-2.5" /> Locked for Admin
                               </span>
                             )}
                           </div>
@@ -481,7 +481,7 @@ export function RolePermissionMatrix({ roles, onPermissionsUpdated }: RolePermis
         <div className="pt-4 border-t border-stone-200 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[11px] text-stone-500">
             <Info className="h-3.5 w-3.5 text-stone-400" />
-            <span>Changes save directly to database table <code>role_permissions</code> and update user sessions in real-time.</span>
+            <span>Changes take effect immediately.</span>
           </div>
           <Button
             variant="amber"

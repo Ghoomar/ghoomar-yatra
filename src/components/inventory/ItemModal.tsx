@@ -1278,10 +1278,10 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                 if (isCustom !== undefined) setIsCustomHindi(isCustom);
               }}
               entityType="inventory_item"
-              englishLabel={locale === 'hi' ? 'आइटम का नाम (अंग्रेज़ी)' : 'Item Name (English)'}
+              englishLabel={locale === 'hi' ? 'आइटम का नाम (English)' : 'Item Name (English)'}
               hindiLabel={locale === 'hi' ? 'आइटम का नाम (हिंदी)' : 'Item Name (Hindi)'}
               placeholderEnglish="e.g. Sunflower Oil, Basmati Rice"
-              placeholderHindi="उदा. सनफ्लावर ऑयल, बासमती चावल"
+              placeholderHindi="जैसे सनफ्लावर ऑयल, बासमती चावल"
               required
             />
 
@@ -1597,7 +1597,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                     onClick={() => fetchPackagings()}
                     className="font-semibold underline hover:text-rose-900 cursor-pointer shrink-0"
                   >
-                    {locale === 'hi' ? 'पुनः प्रयास करें' : 'Retry'}
+                    {locale === 'hi' ? 'दोबारा कोशिश करें' : 'Retry'}
                   </button>
                 </div>
               ) : displayedPackagings.length === 0 ? (

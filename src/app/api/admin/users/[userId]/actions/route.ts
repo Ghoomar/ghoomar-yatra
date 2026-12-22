@@ -23,7 +23,7 @@ async function verifyAdminCaller(request: Request) {
   }
 
   if (!user) {
-    return { authorized: false, status: 401, error: 'Authentication required. Please log in.' };
+    return { authorized: false, status: 401, error: 'Please log in first.' };
   }
 
   const { data: profile, error: profErr } = await serverSupabase
@@ -33,7 +33,7 @@ async function verifyAdminCaller(request: Request) {
     .single();
 
   if (profErr || !profile || !profile.is_active) {
-    return { authorized: false, status: 403, error: 'Access denied. Account is inactive or unverified.' };
+    return { authorized: false, status: 403, error: 'Your account is turned off.' };
   }
 
   const { data: permCheck } = await serverSupabase
@@ -46,7 +46,7 @@ async function verifyAdminCaller(request: Request) {
     profile.role?.name === 'Admin';
 
   if (!hasAdminPerm) {
-    return { authorized: false, status: 403, error: 'Access denied. System Administrator privilege required.' };
+    return { authorized: false, status: 403, error: 'Only an admin can do this.' };
   }
 
   return { authorized: true, caller: profile, serverSupabase };
@@ -91,7 +91,7 @@ export async function POST(
       if (nextStatus === false) {
         if (userId === auth.caller.id) {
           return NextResponse.json(
-            { error: 'Cannot deactivate your own administrator account.' },
+            { error: 'You cannot turn off your own account.' },
             { status: 400 }
           );
         }
@@ -105,7 +105,7 @@ export async function POST(
 
           if ((activeAdminCount || 0) <= 1) {
             return NextResponse.json(
-              { error: 'Cannot deactivate the only remaining active System Administrator account.' },
+              { error: 'Cannot turn off the last active Admin account.' },
               { status: 400 }
             );
           }
@@ -164,7 +164,7 @@ export async function POST(
 
       return NextResponse.json({
         success: true,
-        message: 'User sessions successfully invalidated.',
+        message: 'User logged out from all devices.',
       });
     }
 
@@ -202,7 +202,7 @@ export async function POST(
         metadata: { revoked_by: auth.caller.full_name },
       });
 
-      return NextResponse.json({ success: true, message: 'Device authorization successfully revoked.' });
+      return NextResponse.json({ success: true, message: 'Device removed.' });
     }
 
     return NextResponse.json({ error: 'Unsupported administrative action.' }, { status: 400 });

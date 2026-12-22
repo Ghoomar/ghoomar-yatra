@@ -1,38 +1,38 @@
 {
   "title": "गेट काउंटर",
   "enrolled": "रजिस्टर्ड",
-  "enrollGuardDevice": "गार्ड का फोन रजिस्टर करें",
+  "enrollGuardDevice": "फोन रजिस्टर करें",
   "syncStatus": {
     "syncing": "सिंक हो रहा है ({count})",
     "offline": "ऑफलाइन ({count})",
     "failed": "सिंक रुका ({count})",
     "synced": "सिंक हो गया"
   },
-  "refreshTitle": "पेज रीफ्रेश और सिंक करें",
+  "refreshTitle": "रीफ्रेश और सिंक करें",
   "kpi": {
     "todaysVisitors": "आज आने वाले लोग",
-    "todaysVehicles": "आज आने वाली गाड़ियां"
+    "todaysVehicles": "आज के वाहन"
   },
   "visitors": {
     "title": "आने वाले लोग",
-    "lastAction": "पिछली एंट्री: {action}",
-    "undoLastTap": "पिछली एंट्री हटाएं",
+    "lastAction": "पिछला: {action}",
+    "undoLastTap": "पिछला हटाएं",
     "person": "1 व्यक्ति",
-    "group": "फैमिली / ग्रुप",
+    "group": "ग्रुप",
     "addOnePerson": "+1 व्यक्ति"
   },
   "vehicles": {
-    "title": "गाड़ियां",
+    "title": "वाहन",
     "car": "कार",
     "bike": "बाइक",
-    "others": "अन्य गाड़ियां",
-    "smartPrefixTitle": "गाड़ी का नंबर-प्लेट कोड डालें",
-    "smartPrefixSubtitle": "2 अक्षर (राज्य) और 2 अंक (RTO नंबर) डालें",
+    "others": "अन्य",
+    "smartPrefixTitle": "नंबर-प्लेट कोड डालें",
+    "smartPrefixSubtitle": "राज्य के 2 अक्षर और RTO के 2 अंक डालें",
     "lettersLabel": "राज्य",
     "digitsLabel": "RTO",
     "lettersPlaceholder": "MP",
     "digitsPlaceholder": "09",
-    "addVehicle": "गाड़ी दर्ज करें",
+    "addVehicle": "जोड़ें",
     "cancel": "रद्द करें",
     "invalidPrefix": "2 अक्षर और 2 अंक डालें (जैसे MP09)",
     "enterPrefixShort": "कोड डालें"
@@ -48,12 +48,12 @@
     "Others": "अन्य"
   },
   "messages": {
-    "addedVisitors": "+{count} लोग जोड़े गए",
-    "addedVehicle": "गाड़ी दर्ज ({location})",
-    "undoneVisitor": "पिछली एंट्री हटा दी गई",
-    "undoneVehicle": "पिछली गाड़ी ({location}) हटा दी गई",
-    "noEventsToUndo": "हटाने के लिए कोई एंट्री नहीं है",
-    "syncComplete": "डेटा सिंक हो गया",
+    "addedVisitors": "+{count} जोड़े",
+    "addedVehicle": "{location} जोड़ा",
+    "undoneVisitor": "पिछली एंट्री हटाई",
+    "undoneVehicle": "{location} हटाया",
+    "noEventsToUndo": "हटाने के लिए कुछ नहीं है",
+    "syncComplete": "सिंक हो गया",
     "syncFailed": "सिंक नहीं हुआ: {error}"
   }
 }

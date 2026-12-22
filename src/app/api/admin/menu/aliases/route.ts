@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Alias is required.' }, { status: 400 });
     }
     if (!menu_item_id) {
-      return NextResponse.json({ error: 'Canonical Menu Item is required.' }, { status: 400 });
+      return NextResponse.json({ error: 'Select a main menu item.' }, { status: 400 });
     }
 
     const cleanAlias = alias.trim();

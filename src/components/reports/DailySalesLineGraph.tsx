@@ -395,7 +395,7 @@ export function DailySalesLineGraph({
                   size="xs"
                   className="w-auto min-w-[125px]"
                   triggerClassName="border-0 bg-transparent shadow-none px-1 py-0.5 min-h-[30px] sm:min-h-[26px] font-medium text-stone-900"
-                  aria-label="Month Filter"
+                  aria-label={t('reports.salesLineGraph.monthFilter')}
                   options={monthOptions.map((opt) => ({
                     value: opt.value,
                     label: opt.label,
@@ -439,7 +439,7 @@ export function DailySalesLineGraph({
                   type="button"
                   onClick={() => onSelectDate && onSelectDate(null)}
                   className="text-amber-700 hover:text-amber-950 font-bold ml-1 cursor-pointer"
-                  title="Clear drill-down"
+                  title={t('reports.salesLineGraph.clearDate')}
                 >
                   ✕
                 </button>

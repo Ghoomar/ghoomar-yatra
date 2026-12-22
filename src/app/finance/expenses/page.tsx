@@ -104,7 +104,7 @@ export default function ExpensesPage() {
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!categoryId || amount <= 0 || !description) {
-      alert('Please select category, description, and valid amount.');
+      alert(locale === 'hi' ? 'कैटेगरी, विवरण और सही रकम भरें।' : 'Pick a category, enter a description, and add an amount.');
       return;
     }
     setSaving(true);

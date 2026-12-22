@@ -448,13 +448,13 @@ export default function VendorDetailPage({
   };
 
   const formatFrequency = (freq?: string | null) => {
-    if (!freq) return locale === 'hi' ? 'साप्ताहिक' : 'Weekly';
+    if (!freq) return locale === 'hi' ? 'हर हफ्ते' : 'Weekly';
     if (locale !== 'hi') return freq;
-    if (freq === 'Per Delivery') return 'प्रत्येक डिलीवरी';
-    if (freq === 'Weekly') return 'साप्ताहिक';
+    if (freq === 'Per Delivery') return 'हर डिलीवरी';
+    if (freq === 'Weekly') return 'हर हफ्ते';
     if (freq === 'Bi-weekly') return 'हर 15 दिन';
-    if (freq === 'Monthly') return 'मासिक';
-    if (freq === 'As Needed') return 'ज़रूरत के अनुसार';
+    if (freq === 'Monthly') return 'हर महीने';
+    if (freq === 'As Needed') return 'ज़रूरत पर';
     return freq;
   };
 
@@ -750,7 +750,7 @@ export default function VendorDetailPage({
           .eq('id', existing.id);
 
         if (error) throw error;
-        setMessage({ type: 'success', text: 'Existing catalog link updated with new agreed rate.' });
+        setMessage({ type: 'success', text: locale === 'hi' ? 'तय रेट अपडेट हो गया।' : 'Rate updated.' });
       } else {
         const { error } = await supabase.from('vendor_items').insert({
           vendor_id: vendorId,
@@ -761,7 +761,7 @@ export default function VendorDetailPage({
         });
 
         if (error) throw error;
-        setMessage({ type: 'success', text: 'Item linked to vendor catalog successfully.' });
+        setMessage({ type: 'success', text: locale === 'hi' ? 'सामान वेंडर से जुड़ गया।' : 'Item linked to vendor.' });
       }
 
       await loadVendorData();
@@ -771,9 +771,9 @@ export default function VendorDetailPage({
     } catch (err: any) {
       console.error(err);
       if (err.code === '23505' || err.message?.includes('duplicate key')) {
-        setMessage({ type: 'error', text: 'This item is already linked to this vendor.' });
+        setMessage({ type: 'error', text: locale === 'hi' ? 'यह सामान पहले से जुड़ा है।' : 'This item is already linked.' });
       } else {
-        setMessage({ type: 'error', text: 'Failed to link item: ' + (err.message || 'Database error') });
+        setMessage({ type: 'error', text: (locale === 'hi' ? 'सामान लिंक नहीं हुआ: ' : 'Could not link item: ') + (err.message || 'Error') });
       }
     } finally {
       setLinkingItem(false);
@@ -1103,7 +1103,7 @@ export default function VendorDetailPage({
               <div className="grid grid-cols-3 gap-2">
                 <span className="text-stone-500 font-medium">{t('purchases.vendors.modal.paymentTerms')}:</span>
                 <span className="col-span-2 text-stone-900 font-semibold">
-                  {vendor.payment_terms || (locale === 'hi' ? '7 दिन की अवधि' : 'Net 7 Days')}
+                  {vendor.payment_terms || (locale === 'hi' ? '7 दिन में' : 'Net 7 Days')}
                 </span>
               </div>
 
@@ -1627,9 +1627,9 @@ export default function VendorDetailPage({
                         </td>
                         <td className="py-3 px-3 text-center whitespace-nowrap">
                           {vi.is_preferred ? (
-                            <Badge variant="success">{locale === 'hi' ? 'प्राथमिक' : 'Preferred'}</Badge>
+                            <Badge variant="success">{locale === 'hi' ? 'मुख्य' : 'Preferred'}</Badge>
                           ) : (
-                            <Badge variant="default">{locale === 'hi' ? 'वैकल्पिक' : 'Alternate'}</Badge>
+                            <Badge variant="default">{locale === 'hi' ? 'दूसरा' : 'Alternate'}</Badge>
                           )}
                         </td>
                       </tr>
@@ -1650,7 +1650,7 @@ export default function VendorDetailPage({
         vendor={vendor}
         onSaved={(updated) => {
           setVendor(updated);
-          setMessage({ type: 'success', text: 'Vendor details updated successfully.' });
+          setMessage({ type: 'success', text: locale === 'hi' ? 'वेंडर अपडेट हो गया।' : 'Vendor updated.' });
           loadVendorData();
         }}
       />

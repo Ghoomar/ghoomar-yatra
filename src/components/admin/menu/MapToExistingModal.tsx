@@ -99,7 +99,7 @@ export function MapToExistingModal({
 
   const handleMap = async (force: boolean = false) => {
     if (!selectedTargetId) {
-      setError(locale === 'hi' ? 'कृपया लक्ष्य मेन्यू आइटम चुनें।' : 'Please select a canonical target item.');
+      setError(locale === 'hi' ? 'मेन आइटम चुनें।' : 'Select a main menu item.');
       return;
     }
 
@@ -152,12 +152,12 @@ export function MapToExistingModal({
             </div>
             <div>
               <h3 className="font-bold text-stone-900 text-sm">
-                {locale === 'hi' ? 'मौजूदा मेन्यू आइटम से मैप करें' : 'Map to Existing Menu Item'}
+                {locale === 'hi' ? 'मौजूदा आइटम से जोड़ें' : 'Link to Existing Item'}
               </h3>
               <p className="text-[11px] text-stone-500 mt-0.5">
                 {locale === 'hi'
-                  ? 'पेटपूजा के इस नाम को मौजूदा मुख्य मेन्यू आइटम के उपनाम (Alias) के रूप में जोड़ें'
-                  : 'Link external Petpooja item name as an alias to a canonical Menu Master record'}
+                  ? 'Petpooja के इस नाम को मौजूदा मेन आइटम के दूसरे नाम (Alias) के रूप में जोड़ें'
+                  : 'Save this Petpooja name as an alias on an existing menu item'}
               </p>
             </div>
           </div>
@@ -182,7 +182,7 @@ export function MapToExistingModal({
             <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl text-xs space-y-2">
               <div className="flex items-start gap-2 text-amber-900 font-semibold">
                 <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                <span>{locale === 'hi' ? 'उपनाम टकराव (Alias Conflict)' : 'Alias Mapping Conflict'}</span>
+                <span>{locale === 'hi' ? 'नाम पहले से जुड़ा है' : 'Alias Already Used'}</span>
               </div>
               <p className="text-amber-800 text-[11px] leading-relaxed">
                 {conflictData.message}
@@ -195,7 +195,7 @@ export function MapToExistingModal({
                   disabled={loading}
                   className="bg-amber-600 hover:bg-amber-700 text-white text-xs h-7"
                 >
-                  {locale === 'hi' ? 'पुष्टि करें और पुनः असाइन करें' : 'Confirm & Reassign'}
+                  {locale === 'hi' ? 'बदलकर जोड़ें' : 'Reassign & Link'}
                 </Button>
                 <Button
                   variant="outline"
@@ -212,7 +212,7 @@ export function MapToExistingModal({
           {/* Source Item Card */}
           <div className="p-3.5 bg-stone-50 border border-stone-200 rounded-xl space-y-1">
             <span className="text-[10px] font-bold text-stone-500 uppercase tracking-wider block">
-              {locale === 'hi' ? 'पेटपूजा कच्चा नाम (स्रोत)' : 'Petpooja Item Name (Source)'}
+              {locale === 'hi' ? 'Petpooja नाम' : 'Petpooja Item Name'}
             </span>
             <div className="flex items-center justify-between">
               <span className="font-mono text-sm font-bold text-stone-900">
@@ -227,7 +227,7 @@ export function MapToExistingModal({
           {/* Mapping Arrow Indicator */}
           <div className="flex items-center justify-center text-stone-400">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-full border border-stone-200">
-              <span>{locale === 'hi' ? 'मैप होगा' : 'Maps to Canonical'}</span>
+              <span>{locale === 'hi' ? 'इसमें जुड़ेगा' : 'Links to'}</span>
               <ArrowRight className="h-3 w-3" />
             </div>
           </div>
@@ -235,13 +235,13 @@ export function MapToExistingModal({
           {/* Target Canonical Item Selection */}
           <div className="space-y-2">
             <label className="text-xs font-bold text-stone-700 block">
-              {locale === 'hi' ? 'अधिकृत मेन्यू आइटम चुनें' : 'Select Canonical Menu Item'}
+              {locale === 'hi' ? 'मेन आइटम चुनें' : 'Pick Main Menu Item'}
             </label>
 
             {/* Quick search input */}
             <input
               type="text"
-              placeholder={locale === 'hi' ? 'आइटम का नाम खोजें...' : 'Search canonical item name...'}
+              placeholder={locale === 'hi' ? 'आइटम खोजें...' : 'Search item name...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full rounded-xl border border-stone-200 px-3 py-1.5 text-xs focus:border-amber-500 focus:outline-none bg-stone-50/50"
@@ -266,7 +266,7 @@ export function MapToExistingModal({
             <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1">
               <div className="flex items-center gap-1.5 text-emerald-800 text-xs font-bold">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>{locale === 'hi' ? 'चयनित अधिकृत आइटम:' : 'Selected Canonical Item:'}</span>
+                <span>{locale === 'hi' ? 'चुना गया मेन आइटम:' : 'Selected Main Item:'}</span>
               </div>
               <div className="flex items-baseline justify-between pt-0.5">
                 <span className="font-bold text-stone-900 text-sm">
@@ -282,8 +282,8 @@ export function MapToExistingModal({
           {/* Explanation note */}
           <p className="text-[11px] text-stone-500 leading-relaxed italic">
             {locale === 'hi'
-              ? 'मैप करने पर, यह नाम अधिकृत आइटम का Alias बन जाएगा, डुप्लीकेट रिकॉर्ड हट जाएगा, और सभी पिछली बिक्री रिपोर्टें अपने आप सही श्रेणी में वर्गीकृत हो जाएंगी।'
-              : 'Mapping will record this name as an authoritative POS alias, eliminate the redundant Needs Setup item, and retroactively classify all past and future sales to this canonical category.'}
+              ? 'जोड़ने पर यह नाम मेन आइटम के Alias में चला जाएगा, डुप्लीकेट हट जाएगा और पुरानी बिक्री रिपोर्ट सही कैटेगरी में दिखेंगी।'
+              : 'This name becomes an alias on the main item, the duplicate is removed, and past sales reports show under the right category.'}
           </p>
 
           {/* Actions */}
@@ -298,7 +298,7 @@ export function MapToExistingModal({
               disabled={loading || !selectedTargetId}
               className="bg-amber-600 hover:bg-amber-700 text-white"
             >
-              {loading ? (locale === 'hi' ? 'सहेज रहे हैं...' : 'Mapping...') : (locale === 'hi' ? 'मैप करें और सहेजें' : 'Map as Alias & Resolve')}
+              {loading ? (locale === 'hi' ? 'सेव हो रहा है...' : 'Linking...') : (locale === 'hi' ? 'जोड़ें और सेव करें' : 'Link & Save')}
             </Button>
           </div>
         </div>

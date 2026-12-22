@@ -115,7 +115,7 @@ export function PhysicalAssetsView() {
       });
     } catch (err: any) {
       console.error('Error loading physical assets:', err);
-      setMessage({ type: 'error', text: err.message || 'Failed to load physical asset register.' });
+      setMessage({ type: 'error', text: err.message || 'Could not load assets.' });
     } finally {
       setLoading(false);
     }

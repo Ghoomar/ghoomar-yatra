@@ -10,7 +10,7 @@ async function verifyAdminCaller(request: Request) {
   const { data: { user }, error: authErr } = await serverSupabase.auth.getUser(bearerToken);
 
   if (authErr || !user) {
-    return { authorized: false, status: 401, error: 'Authentication required. Please log in.' };
+    return { authorized: false, status: 401, error: 'Please log in first.' };
   }
 
   const { data: profile, error: profErr } = await serverSupabase
@@ -20,7 +20,7 @@ async function verifyAdminCaller(request: Request) {
     .single();
 
   if (profErr || !profile || !profile.is_active) {
-    return { authorized: false, status: 403, error: 'Access denied. Account is inactive or unverified.' };
+    return { authorized: false, status: 403, error: 'Your account is turned off.' };
   }
 
   // Check if caller's role has admin.manage permission or is named Admin
@@ -32,7 +32,7 @@ async function verifyAdminCaller(request: Request) {
   const hasAdminPerm = permCheck?.some((rp: any) => rp.permissions?.code === 'admin.manage') || profile.role?.name === 'Admin';
 
   if (!hasAdminPerm) {
-    return { authorized: false, status: 403, error: 'Access denied. System Administrator privilege required.' };
+    return { authorized: false, status: 403, error: 'Only an admin can do this.' };
   }
 
   return { authorized: true, caller: profile, serverSupabase };
@@ -193,7 +193,7 @@ export async function PUT(request: Request) {
 
       if ((activeAdminCount || 0) <= 1) {
         return NextResponse.json(
-          { error: 'Cannot deactivate the only remaining active System Administrator account.' },
+          { error: 'Cannot turn off the last active Admin account.' },
           { status: 400 }
         );
       }
@@ -361,48 +361,48 @@ async function checkUserDependencies(
   const dependencies: { table: string; label: string; count: number }[] = [];
 
   const expTotal = (expApproved.count || 0) + (expRecorded.count || 0);
-  if (expTotal > 0) dependencies.push({ table: 'expenses', label: 'Expenses (Approved / Recorded)', count: expTotal });
+  if (expTotal > 0) dependencies.push({ table: 'expenses', label: 'Expenses', count: expTotal });
 
-  if ((salApproved.count || 0) > 0) dependencies.push({ table: 'employee_salary_payments', label: 'Salary Payments Recorded', count: salApproved.count! });
+  if ((salApproved.count || 0) > 0) dependencies.push({ table: 'employee_salary_payments', label: 'Salary Payments', count: salApproved.count! });
 
-  if ((attMarked.count || 0) > 0) dependencies.push({ table: 'attendance', label: 'Staff Attendance Records', count: attMarked.count! });
+  if ((attMarked.count || 0) > 0) dependencies.push({ table: 'attendance', label: 'Attendance Entries', count: attMarked.count! });
 
-  if ((stockCreated.count || 0) > 0) dependencies.push({ table: 'stock_movements', label: 'Inventory Stock Movements', count: stockCreated.count! });
+  if ((stockCreated.count || 0) > 0) dependencies.push({ table: 'stock_movements', label: 'Stock Updates', count: stockCreated.count! });
 
-  if ((consCreated.count || 0) > 0) dependencies.push({ table: 'consumption_issues', label: 'Kitchen Store Issues', count: consCreated.count! });
+  if ((consCreated.count || 0) > 0) dependencies.push({ table: 'consumption_issues', label: 'Store Issues', count: consCreated.count! });
 
   const invTotal = (invCreated.count || 0) + (invApproved.count || 0);
-  if (invTotal > 0) dependencies.push({ table: 'inventory_counts', label: 'Physical Inventory Counts', count: invTotal });
+  if (invTotal > 0) dependencies.push({ table: 'inventory_counts', label: 'Stock Counts', count: invTotal });
 
-  if ((purchCreated.count || 0) > 0) dependencies.push({ table: 'purchase_headers', label: 'Purchase Invoices', count: purchCreated.count! });
+  if ((purchCreated.count || 0) > 0) dependencies.push({ table: 'purchase_headers', label: 'Purchase Bills', count: purchCreated.count! });
 
-  if ((vpayCreated.count || 0) > 0) dependencies.push({ table: 'vendor_payments', label: 'Vendor Payment Records', count: vpayCreated.count! });
+  if ((vpayCreated.count || 0) > 0) dependencies.push({ table: 'vendor_payments', label: 'Vendor Payments', count: vpayCreated.count! });
 
-  if ((salesEntered.count || 0) > 0) dependencies.push({ table: 'sales_import_batches', label: 'Petpooja Sales Import Batches', count: salesEntered.count! });
+  if ((salesEntered.count || 0) > 0) dependencies.push({ table: 'sales_import_batches', label: 'Sales Uploads', count: salesEntered.count! });
 
-  if ((visEntered.count || 0) > 0) dependencies.push({ table: 'visitor_counter_events', label: 'Gate Visitor Counters', count: visEntered.count! });
+  if ((visEntered.count || 0) > 0) dependencies.push({ table: 'visitor_counter_events', label: 'Gate Visitor Counts', count: visEntered.count! });
 
-  if ((vehEntered.count || 0) > 0) dependencies.push({ table: 'vehicle_counter_events', label: 'Gate Vehicle Counters', count: vehEntered.count! });
+  if ((vehEntered.count || 0) > 0) dependencies.push({ table: 'vehicle_counter_events', label: 'Gate Vehicle Counts', count: vehEntered.count! });
 
-  if ((actEntered.count || 0) > 0) dependencies.push({ table: 'activity_daily_records', label: 'Village Activity Records', count: actEntered.count! });
+  if ((actEntered.count || 0) > 0) dependencies.push({ table: 'activity_daily_records', label: 'Activity Entries', count: actEntered.count! });
 
-  if ((tipsRecorded.count || 0) > 0) dependencies.push({ table: 'tips', label: 'Staff Tip Collections', count: tipsRecorded.count! });
+  if ((tipsRecorded.count || 0) > 0) dependencies.push({ table: 'tips', label: 'Tip Entries', count: tipsRecorded.count! });
 
-  if ((eftRecorded.count || 0) > 0) dependencies.push({ table: 'employee_financial_transactions', label: 'Staff Ledger Transactions', count: eftRecorded.count! });
+  if ((eftRecorded.count || 0) > 0) dependencies.push({ table: 'employee_financial_transactions', label: 'Staff Advances & Adjustments', count: eftRecorded.count! });
 
-  if ((unifIssued.count || 0) > 0) dependencies.push({ table: 'employee_uniform_issues', label: 'Staff Uniform Custody Records', count: unifIssued.count! });
+  if ((unifIssued.count || 0) > 0) dependencies.push({ table: 'employee_uniform_issues', label: 'Uniform Records', count: unifIssued.count! });
 
-  if ((meterRecorded.count || 0) > 0) dependencies.push({ table: 'meter_readings', label: 'Electricity Meter Readings', count: meterRecorded.count! });
+  if ((meterRecorded.count || 0) > 0) dependencies.push({ table: 'meter_readings', label: 'Electricity Readings', count: meterRecorded.count! });
 
-  if ((lpgRecorded.count || 0) > 0) dependencies.push({ table: 'lpg_transactions', label: 'LPG Gas Cylinder Records', count: lpgRecorded.count! });
+  if ((lpgRecorded.count || 0) > 0) dependencies.push({ table: 'lpg_transactions', label: 'LPG Gas Entries', count: lpgRecorded.count! });
 
-  if ((dieselRecorded.count || 0) > 0) dependencies.push({ table: 'diesel_transactions', label: 'Generator Diesel Records', count: dieselRecorded.count! });
+  if ((dieselRecorded.count || 0) > 0) dependencies.push({ table: 'diesel_transactions', label: 'Diesel Entries', count: dieselRecorded.count! });
 
-  if ((actualsReconciled.count || 0) > 0) dependencies.push({ table: 'financial_monthly_actuals', label: 'Monthly Financial Reconciliations', count: actualsReconciled.count! });
+  if ((actualsReconciled.count || 0) > 0) dependencies.push({ table: 'financial_monthly_actuals', label: 'Monthly Closing Records', count: actualsReconciled.count! });
 
-  if ((auditLogs.count || 0) > 0) dependencies.push({ table: 'audit_logs', label: 'Administrative Audit Trail Entries', count: auditLogs.count! });
+  if ((auditLogs.count || 0) > 0) dependencies.push({ table: 'audit_logs', label: 'Activity History', count: auditLogs.count! });
 
-  if ((gateDevices.count || 0) > 0) dependencies.push({ table: 'gate_device_authorizations', label: 'Active Gate Device Authorizations', count: gateDevices.count! });
+  if ((gateDevices.count || 0) > 0) dependencies.push({ table: 'gate_device_authorizations', label: 'Gate Devices', count: gateDevices.count! });
 
   const totalRecords = dependencies.reduce((acc, d) => acc + d.count, 0);
   const canDelete = !isSelf && !isLastAdmin && totalRecords === 0;
@@ -482,7 +482,7 @@ export async function DELETE(request: Request) {
     // 2. Final Administrator safeguard
     if (check.isLastAdmin) {
       return NextResponse.json(
-        { error: 'The final active Administrator cannot be deleted. Create or activate another Administrator first.' },
+        { error: 'Cannot delete the last active Admin. Add another Admin first.' },
         { status: 400 }
       );
     }
@@ -491,7 +491,7 @@ export async function DELETE(request: Request) {
     if (check.dependencies.length > 0) {
       return NextResponse.json(
         {
-          error: 'This user cannot be permanently deleted because they have historical records associated with their account. Deactivate the user instead.',
+          error: 'This user has past records, so they cannot be deleted. Turn off their account instead.',
           dependencies: check.dependencies,
           totalRecords: check.totalRecords,
         },

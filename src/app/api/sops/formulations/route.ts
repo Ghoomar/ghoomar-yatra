@@ -30,11 +30,11 @@ export async function POST(request: NextRequest) {
     } = body;
 
     if (!canonical_dish_id) {
-      return NextResponse.json({ error: 'canonical_dish_id is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Dish ID is required' }, { status: 400 });
     }
 
     if (!name || !name.trim()) {
-      return NextResponse.json({ error: 'Formulation name is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Recipe name is required' }, { status: 400 });
     }
 
     const admin = createAdminClient();
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (dishErr || !dish) {
-      return NextResponse.json({ error: 'Canonical dish not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Dish not found' }, { status: 404 });
     }
 
     // 2. Build header

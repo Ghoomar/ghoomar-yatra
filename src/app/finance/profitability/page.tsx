@@ -597,8 +597,12 @@ export default function ProfitabilityPage() {
               </div>
               <p className="text-stone-500 text-[11px]">
                 {breakEven.requiredDailyRevenue > 0
-                  ? <>Requires <strong>{formatINR(breakEven.requiredDailyRevenue)}/day</strong> across {breakEven.daysRemaining} days remaining.</>
-                  : <>Break-Even reached for the month.</>
+                  ? locale === 'hi'
+                    ? <>बाकी {breakEven.daysRemaining} दिनों में रोज़ <strong>{formatINR(breakEven.requiredDailyRevenue)}</strong> सेल चाहिए।</>
+                    : <>Need <strong>{formatINR(breakEven.requiredDailyRevenue)}/day</strong> for {breakEven.daysRemaining} days left.</>
+                  : locale === 'hi'
+                    ? <>इस महीने का ब्रेक-ईवन पूरा हो गया।</>
+                    : <>Break-even reached this month.</>
                 }
               </p>
             </div>
@@ -609,7 +613,7 @@ export default function ProfitabilityPage() {
                 {breakEven.breakEvenProgressPercent}%
               </div>
               <p className="text-stone-500 text-[11px]">
-                Projected: <strong>{formatINR(breakEven.projectedMonthEndRevenue, true)}</strong>
+                {locale === 'hi' ? 'अंदाज़ा:' : 'Projected:'} <strong>{formatINR(breakEven.projectedMonthEndRevenue, true)}</strong>
               </p>
             </div>
           </div>

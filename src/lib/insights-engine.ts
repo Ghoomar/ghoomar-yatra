@@ -31,8 +31,8 @@ export function generateManagementInsights(input: InsightInput): InsightItem[] {
         id: 'tgt-ahead',
         category: 'Target',
         type: 'Fact',
-        statement: `Today's revenue is ${pct}% ahead of the operational weekday target.`,
-        detail: `Achieved ₹${input.netSales.toLocaleString('en-IN')} against target of ₹${input.dailyTarget.toLocaleString('en-IN')}.`,
+        statement: `Today's sales are ${pct}% above target.`,
+        detail: `₹${input.netSales.toLocaleString('en-IN')} done vs ₹${input.dailyTarget.toLocaleString('en-IN')} target.`,
         severity: 'positive',
       });
     } else {
@@ -40,8 +40,8 @@ export function generateManagementInsights(input: InsightInput): InsightItem[] {
         id: 'tgt-behind',
         category: 'Target',
         type: 'Fact',
-        statement: `Today's revenue is ${pct}% behind the operational weekday target.`,
-        detail: `Shortfall of ₹${Math.abs(diff).toLocaleString('en-IN')} remains to achieve target.`,
+        statement: `Today's sales are ${pct}% below target.`,
+        detail: `₹${Math.abs(diff).toLocaleString('en-IN')} more needed today.`,
         severity: pct > 25 ? 'warning' : 'neutral',
       });
     }
@@ -55,8 +55,8 @@ export function generateManagementInsights(input: InsightInput): InsightItem[] {
         id: 'be-below',
         category: 'Profitability',
         type: 'Projection',
-        statement: 'At current month-to-date pace, projected month-end revenue is below the Calculated Break-Even Point.',
-        detail: 'Management intervention required on highway visibility and weekend dining demand.',
+        statement: 'At this pace, monthly sales will finish below break-even.',
+        detail: 'Focus on bringing in more highway and weekend guests.',
         severity: 'critical',
       });
     } else {
@@ -65,8 +65,8 @@ export function generateManagementInsights(input: InsightInput): InsightItem[] {
         id: 'be-on-track',
         category: 'Profitability',
         type: 'Projection',
-        statement: 'Current monthly revenue pace is on track to achieve and exceed the Calculated Break-Even Point.',
-        detail: `Projected month-end: ₹${projLakhs}L.`,
+        statement: 'On track to beat monthly break-even.',
+        detail: `Est. month-end: ₹${projLakhs}L.`,
         severity: 'positive',
       });
     }
@@ -78,8 +78,8 @@ export function generateManagementInsights(input: InsightInput): InsightItem[] {
       id: 'inv-shortage',
       category: 'Inventory',
       type: 'Anomaly',
-      statement: `${input.lowStockItemsCount} critical inventory SKUs have fallen below minimum safety stock levels.`,
-      detail: 'Storekeeper purchase orders required immediately to prevent kitchen stockout.',
+      statement: `${input.lowStockItemsCount} items are low on stock.`,
+      detail: 'Order soon so the kitchen does not run out.',
       severity: 'warning',
     });
   }
@@ -90,8 +90,8 @@ export function generateManagementInsights(input: InsightInput): InsightItem[] {
       id: 'staff-absent',
       category: 'Staffing',
       type: 'Anomaly',
-      statement: `${input.absentStaffCount} operational staff members are absent today.`,
-      detail: 'Service captain should reallocate dining floor stations for dinner highway rush.',
+      statement: `${input.absentStaffCount} staff are absent today.`,
+      detail: 'Adjust floor duty before the dinner rush.',
       severity: 'warning',
     });
   }

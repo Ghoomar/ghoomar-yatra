@@ -428,7 +428,7 @@ export default function StoreIssuesPage() {
     e.preventDefault();
 
     if (!sourceLocationId) {
-      setMessage({ type: 'error', text: locale === 'hi' ? 'स्टोर लोकेशन चुनना अनिवार्य है।' : 'Source Store Location is required.' });
+      setMessage({ type: 'error', text: locale === 'hi' ? 'स्टोर चुनें।' : 'Select a store location.' });
       return;
     }
 
@@ -436,8 +436,8 @@ export default function StoreIssuesPage() {
       setMessage({
         type: 'error',
         text: locale === 'hi'
-          ? 'सामान लेने वाला स्टाफ चुनना अनिवार्य है। (Auditability requirement)'
-          : 'Receiving staff member is strictly required for store issues.',
+          ? 'सामान लेने वाला स्टाफ चुनें।'
+          : 'Select the staff member receiving these items.',
       });
       return;
     }
@@ -445,7 +445,7 @@ export default function StoreIssuesPage() {
     if (issueLines.length === 0 || issueLines.some((l) => !l.item_id || l.quantity <= 0)) {
       setMessage({
         type: 'error',
-        text: locale === 'hi' ? 'कृपया सभी सामान और सही मात्रा दर्ज करें।' : 'Please specify valid items and quantities greater than 0.',
+        text: locale === 'hi' ? 'सही आइटम और 0 से ज्यादा मात्रा लिखें।' : 'Select valid items and quantities above 0.',
       });
       return;
     }
@@ -463,8 +463,8 @@ export default function StoreIssuesPage() {
         setMessage({
           type: 'error',
           text: locale === 'hi'
-            ? `"${itName}" स्टोर में उपलब्ध नहीं है (स्टॉक समाप्त)।`
-            : `"${itName}" is out of stock in the selected location.`,
+            ? `"${itName}" इस स्टोर में खत्म है।`
+            : `"${itName}" is out of stock here.`,
         });
         return;
       }
@@ -475,8 +475,8 @@ export default function StoreIssuesPage() {
         setMessage({
           type: 'error',
           text: locale === 'hi'
-            ? `"${itName}" के लिए स्टोर में पर्याप्त स्टॉक नहीं है। अनुरोधित: ${requestedBaseQty} ${itUnitSym}, उपलब्ध: ${locStock} ${itUnitSym}।`
-            : `Insufficient stock for "${itName}". Requested: ${requestedBaseQty} ${itUnitSym}, Available in store: ${locStock} ${itUnitSym}.`,
+            ? `"${itName}" का स्टॉक कम है। मांगा: ${requestedBaseQty} ${itUnitSym}, है: ${locStock} ${itUnitSym}।`
+            : `Not enough stock for "${itName}". Requested: ${requestedBaseQty} ${itUnitSym}, available: ${locStock} ${itUnitSym}.`,
         });
         return;
       }
@@ -597,8 +597,8 @@ export default function StoreIssuesPage() {
       setMessage({
         type: 'success',
         text: locale === 'hi'
-          ? `स्टॉक सफलतापूर्वक दिया गया। प्राप्तकर्ता: ${staff?.name}।`
-          : `Stock issued successfully. Received by: ${staff?.name}.`,
+          ? `सामान दे दिया गया (${staff?.name})।`
+          : `Stock issued to ${staff?.name}.`,
       });
 
       // Reset form
@@ -621,17 +621,17 @@ export default function StoreIssuesPage() {
     e.preventDefault();
 
     if (!transferSrcLoc || !transferDestLoc) {
-      setMessage({ type: 'error', text: locale === 'hi' ? 'दोनों लोकेशन चुनना आवश्यक है।' : 'Source and destination locations are required.' });
+      setMessage({ type: 'error', text: locale === 'hi' ? 'दोनों जगहें चुनें।' : 'Select both From and To locations.' });
       return;
     }
 
     if (transferSrcLoc === transferDestLoc) {
-      setMessage({ type: 'error', text: locale === 'hi' ? 'कहाँ से और कहाँ तक दोनों एक ही जगह नहीं हो सकते।' : 'Source and destination locations cannot be the same.' });
+      setMessage({ type: 'error', text: locale === 'hi' ? 'कहां से और कहां तक एक जैसी जगह नहीं हो सकती।' : 'From and To locations must be different.' });
       return;
     }
 
     if (transferLines.length === 0 || transferLines.some((l) => !l.item_id || l.quantity <= 0)) {
-      setMessage({ type: 'error', text: locale === 'hi' ? 'कृपया सभी ट्रांसफर सामान और सही मात्रा दर्ज करें।' : 'Please specify valid items and quantities for transfer.' });
+      setMessage({ type: 'error', text: locale === 'hi' ? 'सही आइटम और मात्रा लिखें।' : 'Select valid items and quantities to move.' });
       return;
     }
 
@@ -649,8 +649,8 @@ export default function StoreIssuesPage() {
         setMessage({
           type: 'error',
           text: locale === 'hi'
-            ? `"${itName}" के लिए स्रोत में पर्याप्त स्टॉक नहीं है। अनुरोधित: ${baseQty} ${itUnitSym}, उपलब्ध: ${srcStock} ${itUnitSym}।`
-            : `Insufficient stock for "${itName}" at source location. Requested: ${baseQty} ${itUnitSym}, Available: ${srcStock} ${itUnitSym}.`,
+            ? `"${itName}" का स्टॉक कम है। मांगा: ${baseQty} ${itUnitSym}, है: ${srcStock} ${itUnitSym}।`
+            : `Not enough stock for "${itName}" here. Requested: ${baseQty} ${itUnitSym}, available: ${srcStock} ${itUnitSym}.`,
         });
         return;
       }
@@ -705,8 +705,8 @@ export default function StoreIssuesPage() {
       setMessage({
         type: 'success',
         text: locale === 'hi'
-          ? `स्टॉक सफलता पूर्वक ${srcName} से ${destName} ट्रांसफर किया गया।`
-          : `Successfully transferred items from ${srcName} to ${destName}.`,
+          ? `स्टॉक ${srcName} से ${destName} शिफ्ट हो गया।`
+          : `Moved from ${srcName} to ${destName}.`,
       });
 
       setTransferLines([{ item_id: '', quantity: 1, use_pack_unit: false }]);
@@ -727,12 +727,12 @@ export default function StoreIssuesPage() {
     e.preventDefault();
 
     if (!wasteLocId) {
-      setMessage({ type: 'error', text: locale === 'hi' ? 'लोकेशन चुनना अनिवार्य है।' : 'Location is required.' });
+      setMessage({ type: 'error', text: locale === 'hi' ? 'जगह चुनें।' : 'Select a location.' });
       return;
     }
 
     if (!wasteItemId || wasteQty <= 0) {
-      setMessage({ type: 'error', text: locale === 'hi' ? 'सामान और मात्रा दर्ज करें।' : 'Please select an item and valid quantity.' });
+      setMessage({ type: 'error', text: locale === 'hi' ? 'आइटम और मात्रा लिखें।' : 'Select an item and valid quantity.' });
       return;
     }
 
@@ -746,8 +746,8 @@ export default function StoreIssuesPage() {
       setMessage({
         type: 'error',
         text: locale === 'hi'
-          ? `"${itName}" के लिए लोकेशन में पर्याप्त स्टॉक नहीं है। अनुरोधित: ${wasteQty} ${itUnitSym}, उपलब्ध: ${locStock} ${itUnitSym}।`
-          : `Cannot write off more than available stock (${locStock} ${itUnitSym}).`,
+          ? `"${itName}" का स्टॉक कम है। मांगा: ${wasteQty} ${itUnitSym}, है: ${locStock} ${itUnitSym}।`
+          : `Only ${locStock} ${itUnitSym} in stock here.`,
       });
       return;
     }
@@ -796,8 +796,8 @@ export default function StoreIssuesPage() {
       setMessage({
         type: 'success',
         text: locale === 'hi'
-          ? `${wasteType === 'Spoilage' ? 'खराबी' : 'वेस्टेज'} सफलतापूर्वक दर्ज की गई।`
-          : `Successfully recorded ${wasteType} write-off.`,
+          ? `${wasteType === 'Spoilage' ? 'खराब' : 'वेस्टेज'} सेव हो गया।`
+          : `${wasteType} saved.`,
       });
 
       setWasteItemId('');
@@ -924,8 +924,8 @@ export default function StoreIssuesPage() {
                 </CardTitle>
                 <CardDescription className="text-xs">
                   {locale === 'hi'
-                    ? 'स्टोर से स्टाफ को सामान देने की रसीद दर्ज करें। सामान लेने वाला स्टाफ अनिवार्य है।'
-                    : 'Physical handover voucher from store to accountable staff recipient.'}
+                    ? 'स्टोर से स्टाफ को दिया सामान लिखें। स्टाफ चुनना जरूरी है।'
+                    : 'Record items handed from store to staff.'}
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-4">
@@ -955,7 +955,7 @@ export default function StoreIssuesPage() {
                         <ShieldCheck className="h-4 w-4 text-emerald-600" />
                         {t('inventory.issues.handoverTo')} <span className="text-rose-500">*</span>
                         <span className="text-[10px] text-stone-400 font-normal">
-                          ({locale === 'hi' ? 'जवाबदेह स्टाफ' : 'Accountable Recipient'})
+                          ({locale === 'hi' ? 'किसे दिया' : 'Staff'})
                         </span>
                       </label>
 
@@ -1430,8 +1430,8 @@ export default function StoreIssuesPage() {
                 </CardTitle>
                 <CardDescription className="text-xs">
                   {locale === 'hi'
-                    ? 'एक लोकेशन से दूसरी लोकेशन में स्टॉक ट्रांसफर। (पी एंड एल पर कोई असर नहीं)'
-                    : 'Physical stock movement between storage locations with zero P&L impact.'}
+                    ? 'एक जगह से दूसरी जगह सामान भेजें।'
+                    : 'Move stock between storage locations (does not change P&L).'}
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-4">
@@ -1693,8 +1693,8 @@ export default function StoreIssuesPage() {
                 </CardTitle>
                 <CardDescription className="text-xs">
                   {locale === 'hi'
-                    ? 'खराब या नष्ट हुए सामान को सीधे स्टॉक से घटाएं। (कोई प्राप्तकर्ता या विभाग आवश्यक नहीं)'
-                    : 'Fast inventory write-off event without recipient staff or department.'}
+                    ? 'खराब या बर्बाद सामान सीधे स्टॉक से घटाएं।'
+                    : 'Remove spoiled or wasted stock without picking staff.'}
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-4">
@@ -1808,13 +1808,13 @@ export default function StoreIssuesPage() {
                   {/* Reason / Notes */}
                   <div>
                     <label className="block font-semibold text-stone-800 mb-1">
-                      {locale === 'hi' ? 'कारण / विवरण (वैकल्पिक)' : 'Reason / Note (optional)'}
+                      {locale === 'hi' ? 'कारण / नोट (छोड़ सकते हैं)' : 'Reason (optional)'}
                     </label>
                     <input
                       type="text"
                       value={wasteNotes}
                       onChange={(e) => setWasteNotes(e.target.value)}
-                      placeholder={locale === 'hi' ? 'उदा. फफूंद लगना, रास्ते में टूटना, एक्सपायर होना' : 'e.g. Mold/fungus, spilled, transit damage'}
+                      placeholder={locale === 'hi' ? 'जैसे फफूंद, गिर गया, खराब या एक्सपायर' : 'e.g. Spoiled, spilled, expired'}
                       className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 bg-white focus:outline-none"
                     />
                   </div>
@@ -2026,7 +2026,7 @@ export default function StoreIssuesPage() {
                             <div className="flex items-center gap-1 text-rose-700">
                               <Trash2 className="h-3 w-3 shrink-0" />
                               <span className="font-medium truncate">
-                                {locale === 'hi' ? 'राइट-ऑफ (नुकसान)' : 'Write-off (Written down)'}
+                                {locale === 'hi' ? 'वेस्टेज / खराब' : 'Wastage / Spoiled'}
                               </span>
                             </div>
                           ) : (

@@ -426,7 +426,7 @@ export async function DELETE(
 
       return NextResponse.json(
         {
-          error: `Cannot delete location: ${affectedItems.length} item(s) currently have non-zero stock balances in this location. All stock must be transferred or issued out first.`,
+          error: `Cannot delete: ${affectedItems.length} item(s) still have stock here. Move or issue all stock first.`,
           rule: 'HAS_STOCK',
           items: affectedItems,
         },
@@ -467,7 +467,7 @@ export async function DELETE(
     if (totalHistory > 0) {
       return NextResponse.json(
         {
-          error: 'This location has historical transactions/audit records and cannot be permanently deleted. You can deactivate/archive it instead.',
+          error: 'This location has past records, so it cannot be deleted. Turn it off instead.',
           rule: 'HAS_HISTORY',
           history_counts: {
             stock_movements: smCount || 0,

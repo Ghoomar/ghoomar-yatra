@@ -241,10 +241,10 @@ export function InventoryCategoryModal({
               hindiName={nameHi}
               onChangeHindi={(val) => setNameHi(val)}
               entityType="category"
-              englishLabel={locale === 'hi' ? 'श्रेणी का नाम (अंग्रेज़ी)' : 'Category Name (English)'}
-              hindiLabel={locale === 'hi' ? 'श्रेणी का नाम (हिंदी)' : 'Category Name (Hindi)'}
+              englishLabel={locale === 'hi' ? 'कैटेगरी का नाम (English)' : 'Category Name (English)'}
+              hindiLabel={locale === 'hi' ? 'कैटेगरी का नाम (हिंदी)' : 'Category Name (Hindi)'}
               placeholderEnglish="e.g. Spices & Masala, Dairy, Fresh Vegetables"
-              placeholderHindi="उदा. मसाले, डेयरी, ताज़ी सब्ज़ियाँ"
+              placeholderHindi="जैसे मसाले, डेयरी, ताजी सब्जियां"
               required
             />
 

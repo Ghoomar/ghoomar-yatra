@@ -111,7 +111,7 @@ export const DEFAULT_ATTENDANCE_RULE_PROFILES: AttendanceRuleProfile[] = [
   {
     code: 'standard_12h',
     label: 'Standard (12-Hour Shift)',
-    label_hi: 'मानक (12 घंटे शिफ्ट)',
+    label_hi: 'स्टैंडर्ड (12 घंटे शिफ्ट)',
     default_shift_start: '12:00:00',
     default_shift_end: '00:00:00',
     shift_hours: 12,
@@ -133,7 +133,7 @@ export const DEFAULT_ATTENDANCE_RULE_PROFILES: AttendanceRuleProfile[] = [
   {
     code: 'cultural_6h',
     label: 'Cultural (6-Hour Shift)',
-    label_hi: 'सांस्कृतिक (6 घंटे शिफ्ट)',
+    label_hi: 'कल्चरल (6 घंटे शिफ्ट)',
     default_shift_start: '17:00:00',
     default_shift_end: '23:00:00',
     shift_hours: 6,

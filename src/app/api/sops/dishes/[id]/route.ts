@@ -74,7 +74,7 @@ export async function GET(
 
     if (dishErr) throw dishErr;
     if (!dish) {
-      return NextResponse.json({ error: 'Canonical dish not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Dish not found' }, { status: 404 });
     }
 
     // Query costing snapshots for all formulations of this dish
@@ -337,7 +337,7 @@ export async function DELETE(
 
     if (findErr) throw findErr;
     if (!dish) {
-      return NextResponse.json({ error: 'Canonical dish not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Dish not found' }, { status: 404 });
     }
 
     // 1. Pre-flight check: active POS menu items linked to this dish
@@ -385,7 +385,7 @@ export async function DELETE(
     if (hasDependencies) {
       return NextResponse.json(
         {
-          error: `Cannot delete or archive "${dish.name}": active dependencies exist. Please unlink all menu items, combo components, and parent formulations first.`,
+          error: `Cannot delete or hide "${dish.name}" because it is still linked to menu items, combos, or other recipes. Unlink those first.`,
           canDelete: false,
           dependencies: {
             menuItems: linkedMenuItems || [],

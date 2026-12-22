@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
     if (previewMode) {
       const amt = Number(searchParams.get('amount') || 0);
       if (!employeeId || isNaN(amt) || amt <= 0) {
-        return NextResponse.json({ error: 'employee_id and positive amount are required for FIFO preview.' }, { status: 400 });
+        return NextResponse.json({ error: 'Choose a staff member and enter an amount greater than 0.' }, { status: 400 });
       }
       const preview = await computeFifoPreview(admin, employeeId, amt);
       return NextResponse.json({ preview });
@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (fifoErr) {
-      return NextResponse.json({ error: `Payment saved but FIFO allocation failed: ${fifoErr.message}` }, { status: 500 });
+      return NextResponse.json({ error: `Payment saved, but monthly balances could not refresh: ${fifoErr.message}` }, { status: 500 });
     }
 
     // Fetch updated payment with allocations and updated periods
@@ -348,7 +348,7 @@ export async function PATCH(request: NextRequest) {
       p_employee_id: existing.employee_id,
     });
     if (fifoErr) {
-      return NextResponse.json({ error: `Payment updated but FIFO reallocation failed: ${fifoErr.message}` }, { status: 500 });
+      return NextResponse.json({ error: `Payment updated, but monthly balances could not refresh: ${fifoErr.message}` }, { status: 500 });
     }
 
     const [{ data: updatedPayment }, updatedPeriods] = await Promise.all([
@@ -446,7 +446,7 @@ export async function DELETE(request: NextRequest) {
       p_employee_id: existing.employee_id,
     });
     if (fifoErr) {
-      return NextResponse.json({ error: `Payment deleted but FIFO reallocation failed: ${fifoErr.message}` }, { status: 500 });
+      return NextResponse.json({ error: `Payment deleted, but monthly balances could not refresh: ${fifoErr.message}` }, { status: 500 });
     }
 
     const updatedPeriods = await fetchAllRows<any>(() =>

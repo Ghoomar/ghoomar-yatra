@@ -101,8 +101,8 @@ test('T2-F13-02/03: EN/HI locale files have 100% key + placeholder parity, canon
 
   // Canonical Yatra Terminology Glossary (AGENTS.md §5)
   const requiredGlossaryTerms = [
-    'हाजिरी',
-    'अनुपस्थित',
+    'हाज़िरी',
+    'गैर-हाज़िर',
     'स्टोर',
     'स्टोरकीपर',
     'स्टॉक',

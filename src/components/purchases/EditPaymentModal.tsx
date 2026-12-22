@@ -65,12 +65,12 @@ export function EditPaymentModal({
     e.preventDefault();
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
-      setError(locale === 'hi' ? 'कृपया एक वैध राशि दर्ज करें।' : 'Please enter a valid payment amount greater than zero.');
+      setError(locale === 'hi' ? 'सही रकम लिखें (0 से ज़्यादा)।' : 'Enter a valid amount above 0.');
       return;
     }
 
     if (!paymentDate) {
-      setError(locale === 'hi' ? 'कृपया भुगतान तिथि चुनें।' : 'Please select a valid payment date.');
+      setError(locale === 'hi' ? 'पेमेंट की तारीख चुनें।' : 'Pick a payment date.');
       return;
     }
 
@@ -93,7 +93,7 @@ export function EditPaymentModal({
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to update payment');
+        throw new Error(data.error || (locale === 'hi' ? 'पेमेंट अपडेट नहीं हुई।' : 'Could not update payment.'));
       }
 
       onPaymentUpdated(payment.payment_number);
@@ -231,7 +231,7 @@ export function EditPaymentModal({
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Internal remarks, bank details, or voucher remarks..."
+              placeholder={locale === 'hi' ? 'बैंक डिटेल या नोट्स...' : 'Notes or bank details...'}
               className="w-full text-xs rounded-xl border border-stone-300 bg-white p-3 text-stone-900 font-normal focus:outline-none focus:ring-2 focus:ring-amber-500 resize-none"
             />
           </div>
@@ -239,8 +239,8 @@ export function EditPaymentModal({
           {/* Notice */}
           <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-900 text-[11px] leading-relaxed">
             {locale === 'hi'
-              ? 'राशि बदलने पर इस वेंडर के सभी गैर-रद्द इनवॉइस पर FIFO अनुसार भुगतान स्वतः पुनः आवंटित हो जाएगा।'
-              : 'Modifying the amount automatically re-allocates payments across this vendor\'s active non-cancelled invoices FIFO in chronological order.'}
+              ? 'रकम बदलने पर पेमेंट सबसे पहले पुराने बाकी बिल में जुड़ेगी।'
+              : 'Changing the amount updates the oldest unpaid bills first.'}
           </div>
 
           {/* Footer Actions */}

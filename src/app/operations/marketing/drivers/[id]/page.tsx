@@ -234,7 +234,7 @@ export default function DriverProfile({
             <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center">
               <div className="bg-stone-50 border border-stone-200/80 rounded-xl px-3 py-2 min-w-[70px]">
                 <p className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">
-                  {locale === "hi" ? "विज़िट" : "Visits"}
+                  {t("marketing.visitsShort")}
                 </p>
                 <p className="text-base sm:text-lg font-black text-stone-900">
                   {profile.visit_total}
@@ -243,7 +243,7 @@ export default function DriverProfile({
 
               <div className="bg-amber-50/80 border border-amber-200/80 rounded-xl px-3 py-2 min-w-[70px]">
                 <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">
-                  {locale === "hi" ? "इनाम कार्ड" : "Cards"}
+                  {t("marketing.cardsShort")}
                 </p>
                 <p className="text-base sm:text-lg font-black text-amber-800">
                   {available}
@@ -252,7 +252,7 @@ export default function DriverProfile({
 
               <div className="bg-stone-50 border border-stone-200/80 rounded-xl px-3 py-2 min-w-[70px]">
                 <p className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">
-                  {locale === "hi" ? "वाहन" : "Vehicles"}
+                  {t("marketing.vehiclesShort")}
                 </p>
                 <p className="text-base sm:text-lg font-black text-stone-900">
                   {profile.vehicles.length}
@@ -410,11 +410,6 @@ export default function DriverProfile({
                 <p className="text-sm font-bold">
                   {t("marketing.errors.REDEMPTION_HELD")}
                 </p>
-                <p className="text-xs text-rose-700">
-                  {locale === "hi"
-                    ? "मैनेजर द्वारा समीक्षा होने तक इनाम भुनाने पर रोक लगाई गई है।"
-                    : "Redemptions are temporarily held pending manager resolution."}
-                </p>
               </div>
             </div>
             {canLoyalty && (
@@ -512,7 +507,7 @@ export default function DriverProfile({
                         return (
                           <div
                             key={punchNum}
-                            title={`Punch #${punchNum}: Verified`}
+                            title={t("marketing.punchVerified", { num: punchNum })}
                             className="aspect-square rounded-full bg-amber-500 border border-amber-600 text-stone-950 flex items-center justify-center font-bold text-xs shadow-2xs"
                           >
                             <Check className="h-3 w-3 stroke-[3]" />
@@ -523,7 +518,7 @@ export default function DriverProfile({
                         return (
                           <div
                             key={punchNum}
-                            title={`Punch #${punchNum}: Held pending review`}
+                            title={t("marketing.punchHeld", { num: punchNum })}
                             className="aspect-square rounded-full bg-amber-100 border border-amber-300 text-amber-800 flex items-center justify-center font-bold text-[10px]"
                           >
                             <Clock className="h-3 w-3" />
@@ -533,7 +528,7 @@ export default function DriverProfile({
                       return (
                         <div
                           key={punchNum}
-                          title={`Punch #${punchNum}: Unearned`}
+                          title={t("marketing.punchEmpty", { num: punchNum })}
                           className="aspect-square rounded-full border border-dashed border-stone-300 bg-stone-50/50 text-stone-400 flex items-center justify-center text-[10px] font-mono"
                         >
                           {punchNum}
@@ -670,8 +665,8 @@ export default function DriverProfile({
                         </p>
                         <p className="text-stone-500">
                           {new Date(r.created_at).toLocaleString()} ·{" "}
-                          {locale === "hi" ? "कार्ड्स" : "Cards"}: {r.cards.length} ·{" "}
-                          {locale === "hi" ? "संदर्भ" : "Ref"}: {r.reference}
+                          {t("marketing.cardsShort")}: {r.cards.length} ·{" "}
+                          {t("marketing.refShort")}: {r.reference}
                         </p>
                       </div>
                     </div>
@@ -1010,7 +1005,7 @@ export default function DriverProfile({
                     .filter((r) => r.cards_required <= available)
                     .map((r) => ({
                       value: r.code,
-                      label: `${locale === "hi" ? r.name_hi : r.name} (${r.cards_required} ${locale === "hi" ? "कार्ड्स" : "cards"})`,
+                      label: `${locale === "hi" ? r.name_hi : r.name} (${r.cards_required} ${t("marketing.cardsShort")})`,
                     })),
                 },
                 { name: "reference" },

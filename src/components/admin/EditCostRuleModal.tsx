@@ -201,10 +201,10 @@ export function EditCostRuleModal({
             </div>
             <div>
               <h2 className="text-base font-bold text-stone-900">
-                Edit Financial Cost Rule
+                Edit Cost Rule
               </h2>
               <p className="text-xs text-stone-500">
-                Configure rate, classification, calculation method, and operational P&amp;L inclusion
+                Set rate, type, and whether to include in daily profit &amp; loss.
               </p>
             </div>
           </div>
@@ -317,7 +317,7 @@ export function EditCostRuleModal({
 
               {calculationMethod === 'percentage_of_revenue' && (
                 <span className="text-[11px] text-stone-500">
-                  DB Value: <strong className="font-mono text-stone-800">{isNumberValid ? (parsedNumber / 100).toFixed(4) : '0.0000'}</strong>
+                  Saved as: <strong className="font-mono text-stone-800">{isNumberValid ? `${parsedNumber}%` : '0%'}</strong>
                 </span>
               )}
             </div>
@@ -351,13 +351,11 @@ export function EditCostRuleModal({
             <p className="text-[11px] text-stone-500 leading-relaxed">
               {calculationMethod === 'percentage_of_revenue' ? (
                 <>
-                  Enter standard percentage (e.g. <strong>8</strong> for 8% or <strong>10</strong> for 10%).
-                  This is converted to decimal fraction (e.g. 0.08 or 0.10) in the database without calculation distortion.
+                  Enter a percentage (e.g. <strong>8</strong> for 8% or <strong>10</strong> for 10%).
                 </>
               ) : (
                 <>
-                  Enter fixed monthly rupee cost (e.g. <strong>3,500</strong> for Internet &amp; Telecom).
-                  The Daily P&amp;L engine allocates this cost on a per-day basis (÷ days in the active month).
+                  Enter the monthly cost in ₹ (e.g. <strong>3,500</strong> for internet). Daily P&amp;L splits it across the days in the month.
                 </>
               )}
             </p>
@@ -400,7 +398,7 @@ export function EditCostRuleModal({
           {/* Operational Inclusions & Active Status */}
           <div className="p-3 bg-stone-50 rounded-lg border border-stone-100 space-y-2.5">
             <div className="font-semibold text-stone-800 text-[11px] uppercase tracking-wider">
-              Operational Inclusions
+              Where to Include
             </div>
 
             <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -411,7 +409,7 @@ export function EditCostRuleModal({
                 className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
               />
               <span className="text-xs text-stone-700 font-medium">
-                Active Rule (Enable in current operational computations)
+                Active (use this rule now)
               </span>
             </label>
 
@@ -423,7 +421,7 @@ export function EditCostRuleModal({
                 className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
               />
               <span className="text-xs text-stone-700 font-medium">
-                Include in Daily Profit &amp; Loss (P&amp;L) calculations
+                Include in Daily Profit &amp; Loss
               </span>
             </label>
 
@@ -435,7 +433,7 @@ export function EditCostRuleModal({
                 className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
               />
               <span className="text-xs text-stone-700 font-medium">
-                Include in Dynamic Break-Even Point (BEP) engine
+                Include in Break-Even calculation
               </span>
             </label>
           </div>
@@ -444,7 +442,7 @@ export function EditCostRuleModal({
           <div>
             <label className="block font-semibold text-stone-700 mb-1 flex items-center gap-1.5">
               <FileText className="h-3.5 w-3.5 text-stone-400" />
-              Operational Notes (Optional)
+              Notes (Optional)
             </label>
             <textarea
               value={notes}

@@ -222,7 +222,7 @@ export function MenuMasterView() {
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
         <div className="bg-white border border-stone-200 rounded-xl p-3.5 shadow-2xs">
           <span className="text-[10px] font-bold text-stone-500 uppercase tracking-wider block">
-            {locale === 'hi' ? 'मुख्य श्रेणियां' : 'Parent Categories'}
+            {locale === 'hi' ? 'मेन कैटेगरी' : 'Parent Categories'}
           </span>
           <div className="flex items-baseline gap-1 mt-1">
             <span className="text-xl font-extrabold text-stone-900">{stats.totalParents}</span>
@@ -232,7 +232,7 @@ export function MenuMasterView() {
 
         <div className="bg-white border border-stone-200 rounded-xl p-3.5 shadow-2xs">
           <span className="text-[10px] font-bold text-stone-500 uppercase tracking-wider block">
-            {locale === 'hi' ? 'उप-श्रेणियां' : 'Categories'}
+            {locale === 'hi' ? 'कैटेगरी' : 'Categories'}
           </span>
           <div className="flex items-baseline gap-1 mt-1">
             <span className="text-xl font-extrabold text-stone-900">{stats.totalCategories}</span>
@@ -324,7 +324,7 @@ export function MenuMasterView() {
               className="text-stone-700 border-stone-300 hover:bg-stone-100 flex items-center gap-1.5"
             >
               <GitMerge className="h-3.5 w-3.5 text-amber-600" />
-              <span>{locale === 'hi' ? 'आइटम विलय (Merge)' : 'Merge Items'}</span>
+              <span>{locale === 'hi' ? 'आइटम मर्ज करें' : 'Merge Items'}</span>
             </Button>
             <Button
               variant="outline"
@@ -386,7 +386,7 @@ export function MenuMasterView() {
             }`}
           >
             <FolderTree className="h-4 w-4" />
-            <span>{locale === 'hi' ? 'ट्री व्यू' : 'Hierarchy Tree View'}</span>
+            <span>{locale === 'hi' ? 'ट्री व्यू' : 'Tree View'}</span>
           </button>
           <button
             onClick={() => setViewTab('items')}
@@ -397,7 +397,7 @@ export function MenuMasterView() {
             }`}
           >
             <UtensilsCrossed className="h-4 w-4" />
-            <span>{locale === 'hi' ? 'सभी आइटम' : 'Items Master'} ({stats.totalItems})</span>
+            <span>{locale === 'hi' ? 'सभी आइटम' : 'All Items'} ({stats.totalItems})</span>
           </button>
           <button
             onClick={() => setViewTab('needs_setup')}
@@ -421,7 +421,7 @@ export function MenuMasterView() {
             }`}
           >
             <Layers className="h-4 w-4" />
-            <span>{locale === 'hi' ? 'श्रेणियां' : 'Categories'} ({stats.totalCategories})</span>
+            <span>{locale === 'hi' ? 'कैटेगरी' : 'Categories'} ({stats.totalCategories})</span>
           </button>
           <button
             onClick={() => setViewTab('parents')}
@@ -432,7 +432,7 @@ export function MenuMasterView() {
             }`}
           >
             <Building className="h-4 w-4" />
-            <span>{locale === 'hi' ? 'मुख्य श्रेणियां' : 'Parent Categories'} ({stats.totalParents})</span>
+            <span>{locale === 'hi' ? 'मेन कैटेगरी' : 'Parent Categories'} ({stats.totalParents})</span>
           </button>
           <button
             onClick={() => setViewTab('aliases')}
@@ -492,7 +492,7 @@ export function MenuMasterView() {
                               />
                               <span className="font-bold text-stone-900 text-sm">{getLocalizedMasterName(parent, locale)}</span>
                               <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                                {parent.categoryCount} {locale === 'hi' ? 'श्रेणियां' : 'Categories'}
+                                {parent.categoryCount} {locale === 'hi' ? 'कैटेगरी' : 'Categories'}
                               </span>
                               <span className="text-[11px] text-stone-500 font-medium">
                                 ({parent.itemCount} {locale === 'hi' ? 'आइटम' : 'items'})
@@ -518,7 +518,7 @@ export function MenuMasterView() {
                             <div className="p-3 space-y-2.5 bg-stone-50/20">
                               {parent.categories.length === 0 ? (
                                 <div className="text-xs text-stone-400 italic py-2 pl-6">
-                                  {locale === 'hi' ? 'इस मुख्य श्रेणी में कोई उप-श्रेणी नहीं है।' : 'No subcategories in this parent category yet.'}
+                                  {locale === 'hi' ? 'इस मेन कैटेगरी में अभी कोई कैटेगरी नहीं है।' : 'No subcategories here yet.'}
                                 </div>
                               ) : (
                                 parent.categories.map((cat: any) => {
@@ -620,7 +620,7 @@ export function MenuMasterView() {
                           <div className="flex items-center gap-2.5">
                             <AlertCircle className="h-4 w-4 text-amber-700" />
                             <span className="font-bold text-amber-950 text-sm">
-                              {locale === 'hi' ? 'अवर्गीकृत मेनू आइटम (सेटअप आवश्यक)' : 'Uncategorized Items (Needs Setup)'}
+                              {locale === 'hi' ? 'बिना कैटेगरी वाले आइटम (सेटअप बाकी)' : 'Uncategorized Items (Needs Setup)'}
                             </span>
                             <span className="text-[11px] font-semibold text-amber-800 bg-amber-200/80 px-2 py-0.5 rounded-full border border-amber-300">
                               {itemsList.filter((it) => it.needs_setup || it.category === 'Uncategorized' || !it.category).length} {locale === 'hi' ? 'आइटम' : 'items'}
@@ -649,7 +649,7 @@ export function MenuMasterView() {
                                       setItemModalOpen(true);
                                     }}
                                     className="p-1 rounded hover:bg-amber-100 text-stone-600 hover:text-stone-900 transition"
-                                    title={locale === 'hi' ? 'नया आइटम कॉन्फ़िगर करें' : 'Configure New Item'}
+                                    title={locale === 'hi' ? 'नया आइटम सेट करें' : 'Set Up New Item'}
                                   >
                                     <Edit2 className="h-3 w-3" />
                                   </button>
@@ -660,7 +660,7 @@ export function MenuMasterView() {
                                       setMapModalOpen(true);
                                     }}
                                     className="p-1 rounded hover:bg-amber-100 text-amber-700 hover:text-amber-900 transition"
-                                    title={locale === 'hi' ? 'मौजूदा आइटम से मैप करें' : 'Map to Existing Item'}
+                                    title={locale === 'hi' ? 'मौजूदा आइटम से जोड़ें' : 'Link to Existing Item'}
                                   >
                                     <Link2 className="h-3 w-3" />
                                   </button>
@@ -671,7 +671,7 @@ export function MenuMasterView() {
                                       setMergeModalOpen(true);
                                     }}
                                     className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold inline-flex items-center gap-1 transition"
-                                    title={locale === 'hi' ? 'मौजूदा आइटम में मर्ज करें' : 'Merge into Canonical Item'}
+                                    title={locale === 'hi' ? 'मेन आइटम में मर्ज करें' : 'Merge into Main Item'}
                                   >
                                     <GitMerge className="h-3 w-3" />
                                     <span className="text-[10px]">{locale === 'hi' ? 'मर्ज' : 'Merge'}</span>
@@ -698,8 +698,8 @@ export function MenuMasterView() {
                         </span>
                         <p className="text-[11px] text-amber-800 mt-0.5">
                           {locale === 'hi'
-                            ? 'ये आइटम बिक्री रिपोर्ट आयात के दौरान नए पाए गए हैं या बिना श्रेणी के बनाए गए हैं। रिपोर्टिंग और एनालिटिक्स में सही वर्गीकरण के लिए एडिट पर क्लिक करके मुख्य श्रेणी और उप-श्रेणी चुनें।'
-                            : 'These items were newly discovered during POS sales report imports or added without category assignment. Click Edit to assign their Parent Category and Subcategory so they are properly grouped in sales and financial reports.'}
+                            ? 'ये आइटम बिक्री रिपोर्ट से नए मिले हैं या बिना कैटेगरी के बने हैं। रिपोर्ट सही दिखने के लिए इनकी मेन कैटेगरी और कैटेगरी चुनें।'
+                            : 'These items came from sales imports without a category. Pick a Parent Category and Category so reports group them properly.'}
                         </p>
                       </div>
                     </div>
@@ -726,9 +726,9 @@ export function MenuMasterView() {
                       }}
                       size="sm"
                       className="w-auto min-w-[165px]"
-                      aria-label={locale === 'hi' ? 'सभी मुख्य श्रेणियां' : 'All Parent Categories'}
+                      aria-label={locale === 'hi' ? 'सभी मेन कैटेगरी' : 'All Parent Categories'}
                       options={[
-                        { value: '', label: locale === 'hi' ? 'सभी मुख्य श्रेणियां' : 'All Parent Categories' },
+                        { value: '', label: locale === 'hi' ? 'सभी मेन कैटेगरी' : 'All Parent Categories' },
                         ...parentsList.map((p) => ({
                           value: p.name,
                           label: getLocalizedMasterName(p, locale),
@@ -741,9 +741,9 @@ export function MenuMasterView() {
                       onChange={(val) => setFilterCategory(String(val || ''))}
                       size="sm"
                       className="w-auto min-w-[160px]"
-                      aria-label={locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}
+                      aria-label={locale === 'hi' ? 'सभी कैटेगरी' : 'All Categories'}
                       options={[
-                        { value: '', label: locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories' },
+                        { value: '', label: locale === 'hi' ? 'सभी कैटेगरी' : 'All Categories' },
                         ...categoriesList
                           .filter((c) => !filterParent || c.parent_category_name === filterParent)
                           .map((c) => ({
@@ -761,11 +761,11 @@ export function MenuMasterView() {
                       className="w-auto min-w-[155px]"
                       aria-label={locale === 'hi' ? 'सभी प्रकार' : 'All Product Types'}
                       options={[
-                        { value: '', label: locale === 'hi' ? 'सभी प्रकार (All Types)' : 'All Product Types' },
-                        { value: 'INDIVIDUAL_DISH', label: locale === 'hi' ? 'डिश (Dish)' : 'Individual Dish' },
-                        { value: 'COMBO', label: locale === 'hi' ? 'कॉम्बो (Combo)' : 'Combo' },
-                        { value: 'THALI', label: locale === 'hi' ? 'थाली (Thali)' : 'Thali' },
-                        { value: 'STANDALONE_PURCHASED', label: locale === 'hi' ? 'पैकेज्ड (Packaged)' : 'Packaged Retail' },
+                        { value: '', label: locale === 'hi' ? 'सभी प्रकार' : 'All Types' },
+                        { value: 'INDIVIDUAL_DISH', label: locale === 'hi' ? 'सिंगल डिश' : 'Single Dish' },
+                        { value: 'COMBO', label: locale === 'hi' ? 'कॉम्बो' : 'Combo' },
+                        { value: 'THALI', label: locale === 'hi' ? 'थाली' : 'Thali' },
+                        { value: 'STANDALONE_PURCHASED', label: locale === 'hi' ? 'पैकेज्ड' : 'Packaged' },
                       ]}
                     />
 
@@ -777,9 +777,9 @@ export function MenuMasterView() {
                       className="w-auto min-w-[130px]"
                       aria-label={locale === 'hi' ? 'सभी स्थिति' : 'All Status'}
                       options={[
-                        { value: 'all', label: locale === 'hi' ? 'सभी स्थिति' : 'All Status' },
-                        { value: 'active', label: locale === 'hi' ? 'केवल सक्रिय' : 'Active Only' },
-                        { value: 'inactive', label: locale === 'hi' ? 'केवल निष्क्रिय' : 'Inactive Only' },
+                        { value: 'all', label: locale === 'hi' ? 'सभी स्टेटस' : 'All Status' },
+                        { value: 'active', label: locale === 'hi' ? 'चालू' : 'Active Only' },
+                        { value: 'inactive', label: locale === 'hi' ? 'बंद' : 'Inactive Only' },
                       ]}
                     />
                   </div>
@@ -796,7 +796,7 @@ export function MenuMasterView() {
                           <th className="p-3 text-center">GST Rate</th>
                           <th className="p-3">POS Aliases</th>
                           <th className="p-3 text-center">Status</th>
-                          <th className="p-3 text-center">{locale === 'hi' ? 'कार्रवाई' : 'Actions'}</th>
+                          <th className="p-3 text-center">{locale === 'hi' ? 'एक्शन' : 'Actions'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-100">
@@ -925,7 +925,7 @@ export function MenuMasterView() {
                                       setMergeModalOpen(true);
                                     }}
                                     className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-[11px] transition-colors"
-                                    title={locale === 'hi' ? 'मौजूदा आइटम में मर्ज करें' : 'Merge into Canonical Item'}
+                                    title={locale === 'hi' ? 'मेन आइटम में मर्ज करें' : 'Merge into Main Item'}
                                   >
                                     <GitMerge className="h-3 w-3" />
                                     <span>{locale === 'hi' ? 'मर्ज' : 'Merge'}</span>
@@ -976,11 +976,11 @@ export function MenuMasterView() {
                             <td className="p-3 text-center">
                               {cat.is_active ? (
                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                  {locale === 'hi' ? 'सक्रिय' : 'Active'}
+                                  {locale === 'hi' ? 'चालू' : 'Active'}
                                 </span>
                               ) : (
                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-500">
-                                  {locale === 'hi' ? 'निष्क्रिय' : 'Inactive'}
+                                  {locale === 'hi' ? 'बंद' : 'Inactive'}
                                 </span>
                               )}
                             </td>
@@ -1037,7 +1037,7 @@ export function MenuMasterView() {
                               </div>
                             </td>
                             <td className="p-3 text-center font-semibold text-amber-700">
-                              {p.categoryCount} {locale === 'hi' ? 'श्रेणियां' : 'categories'}
+                              {p.categoryCount} {locale === 'hi' ? 'कैटेगरी' : 'categories'}
                             </td>
                             <td className="p-3 text-center font-bold text-stone-800">
                               {p.itemCount} {locale === 'hi' ? 'आइटम' : 'items'}

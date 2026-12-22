@@ -97,17 +97,17 @@ export function BilingualNameInput({
         <div>
           <div className="flex items-center justify-between mb-1">
             <label className="text-xs font-medium text-stone-700">
-              {hindiLabel || (locale === 'hi' ? 'नाम (हिंदी / देवनागरी)' : 'Name (Hindi)')}
+              {hindiLabel || (locale === 'hi' ? 'नाम (हिंदी)' : 'Name (Hindi)')}
             </label>
             <button
               type="button"
               onClick={handleForceSuggest}
               disabled={disabled || !englishName.trim()}
-              title={locale === 'hi' ? 'हिंदी सुझाव पुनः बनाएं' : 'Suggest Hindi display name'}
+              title={locale === 'hi' ? 'हिंदी नाम सुझाएं' : 'Suggest Hindi name'}
               className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 hover:text-amber-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               <Sparkles className="h-3 w-3" />
-              <span>{locale === 'hi' ? 'सुझाव बनाएं' : 'Suggest'}</span>
+              <span>{locale === 'hi' ? 'सुझाव' : 'Suggest'}</span>
             </button>
           </div>
           <div className="relative">
@@ -129,7 +129,7 @@ export function BilingualNameInput({
                 className="text-amber-700 hover:underline flex items-center gap-0.5"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
-                <span>{locale === 'hi' ? 'सुझाव पर रीसेट करें' : 'Reset to suggestion'}</span>
+                <span>{locale === 'hi' ? 'पुराना सुझाव लाएं' : 'Use suggestion'}</span>
               </button>
             </div>
           )}

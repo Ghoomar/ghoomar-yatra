@@ -87,14 +87,12 @@ export function GateTimeAnalyticsChart({
             </CardTitle>
             {data && (
               <Badge variant="purple" className="font-mono text-[10px] font-bold">
-                {formatNumber(data.summary.total_vehicles)} {locale === "hi" ? "कुल वाहन" : "total"}
+                {formatNumber(data.summary.total_vehicles)} {t("marketing.totalLabel").toLowerCase()}
               </Badge>
             )}
           </div>
           <CardDescription className="text-xs text-stone-500">
-            {locale === "hi"
-              ? "गेट पर 24 घंटे की वाहन आवक, श्रेणी विभाजन व कार उत्पत्ति क्षेत्र"
-              : "24-hour gate vehicle arrival pattern, vehicle fleet breakdown and origin distribution"}
+            {t("marketing.hourlySubtitle")}
           </CardDescription>
         </div>
 
@@ -102,7 +100,7 @@ export function GateTimeAnalyticsChart({
         <div className="flex items-center gap-2 bg-[#FAF8F5] border border-stone-200/80 rounded-xl p-1.5 self-start sm:self-auto text-xs">
           <div className="flex items-center gap-1.5 px-1.5 text-stone-600">
             <Moon className="h-3.5 w-3.5 text-indigo-600" />
-            <span className="font-semibold text-[11px]">{locale === "hi" ? "रात्रि समय:" : "Night Window:"}</span>
+            <span className="font-semibold text-[11px]">{t("marketing.nightHoursLabel")}:</span>
           </div>
 
           <div className="flex items-center gap-1 text-xs">
@@ -334,7 +332,7 @@ export function GateTimeAnalyticsChart({
                 ))}
                 <span className="inline-flex items-center gap-1.5 font-medium text-stone-500 ml-2">
                   <span className="h-3 w-3 rounded-sm bg-indigo-100 border border-indigo-200" />
-                  <span>{locale === "hi" ? "रात्रि घंटे" : "Night Hours"}</span>
+                  <span>{t("marketing.nightHoursLabel")}</span>
                 </span>
               </div>
             </div>
@@ -345,17 +343,17 @@ export function GateTimeAnalyticsChart({
                 <div className="flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-amber-600" />
                   <h4 className="text-xs font-bold text-stone-900 uppercase tracking-wider">
-                    {locale === "hi" ? "कार आगमन उत्पत्ति क्षेत्र" : "Car Origins Breakdown"}
+                    {t("marketing.carOriginsLabel")}
                   </h4>
                 </div>
                 <span className="text-[11px] text-stone-400 font-medium">
-                  {allPrefixes.length} {locale === "hi" ? "क्षेत्र दर्ज" : "origins recorded"}
+                  {t("marketing.originsCount", { count: allPrefixes.length })}
                 </span>
               </div>
 
               {allPrefixes.length === 0 ? (
                 <div className="py-4 text-center text-xs text-stone-400 bg-stone-50 rounded-xl border border-dashed border-stone-200">
-                  {locale === "hi" ? "कोई कार आगमन डेटा उपलब्ध नहीं है" : "No car origin events recorded"}
+                  {t("marketing.noCarOrigins")}
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -394,12 +392,8 @@ export function GateTimeAnalyticsChart({
                     >
                       <span>
                         {showAllOrigins
-                          ? locale === "hi"
-                            ? "संक्षिप्त सूची दिखाएं"
-                            : "Show less"
-                          : locale === "hi"
-                          ? `अन्य सभी ${allPrefixes.length - 14} क्षेत्र देखें`
-                          : `View all remaining ${allPrefixes.length - 14} origins`}
+                          ? t("marketing.showLess")
+                          : t("marketing.showMoreOrigins", { count: allPrefixes.length - 14 })}
                       </span>
                       {showAllOrigins ? (
                         <ChevronUp className="h-3.5 w-3.5" />
@@ -422,7 +416,7 @@ export function GateTimeAnalyticsChart({
               >
                 <span className="flex items-center gap-2">
                   <Clock className="h-3.5 w-3.5 text-stone-500" />
-                  <span>{t("marketing.hourlyTable")} (24 Hours)</span>
+                  <span>{t("marketing.hourlyTable")} ({t("marketing.fullDayHours")})</span>
                 </span>
                 {isHourlyTableOpen ? (
                   <ChevronUp className="h-4 w-4" />
@@ -443,7 +437,7 @@ export function GateTimeAnalyticsChart({
                           </th>
                         ))}
                         <th className="py-2.5 px-3 text-right font-black">
-                          {locale === "hi" ? "कुल वाहन" : "Total"}
+                          {t("marketing.totalLabel")}
                         </th>
                       </tr>
                     </thead>

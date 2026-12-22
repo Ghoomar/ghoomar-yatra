@@ -351,7 +351,7 @@ async function fetchPagedRows<T = any>(
 
   const exportCSV = (data: any[], filename: string) => {
     if (!data || data.length === 0) {
-      alert(locale === 'hi' ? 'एक्सपोर्ट के लिए कोई डेटा उपलब्ध नहीं है।' : 'No data available to export.');
+      alert(locale === 'hi' ? 'डाउनलोड के लिए कोई डेटा नहीं है।' : 'No data to export.');
       return;
     }
     const keys = Object.keys(data[0]);
@@ -606,24 +606,24 @@ async function fetchPagedRows<T = any>(
       if (isHindi) {
         const topItemsStr =
           snacksTopItems.length > 0
-            ? `, जिसमें प्रमुख आइटम ${snacksTopItems.map((i) => `${i.name} (${i.qty} यूनिट)`).join(', ')} शामिल रहे`
+            ? ` (टॉप आइटम: ${snacksTopItems.map((i) => `${i.name} ${i.qty}`).join(', ')})`
             : '';
         const abvText = snacksAbv !== null ? formatINR(snacksAbv) : '—';
         lines.push(
-          `स्नैक्स स्टॉल ने ${snacksBillCount} ऑर्डर पूरे किए, जिससे ${formatINR(snacksNet)} शुद्ध बिक्री और ${formatINR(
+          `स्नैक्स स्टॉल: ${snacksBillCount} ऑर्डर, नेट सेल ${formatINR(snacksNet)}, कुल सेल ${formatINR(
             snacksGross
-          )} सकल बिक्री उत्पन्न हुई, जिसका औसत ऑर्डर मूल्य ${abvText} रहा${topItemsStr}।`
+          )}, औसत बिल ${abvText}${topItemsStr}।`
         );
       } else {
         const topItemsStr =
           snacksTopItems.length > 0
-            ? `, supported by top items ${snacksTopItems.map((i) => `${i.name} (${i.qty} units)`).join(', ')}`
+            ? ` (top: ${snacksTopItems.map((i) => `${i.name} ${i.qty}`).join(', ')})`
             : '';
         const abvText = snacksAbv !== null ? formatINR(snacksAbv) : '—';
         lines.push(
-          `The Snacks Stall handled ${snacksBillCount} orders, generating ${formatINR(snacksNet)} Net and ${formatINR(
+          `Snacks Stall: ${snacksBillCount} orders, ${formatINR(snacksNet)} net, ${formatINR(
             snacksGross
-          )} Gross with an average order value of ${abvText}${topItemsStr}.`
+          )} gross, avg bill ${abvText}${topItemsStr}.`
         );
       }
     }
@@ -633,45 +633,45 @@ async function fetchPagedRows<T = any>(
     if (camelData.totalQty > 0) {
       actParts.push(
         isHindi
-          ? `ऊंट सवारी: ${camelData.totalQty} सवारी (${formatINR(camelData.totalGross)})`
-          : `Camel Ride: ${camelData.totalQty} rides (${formatINR(camelData.totalGross)})`
+          ? `ऊंट सवारी ${camelData.totalQty} (${formatINR(camelData.totalGross)})`
+          : `Camel Ride ${camelData.totalQty} (${formatINR(camelData.totalGross)})`
       );
     }
     if (gamesData.totalQty > 0) {
       actParts.push(
         isHindi
-          ? `कौशल खेल: ${gamesData.totalQty} टिकट (${formatINR(gamesData.totalGross)})`
-          : `Skill Games: ${gamesData.totalQty} tickets (${formatINR(gamesData.totalGross)})`
+          ? `स्किल गेम्स ${gamesData.totalQty} (${formatINR(gamesData.totalGross)})`
+          : `Skill Games ${gamesData.totalQty} (${formatINR(gamesData.totalGross)})`
       );
     }
     if (mehendiData.totalQty > 0) {
       actParts.push(
         isHindi
-          ? `मेहंदी: ${mehendiData.totalQty} ग्राहक (${formatINR(mehendiData.totalGross)})`
-          : `Mehendi: ${mehendiData.totalQty} clients (${formatINR(mehendiData.totalGross)})`
+          ? `मेहंदी ${mehendiData.totalQty} (${formatINR(mehendiData.totalGross)})`
+          : `Mehendi ${mehendiData.totalQty} (${formatINR(mehendiData.totalGross)})`
       );
     }
     if (champiData.totalQty > 0) {
       actParts.push(
         isHindi
-          ? `चंपा मालिश: ${champiData.totalQty} सत्र (${formatINR(champiData.totalGross)})`
-          : `Champi: ${champiData.totalQty} sessions (${formatINR(champiData.totalGross)})`
+          ? `चंपी ${champiData.totalQty} (${formatINR(champiData.totalGross)})`
+          : `Champi ${champiData.totalQty} (${formatINR(champiData.totalGross)})`
       );
     }
 
     if (actParts.length > 0) {
       lines.push(
         isHindi
-          ? `ग्राम्य आकर्षण गतिविधियाँ बिक्री: ${actParts.join('; ')}।`
-          : `Village activity sales: ${actParts.join('; ')}.`
+          ? `एक्टिविटी सेल: ${actParts.join(', ')}।`
+          : `Activities: ${actParts.join(', ')}.`
       );
     }
 
     // Consolidated Total & Pacing sentence
     lines.push(
       isHindi
-        ? `कुल सकल बिक्री ${totalBillsCount} सफल बिलों के साथ ${formatINR(consolidatedGross)} रही।`
-        : `Consolidated estate Gross Sales totaled ${formatINR(consolidatedGross)} across ${totalBillsCount} successful bills.`
+        ? `कुल सेल: ${totalBillsCount} बिलों में ${formatINR(consolidatedGross)}।`
+        : `Total gross sales: ${formatINR(consolidatedGross)} across ${totalBillsCount} bills.`
     );
 
     // Factual DoD and WoW comparison (strictly for single-day drilldown)
@@ -680,9 +680,9 @@ async function fetchPagedRows<T = any>(
       const dodGrossPct = (((consolidatedGross - prevGross) / prevGross) * 100).toFixed(1);
       const dodGrossDir = Number(dodGrossPct) >= 0 ? `+${dodGrossPct}%` : `${dodGrossPct}%`;
 
-      let compStr = isHindi
-        ? `पिछले दिन (${formatDisplayDate(prevDayDate, 'short')}, ${formatINR(prevGross)}) की तुलना में सकल बिक्री में ${dodGrossDir} का परिवर्तन हुआ।`
-        : `Day-over-day gross sales moved ${dodGrossDir} relative to ${formatDisplayDate(prevDayDate, 'short')} (${formatINR(prevGross)}).`;
+      const compStr = isHindi
+        ? `कल (${formatDisplayDate(prevDayDate, 'short')}, ${formatINR(prevGross)}) से ${dodGrossDir}।`
+        : `vs yesterday (${formatDisplayDate(prevDayDate, 'short')}, ${formatINR(prevGross)}): ${dodGrossDir}.`;
       lines.push(compStr);
     }
 
@@ -692,8 +692,8 @@ async function fetchPagedRows<T = any>(
       const wowGrossDir = Number(wowGrossPct) >= 0 ? `+${wowGrossPct}%` : `${wowGrossPct}%`;
       lines.push(
         isHindi
-          ? `पिछले सप्ताह के समान दिन (${formatDisplayDate(prevWeekDate, 'short')}, ${formatINR(pwGross)}) की तुलना में सप्ताह-दर-सप्ताह सकल बिक्री में ${wowGrossDir} का बदलाव हुआ।`
-          : `Week-over-week gross sales moved ${wowGrossDir} compared to same weekday on ${formatDisplayDate(prevWeekDate, 'short')} (${formatINR(pwGross)}).`
+          ? `पिछले हफ्ते (${formatDisplayDate(prevWeekDate, 'short')}, ${formatINR(pwGross)}) से ${wowGrossDir}।`
+          : `vs last week (${formatDisplayDate(prevWeekDate, 'short')}, ${formatINR(pwGross)}): ${wowGrossDir}.`
       );
     }
 
@@ -824,7 +824,7 @@ async function fetchPagedRows<T = any>(
                 data-testid="clear-drilldown-btn"
                 onClick={() => handleSalesSelectDate(null)}
                 className="text-stone-400 hover:text-stone-700 ml-1 text-xs font-bold px-1"
-                title={locale === 'hi' ? 'तारीख फ़िल्टर हटाएं' : 'Clear single day filter'}
+                title={t('reports.salesLineGraph.clearDate')}
               >
                 ×
               </button>
@@ -1609,7 +1609,7 @@ async function fetchPagedRows<T = any>(
                               const timeOfDay = pt.hour < 12 ? 'सुबह' : pt.hour < 16 ? 'दोपहर' : pt.hour < 20 ? 'शाम' : 'रात';
                               const hourText =
                                 pt.hour === 1
-                                  ? (locale === 'hi' ? 'रात 01:00 बजे (Petpooja पोस्टिंग समय)' : '01:00 AM (Petpooja posting time)')
+                                  ? (locale === 'hi' ? 'रात 01:00 बजे (Petpooja समय)' : '01:00 AM (Petpooja time)')
                                   : (locale === 'hi'
                                       ? `${String(displayH).padStart(2, '0')}:00 ${timeOfDay}`
                                       : pt.label);
@@ -1771,7 +1771,7 @@ async function fetchPagedRows<T = any>(
                             {mDisp.brandLabel && <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{mDisp.brandLabel}</span>}
                           </div>
                         </td>
-                        <td className="py-2 px-3 text-stone-600">{getLocalizedMasterName(m.department, locale) || (locale === 'hi' ? 'केंद्रीय स्टोर' : 'Central Store')}</td>
+                        <td className="py-2 px-3 text-stone-600">{getLocalizedMasterName(m.department, locale) || (locale === 'hi' ? 'मेन स्टोर' : 'Main Store')}</td>
                         <td className="py-2 px-3 text-stone-600">{m.responsible_person?.name || '—'}</td>
                         <td className="py-2 px-3">
                           <Badge variant={m.purpose === 'Customer Food' ? 'success' : m.purpose === 'Staff Food' ? 'info' : 'warning'}>

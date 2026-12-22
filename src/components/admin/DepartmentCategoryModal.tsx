@@ -206,10 +206,10 @@ export function DepartmentCategoryModal({
             </div>
             <div>
               <h2 className="text-base font-bold text-stone-900">
-                Department ↔ Inventory Category Mapping
+                Department Stock Categories
               </h2>
               <p className="text-xs text-stone-500">
-                Configure which inventory categories each operational department is eligible to requisition and receive
+                Choose which stock categories each department can receive from the store.
               </p>
             </div>
           </div>
@@ -369,7 +369,7 @@ export function DepartmentCategoryModal({
         {/* Footer */}
         <div className="px-6 py-3 border-t border-stone-200 flex items-center justify-between bg-stone-50">
           <div className="text-stone-500 text-[11px]">
-            Changes immediately update context-aware item dropdowns on the Store Issues screen.
+            Updates the item list shown on Store Issues right away.
           </div>
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={onClose} disabled={saving}>
@@ -383,7 +383,7 @@ export function DepartmentCategoryModal({
               className="gap-1.5 bg-amber-600 hover:bg-amber-700 text-white"
             >
               {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-              Save Mappings
+              Save Changes
             </Button>
           </div>
         </div>

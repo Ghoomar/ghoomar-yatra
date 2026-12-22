@@ -11,7 +11,7 @@ export async function POST(request: NextRequest) {
 
     if (!auth.canEditPayments) {
       return NextResponse.json(
-        { error: 'Forbidden. You do not have permission to edit vendor payments.' },
+        { error: 'You cannot edit vendor payments.' },
         { status: 403 }
       );
     }
@@ -27,16 +27,16 @@ export async function POST(request: NextRequest) {
     } = body;
 
     if (!payment_id) {
-      return NextResponse.json({ error: 'Payment ID is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Payment ID is missing.' }, { status: 400 });
     }
 
     if (!payment_date) {
-      return NextResponse.json({ error: 'Payment date is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Pick a payment date.' }, { status: 400 });
     }
 
     const numAmount = Number(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
-      return NextResponse.json({ error: 'Payment amount must be greater than zero' }, { status: 400 });
+      return NextResponse.json({ error: 'Amount must be above 0.' }, { status: 400 });
     }
 
     const admin = createAdminClient();

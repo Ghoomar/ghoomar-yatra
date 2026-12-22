@@ -373,8 +373,8 @@ export function MergeItemModal({
               {preview.incompatibleUnits && (
                 <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium">
                   {locale === 'hi'
-                    ? `असंगत इकाइयाँ (${preview.sUnit} → ${preview.tUnit}): सर्वर मर्ज से पहले सत्यापित रूपांतरण की जाँच करेगा।`
-                    : `Incompatible base units (${preview.sUnit} → ${preview.tUnit}): merge will be blocked unless an explicit unit conversion exists.`}
+                    ? `यूनिट अलग हैं (${preview.sUnit} → ${preview.tUnit}): जब तक दोनों के बीच कन्वर्जन सेट नहीं होगा, मर्ज नहीं होगा।`
+                    : `Different units (${preview.sUnit} → ${preview.tUnit}): add a unit conversion before merging.`}
                 </div>
               )}
               <div className="text-[10px] text-stone-500 pt-1">

@@ -635,15 +635,15 @@ function MenuMasterContent() {
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="font-semibold text-stone-700 mr-1 flex items-center gap-1">
             <Calendar className="h-3.5 w-3.5 text-stone-500" />
-            {locale === 'hi' ? 'अवधि चुनें:' : 'Date Presets:'}
+            {locale === 'hi' ? 'तारीख चुनें:' : 'Date:'}
           </span>
           {[
             { key: 'yesterday', label: t('common.labels.yesterday') },
             { key: '7d', label: locale === 'hi' ? 'पिछले 7 दिन' : 'Last 7 Days' },
             { key: '30d', label: locale === 'hi' ? 'पिछले 30 दिन' : 'Last 30 Days' },
-            { key: 'this_month', label: locale === 'hi' ? 'इस माह' : 'This Month' },
-            { key: 'all', label: locale === 'hi' ? 'समस्त काल' : 'All Time' },
-            { key: 'custom', label: locale === 'hi' ? 'कस्टम अवधि' : 'Custom Range' },
+            { key: 'this_month', label: locale === 'hi' ? 'इस महीने' : 'This Month' },
+            { key: 'all', label: locale === 'hi' ? 'अब तक' : 'All Time' },
+            { key: 'custom', label: locale === 'hi' ? 'अलग तारीख' : 'Custom Dates' },
           ].map((preset) => (
             <button
               key={preset.key}
@@ -736,7 +736,7 @@ function MenuMasterContent() {
                 value={parentCatFilter}
                 onChange={setParentCatFilter}
                 options={[
-                  { value: 'ALL', label: locale === 'hi' ? 'सभी मूल श्रेणियां' : 'All Parent Categories' },
+                  { value: 'ALL', label: locale === 'hi' ? 'सभी मेन कैटेगरी' : 'All Parent Categories' },
                   ...parentCategories.map((c) => ({ value: c, label: c })),
                 ]}
               />
@@ -748,7 +748,7 @@ function MenuMasterContent() {
                 value={quadrantFilter}
                 onChange={setQuadrantFilter}
                 options={[
-                  { value: 'ALL', label: locale === 'hi' ? 'सभी क्वाड्रंट' : 'All BCG Quadrants' },
+                  { value: 'ALL', label: locale === 'hi' ? 'सभी ग्रुप' : 'All Groups' },
                   { value: 'STAR', label: 'Star' },
                   { value: 'PLOWHORSE', label: 'Plowhorse' },
                   { value: 'PUZZLE', label: 'Puzzle' },
@@ -980,12 +980,12 @@ function MenuMasterContent() {
               <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
               <div>
                 <h3 className="text-sm font-bold text-amber-950">
-                  {locale === 'hi' ? 'चयनित अवधि के लिए कोई बिक्री डेटा नहीं मिला' : 'No Sales Data Available for Selected Date Range'}
+                  {locale === 'hi' ? 'इन तारीखों की कोई बिक्री नहीं है' : 'No Sales in This Date Range'}
                 </h3>
                 <p className="text-xs text-amber-800 mt-1 leading-relaxed">
                   {locale === 'hi'
-                    ? 'बीसीजी मेनू इंजीनियरिंग मैट्रिक्स को लोकप्रियता और अंशदान मार्जिन की गणना के लिए पीओएस बिक्री की आवश्यकता होती है। कृपया अन्य तिथि सीमा चुनें या बिक्री दर्ज होने की प्रतीक्षा करें।'
-                    : 'The Boston Consulting Group (BCG) Menu Engineering Matrix requires actual sales transactions from POS orders to calculate volume share and contribution margin quadrants. Select a different date range or record sales to activate matrix classification.'}
+                    ? 'मेन्यू मैट्रिक्स देखने के लिए बिक्री डेटा चाहिए। दूसरी तारीख चुनें या बिक्री जुड़ने के बाद चेक करें।'
+                    : 'Pick a different date range with sales orders to compare item performance.'}
                 </p>
               </div>
             </div>
@@ -994,12 +994,12 @@ function MenuMasterContent() {
               <AlertTriangle className="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
               <div>
                 <h3 className="text-sm font-bold text-blue-950">
-                  {locale === 'hi' ? 'बिक्री उपलब्ध है, लेकिन किसी लागत गणना व्यंजन की बिक्री नहीं हुई' : 'Sales Orders Found, But No Costed Items Sold'}
+                  {locale === 'hi' ? 'बिक्री मिली, पर किसी आइटम की लागत जुड़ी नहीं है' : 'Sales Found, But No Costed Items'}
                 </h3>
                 <p className="text-xs text-blue-800 mt-1 leading-relaxed">
                   {locale === 'hi'
-                    ? 'इस अवधि में बिक्री ऑर्डर मौजूद हैं, लेकिन बेचे गए किसी भी व्यंजन में लागत गणना पूर्ण नहीं है। बीसीज मैट्रिक्स सक्रिय करने के लिए व्यंजनों की रेसिपी और लागत जोड़ें।'
-                    : 'Sales transactions exist for this period, but none of the sold items have active costed formulations. Link recipes and establish inventory valuations to activate BCG profitability quadrants.'}
+                    ? 'इन तारीखों में बिक्री है, पर बेचे गए आइटम में रेसिपी या खरीद रेट नहीं जुड़ा है। मैट्रिक्स देखने के लिए पहले रेसिपी और रेट जोड़ें।'
+                    : 'Link recipes and ingredient rates to these sold items to see profit groups.'}
                 </p>
               </div>
             </div>

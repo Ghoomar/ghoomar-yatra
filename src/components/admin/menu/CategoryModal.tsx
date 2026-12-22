@@ -62,11 +62,11 @@ export function CategoryModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Please provide a Category name.');
+      setError('Enter a category name.');
       return;
     }
     if (!parentId) {
-      setError('Please select a Parent Category.');
+      setError('Select a parent category.');
       return;
     }
 
@@ -95,7 +95,7 @@ export function CategoryModal({
 
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || 'Failed to save Category.');
+        throw new Error(json.error || 'Could not save category.');
       }
 
       onSuccess();
@@ -143,7 +143,7 @@ export function CategoryModal({
             englishLabel="Category Name (English)"
             hindiLabel="Category Name (Hindi)"
             placeholderEnglish="e.g. Rajasthani Specialities, Dal, Pizza"
-            placeholderHindi="उदा. राजस्थानी विशेषताएँ, दाल, पिज़्ज़ा"
+            placeholderHindi="जैसे राजस्थानी स्पेशल, दाल, पिज़्ज़ा"
             required
           />
 
@@ -184,7 +184,7 @@ export function CategoryModal({
                   onChange={(e) => setIsActive(e.target.checked)}
                   className="rounded text-amber-600 focus:ring-amber-500 h-4 w-4"
                 />
-                <span>Active Status</span>
+                <span>Active</span>
               </label>
             </div>
           </div>

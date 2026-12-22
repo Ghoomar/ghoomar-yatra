@@ -1022,7 +1022,7 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
                     {t('people.attendance.shiftDrawer.rules.housekeepingTitle')}
                   </h4>
                   <p className="text-[11px] text-stone-500">
-                    {t('people.attendance.shiftDrawer.rules.housekeepingSubtitle')}
+                    {t('people.attendance.shiftDrawer.rules.housekeepingSubtitle', { cap: rulesSettings.housekeeping_daily_payable_cap })}
                   </p>
                 </div>
 

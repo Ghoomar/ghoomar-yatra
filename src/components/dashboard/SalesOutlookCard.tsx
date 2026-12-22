@@ -37,7 +37,7 @@ export function SalesOutlookCard({ businessDate }: { businessDate: string }) {
     return (
       <div className="bg-white border border-stone-200 rounded-2xl p-4 shadow-sm flex items-center justify-center gap-2 text-stone-400 text-xs">
         <RefreshCw className="h-4 w-4 animate-spin text-amber-600" />
-        <span>{t('dashboard.salesOutlook.loading') || 'Loading sales outlook...'}</span>
+        <span>{t('dashboard.salesOutlook.loading') || 'Loading forecast...'}</span>
       </div>
     );
   }
@@ -60,7 +60,7 @@ export function SalesOutlookCard({ businessDate }: { businessDate: string }) {
           </div>
           <div>
             <h4 className="text-xs font-bold text-stone-900">
-              {t('dashboard.salesOutlook.title') || 'Sales Outlook & Dual-Track Pace'}
+              {t('dashboard.salesOutlook.title') || "Today's Sales Forecast"}
             </h4>
             <span className="text-[10px] text-stone-400">
               {forecast.business_date} &middot; {forecast.driver_summary}
@@ -80,7 +80,7 @@ export function SalesOutlookCard({ businessDate }: { businessDate: string }) {
         <div>
           <span className="text-[11px] text-stone-500 flex items-center gap-1">
             <TrendingUp className="h-3 w-3 text-emerald-600" />
-            {t('dashboard.salesOutlook.predictedNet') || 'Predicted Net Sales'}
+            {t('dashboard.salesOutlook.predictedNet') || 'Est. Sales'}
           </span>
           <div className="text-base font-extrabold text-stone-900 mt-0.5">
             {formatINR(forecast.predicted_net_revenue)}
@@ -96,7 +96,7 @@ export function SalesOutlookCard({ businessDate }: { businessDate: string }) {
         <div>
           <span className="text-[11px] text-stone-500 flex items-center gap-1">
             <Package className="h-3 w-3 text-amber-600" />
-            {t('dashboard.salesOutlook.predictedUnits') || 'Predicted Plates & Volume'}
+            {t('dashboard.salesOutlook.predictedUnits') || 'Est. Plates / Items'}
           </span>
           <div className="text-base font-extrabold text-stone-900 mt-0.5">
             ~{Math.round(forecast.predicted_total_units)}{' '}
@@ -123,7 +123,7 @@ export function SalesOutlookCard({ businessDate }: { businessDate: string }) {
           href="/finance/sales?view=forecast"
           className="text-amber-700 font-semibold hover:text-amber-800 flex items-center gap-1 group"
         >
-          <span>{t('dashboard.salesOutlook.viewRibbon') || 'View 7-Day Forecast'}</span>
+          <span>{t('dashboard.salesOutlook.viewRibbon') || '7-Day Forecast'}</span>
           <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
         </Link>
       </div>

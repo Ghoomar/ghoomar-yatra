@@ -33,7 +33,7 @@ export function PolicySettingsModal({ isOpen, onClose, onUpdated }: PolicySettin
     setErrorMessage(null);
     try {
       const res = await fetch('/api/finance/purchase-approval-settings');
-      if (!res.ok) throw new Error('Failed to load settings');
+      if (!res.ok) throw new Error('Could not load rules.');
       const data = await res.json();
       if (data.settings) {
         setAutoApproveEnabled(data.settings.auto_approve_enabled !== false);
@@ -77,7 +77,7 @@ export function PolicySettingsModal({ isOpen, onClose, onUpdated }: PolicySettin
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || 'Failed to update approval policy settings');
+        throw new Error(errJson.error || 'Could not save approval rules.');
       }
 
       setSuccessMessage(t('purchases.policyModal.savedSuccess'));

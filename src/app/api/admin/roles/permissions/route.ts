@@ -24,7 +24,7 @@ async function verifyAdminCaller(request: Request) {
   }
 
   if (!user) {
-    return { authorized: false, status: 401, error: 'Authentication required. Please log in.' };
+    return { authorized: false, status: 401, error: 'Please log in first.' };
   }
 
   const { data: profile, error: profErr } = await serverSupabase
@@ -34,7 +34,7 @@ async function verifyAdminCaller(request: Request) {
     .single();
 
   if (profErr || !profile || !profile.is_active) {
-    return { authorized: false, status: 403, error: 'Access denied. Account is inactive or unverified.' };
+    return { authorized: false, status: 403, error: 'Your account is turned off.' };
   }
 
   // Check if caller's role has admin.manage permission or is named Admin
@@ -48,7 +48,7 @@ async function verifyAdminCaller(request: Request) {
     profile.role?.name === 'Admin';
 
   if (!hasAdminPerm) {
-    return { authorized: false, status: 403, error: 'Access denied. System Administrator privilege required.' };
+    return { authorized: false, status: 403, error: 'Only an admin can do this.' };
   }
 
   return { authorized: true, caller: profile };
@@ -61,7 +61,7 @@ export async function GET(request: Request) {
   const { data: { user } } = await serverSupabase.auth.getUser(bearerToken);
 
   if (!user) {
-    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    return NextResponse.json({ error: 'Please log in first.' }, { status: 401 });
   }
 
   try {
@@ -154,7 +154,7 @@ export async function POST(request: Request) {
         if (!isRouteAuthorized(targetRole.name, permCodes, landingPage)) {
           return NextResponse.json(
             {
-              error: `Role '${targetRole.name}' does not possess the required permissions to access landing page '${landingPage}'. Please assign the necessary permissions first.`,
+              error: `Turn on access to '${landingPage}' before making it the home page for '${targetRole.name}'.`,
             },
             { status: 400 }
           );

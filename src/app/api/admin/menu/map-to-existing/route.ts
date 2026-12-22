@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Source Petpooja item name is required.' }, { status: 400 });
     }
     if (!target_menu_item_id) {
-      return NextResponse.json({ error: 'Target canonical item is required.' }, { status: 400 });
+      return NextResponse.json({ error: 'Select a main menu item.' }, { status: 400 });
     }
 
     const cleanAlias = source_item_name.trim();
@@ -25,12 +25,12 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (targetErr || !targetItem) {
-      return NextResponse.json({ error: 'Selected target canonical item was not found.' }, { status: 404 });
+      return NextResponse.json({ error: 'Selected menu item was not found.' }, { status: 404 });
     }
 
     if (targetItem.needs_setup || !targetItem.category || targetItem.category === 'Uncategorized') {
       return NextResponse.json(
-        { error: 'Target item must be a configured canonical item (not an unconfigured item).' },
+        { error: 'Pick a main menu item that is already set up.' },
         { status: 400 }
       );
     }

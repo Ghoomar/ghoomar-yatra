@@ -124,14 +124,14 @@ export function AuditLogsViewer() {
           <div>
             <CardTitle className="flex items-center gap-2">
               <History className="h-5 w-5 text-amber-600" />
-              Central System Audit Trail
+              Central System Audit Log
             </CardTitle>
             <CardDescription>
-              Immutable chronological record of administrative actions, master data mutations, and operational events
+              History of changes made to settings, users, and daily records.
             </CardDescription>
           </div>
           <Button variant="outline" size="sm" onClick={loadAuditLogs} className="gap-1 text-xs">
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh Trail
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh Log
           </Button>
         </div>
 
@@ -184,7 +184,7 @@ export function AuditLogsViewer() {
           </div>
         ) : filteredLogs.length === 0 ? (
           <div className="py-12 text-center text-stone-400 text-xs">
-            No audit logs recorded matching the criteria.
+            No matching history found.
           </div>
         ) : (
           <div className="border border-stone-200 rounded-xl overflow-hidden divide-y divide-stone-100 text-xs bg-white">
@@ -239,7 +239,7 @@ export function AuditLogsViewer() {
                         {log.old_values && (
                           <div className="bg-white p-3 rounded-lg border border-red-200">
                             <div className="font-bold text-red-700 mb-1 font-sans text-xs">
-                              Previous State (Before Mutation):
+                              Before:
                             </div>
                             <pre className="overflow-x-auto text-stone-700 whitespace-pre-wrap max-h-48">
                               {JSON.stringify(log.old_values, null, 2)}
@@ -250,7 +250,7 @@ export function AuditLogsViewer() {
                         {log.new_values && (
                           <div className="bg-white p-3 rounded-lg border border-emerald-200">
                             <div className="font-bold text-emerald-700 mb-1 font-sans text-xs">
-                              Applied State (After Mutation):
+                              After:
                             </div>
                             <pre className="overflow-x-auto text-stone-700 whitespace-pre-wrap max-h-48">
                               {JSON.stringify(log.new_values, null, 2)}

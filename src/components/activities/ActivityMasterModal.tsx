@@ -188,8 +188,8 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-stone-900">Activity Master Configuration</h2>
-              <p className="text-[11px] text-stone-500">Configure guest experience activities, pricing, and active status</p>
+              <h2 className="text-base font-bold text-stone-900">Activities</h2>
+              <p className="text-[11px] text-stone-500">Manage guest activities and ticket prices.</p>
             </div>
           </div>
           <button
@@ -233,7 +233,7 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
               englishLabel="Activity Name (English)"
               hindiLabel="Activity Name (Hindi)"
               placeholderEnglish="e.g. Pottery Workshop, Puppet Show"
-              placeholderHindi="उदा. मिट्टी के बर्तन कार्यशाला, कठपुतली शो"
+              placeholderHindi="उदा. मिट्टी के बर्तन, कठपुतली शो"
               required
             />
 
@@ -251,12 +251,12 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
             </div>
 
             <div>
-              <label className="block text-stone-700 font-medium mb-1">Description / Guidelines</label>
+              <label className="block text-stone-700 font-medium mb-1">Notes</label>
               <input
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Operational notes, location, or performer details"
+                placeholder="Short notes or location"
                 className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 bg-white focus:outline-none focus:border-amber-500"
               />
             </div>
@@ -269,7 +269,7 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
                   onChange={(e) => setIsActive(e.target.checked)}
                   className="h-4 w-4 rounded text-amber-600 focus:ring-amber-500 border-stone-300"
                 />
-                <span className="font-medium">Active (Available for daily reporting)</span>
+                <span className="font-medium">Active (show in daily entries)</span>
               </label>
 
               <Button type="submit" variant="amber" size="sm" disabled={saving}>
@@ -281,7 +281,7 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
           {/* Activities List */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-stone-700 font-semibold px-1">
-              <span>Configured Activities ({activities.length})</span>
+              <span>Activities ({activities.length})</span>
               <button
                 type="button"
                 onClick={loadActivities}

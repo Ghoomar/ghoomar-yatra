@@ -1,14 +1,14 @@
 {
   "title": "Gate Counter",
-  "enrolled": "Enrolled",
-  "enrollGuardDevice": "Enroll Guard Device",
+  "enrolled": "Registered",
+  "enrollGuardDevice": "Register Device",
   "syncStatus": {
     "syncing": "Syncing ({count})",
     "offline": "Offline ({count})",
-    "failed": "Failed ({count})",
+    "failed": "Sync failed ({count})",
     "synced": "Synced"
   },
-  "refreshTitle": "Refresh and sync transactions",
+  "refreshTitle": "Refresh and sync",
   "kpi": {
     "todaysVisitors": "Today's Visitors",
     "todaysVehicles": "Today's Vehicles"
@@ -16,7 +16,7 @@
   "visitors": {
     "title": "Visitors",
     "lastAction": "Last: {action}",
-    "undoLastTap": "Undo Last Tap",
+    "undoLastTap": "Undo Last",
     "person": "Person",
     "group": "Group",
     "addOnePerson": "+1 Person"
@@ -26,8 +26,8 @@
     "car": "Car",
     "bike": "Bike",
     "others": "Others",
-    "smartPrefixTitle": "Enter Vehicle Prefix",
-    "smartPrefixSubtitle": "Enter 2-letter state code and 2-digit RTO number",
+    "smartPrefixTitle": "Enter Vehicle Code",
+    "smartPrefixSubtitle": "Type 2 state letters and 2 RTO digits",
     "lettersLabel": "State",
     "digitsLabel": "RTO",
     "lettersPlaceholder": "MP",
@@ -35,7 +35,7 @@
     "addVehicle": "Add Vehicle",
     "cancel": "Cancel",
     "invalidPrefix": "Enter 2 letters and 2 digits (e.g. MP09)",
-    "enterPrefixShort": "Enter Prefix"
+    "enterPrefixShort": "Enter Code"
   },
   "regions": {
     "DL": "DL",
@@ -48,12 +48,12 @@
     "Others": "Others"
   },
   "messages": {
-    "addedVisitors": "Added +{count} visitor(s)",
-    "addedVehicle": "Added vehicle ({location})",
-    "undoneVisitor": "Undid visitor event",
-    "undoneVehicle": "Undid vehicle event ({location})",
-    "noEventsToUndo": "No actions to undo for today",
-    "syncComplete": "Sync completed successfully",
+    "addedVisitors": "Added +{count}",
+    "addedVehicle": "Added {location}",
+    "undoneVisitor": "Removed last visitor",
+    "undoneVehicle": "Removed {location}",
+    "noEventsToUndo": "Nothing to undo today",
+    "syncComplete": "Synced",
     "syncFailed": "Sync failed: {error}"
   }
 }

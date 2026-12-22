@@ -11,8 +11,11 @@ import { ShieldCheck, Lock, User, AlertCircle, RefreshCw, Car, KeyRound } from '
 import { RoleName } from '@/lib/types/database';
 import { isValidIndianPhone, normalizeIndianPhone } from '@/lib/validation/phone';
 import { classifyPasskeyError, isPasskeySupported } from '@/lib/auth/passkey-errors';
+import { useI18n } from '@/lib/i18n/context';
 
 function LoginForm() {
+  const { locale } = useI18n();
+  const isHi = locale === 'hi';
   const router = useRouter();
   const searchParams = useSearchParams();
   const supabase = createClient();
@@ -28,9 +31,13 @@ function LoginForm() {
   useEffect(() => {
     setPasskeySupported(isPasskeySupported());
     if (searchParams.get('error') === 'deactivated') {
-      setError('This account has been deactivated. Please contact your system administrator.');
+      setError(
+        isHi
+          ? 'यह अकाउंट बंद कर दिया गया है। एडमिन से बात करें।'
+          : 'This account is turned off. Contact your admin.'
+      );
     }
-  }, [searchParams]);
+  }, [searchParams, isHi]);
 
   const completePostLogin = async (
     user: { id: string; email?: string | null },
@@ -47,13 +54,21 @@ function LoginForm() {
 
     if (profErr || !profile) {
       await supabase.auth.signOut();
-      throw new Error('User profile record not found. Please contact an administrator.');
+      throw new Error(
+        isHi
+          ? 'आपका अकाउंट नहीं मिला। एडमिन से बात करें।'
+          : 'Account not found. Contact your admin.'
+      );
     }
 
     // Enforce active account status
     if (profile.is_active === false) {
       await supabase.auth.signOut();
-      throw new Error('This account has been deactivated. Please contact your system administrator.');
+      throw new Error(
+        isHi
+          ? 'यह अकाउंट बंद कर दिया गया है। एडमिन से बात करें।'
+          : 'This account is turned off. Contact your admin.'
+      );
     }
 
     // Record login event for email/passkey (phone and pre-recorded email flows pass skipRecordEvent)
@@ -138,10 +153,14 @@ function LoginForm() {
   };
 
   const handlePasskeySignIn = async () => {
-    if (!passkeySupported) {
-      setError('Passkeys are not supported on this browser or device.');
-      return;
-    }
+      if (!passkeySupported) {
+        setError(
+          isHi
+            ? 'इस फोन या ब्राउज़र में पासकी सपोर्ट नहीं है।'
+            : 'Passkeys are not supported on this device or browser.'
+        );
+        return;
+      }
     setPasskeyLoading(true);
     setError(null);
     try {
@@ -149,28 +168,44 @@ function LoginForm() {
       if (pkErr) {
         const code = classifyPasskeyError(pkErr);
         if (code === 'cancelled') {
-          setError('Passkey sign-in was cancelled.');
+          setError(isHi ? 'पासकी लॉग-इन रद्द कर दिया गया।' : 'Passkey sign-in cancelled.');
         } else if (code === 'originMismatch') {
-          setError('Passkeys only work on the registered Ghoomar Yatra domain (ghoomaryatra.vercel.app).');
+          setError(
+            isHi
+              ? 'पासकी सिर्फ ghoomaryatra.vercel.app पर काम करती है।'
+              : 'Passkeys only work on ghoomaryatra.vercel.app.'
+          );
         } else if (code === 'challengeExpired') {
-          setError('Passkey request expired. Please try again.');
+          setError(
+            isHi
+              ? 'समय खत्म हो गया। दोबारा कोशिश करें।'
+              : 'Request timed out. Try again.'
+          );
         } else {
-          setError('Passkey sign-in failed. Please try again or sign in with your password.');
+          setError(
+            isHi
+              ? 'पासकी से लॉग-इन नहीं हुआ। दोबारा कोशिश करें या पासवर्ड डालें।'
+              : 'Passkey sign-in failed. Try again or use your password.'
+          );
         }
         return;
       }
       if (!data?.user) {
-        throw new Error('Authentication failed. Please try again.');
+        throw new Error(isHi ? 'लॉग-इन नहीं हुआ। दोबारा कोशिश करें।' : 'Sign-in failed. Try again.');
       }
       await completePostLogin(data.user, 'passkey', data.user.email || 'passkey');
     } catch (err: any) {
       const code = classifyPasskeyError(err);
       if (code === 'cancelled') {
-        setError('Passkey sign-in was cancelled.');
-      } else if (err?.message && (err.message.includes('deactivated') || err.message.includes('profile'))) {
+        setError(isHi ? 'पासकी लॉग-इन रद्द कर दिया गया।' : 'Passkey sign-in cancelled.');
+      } else if (err?.message && (err.message.includes('deactivated') || err.message.includes('turned off') || err.message.includes('profile') || err.message.includes('Account not found') || err.message.includes('बंद कर') || err.message.includes('नहीं मिला'))) {
         setError(err.message);
       } else {
-        setError('Passkey sign-in failed. Please try again or sign in with your password.');
+        setError(
+          isHi
+            ? 'पासकी से लॉग-इन नहीं हुआ। दोबारा कोशिश करें या पासवर्ड डालें।'
+            : 'Passkey sign-in failed. Try again or use your password.'
+        );
       }
     } finally {
       setPasskeyLoading(false);
@@ -180,7 +215,11 @@ function LoginForm() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!identifier.trim() || !password.trim()) {
-      setError('Please enter your email/phone and password.');
+      setError(
+        isHi
+          ? 'मोबाइल नंबर या ईमेल और पासवर्ड डालें।'
+          : 'Enter your email or phone number and password.'
+      );
       return;
     }
 
@@ -194,7 +233,11 @@ function LoginForm() {
       // 1. Authenticate based on identifier type
       if (!emailToAuth.includes('@')) {
         if (!isValidIndianPhone(emailToAuth, { required: true })) {
-          throw new Error('Please enter a valid 10-digit mobile number or email address.');
+          throw new Error(
+            isHi
+              ? '10 अंकों का सही मोबाइल नंबर या ईमेल डालें।'
+              : 'Enter a valid 10-digit mobile number or email.'
+          );
         }
         // Phone login flow: Authenticate via resolve-phone endpoint
         const resolveRes = await fetch('/api/auth/resolve-phone', {
@@ -208,12 +251,15 @@ function LoginForm() {
 
         const resolveData = await resolveRes.json().catch(() => null);
         if (!resolveRes.ok || !resolveData?.session) {
-          throw new Error(resolveData?.error || 'Invalid login credentials.');
+          throw new Error(
+            resolveData?.error ||
+              (isHi ? 'नंबर/ईमेल या पासवर्ड गलत है।' : 'Wrong phone, email, or password.')
+          );
         }
 
         const { data: sessionData, error: sessionErr } = await supabase.auth.setSession(resolveData.session);
         if (sessionErr || !sessionData?.user) {
-          throw new Error('Authentication failed. Please try again.');
+          throw new Error(isHi ? 'लॉग-इन नहीं हुआ। दोबारा कोशिश करें।' : 'Sign-in failed. Try again.');
         }
         user = sessionData.user;
       } else {
@@ -238,9 +284,15 @@ function LoginForm() {
           }).catch(() => {});
 
           if (authErr.message?.toLowerCase().includes('banned') || authErr.message?.toLowerCase().includes('disabled')) {
-            throw new Error('This account has been deactivated. Please contact your system administrator.');
+            throw new Error(
+              isHi
+                ? 'यह अकाउंट बंद कर दिया गया है। एडमिन से बात करें।'
+                : 'This account is turned off. Contact your admin.'
+            );
           }
-          throw new Error(authErr.message || 'Invalid login credentials.');
+          throw new Error(
+            isHi ? 'ईमेल या पासवर्ड गलत है।' : 'Wrong email or password.'
+          );
         }
 
         user = authData.user;
@@ -270,7 +322,7 @@ function LoginForm() {
       await completePostLogin(user, authMethod, emailToAuth, true);
     } catch (err: any) {
       console.error('Login error:', err);
-      setError(err.message || 'Login failed. Please check your credentials.');
+      setError(err.message || (isHi ? 'लॉग-इन नहीं हुआ। नंबर/ईमेल और पासवर्ड चेक करें।' : 'Login failed. Check your details and try again.'));
     } finally {
       setLoading(false);
     }
@@ -284,10 +336,10 @@ function LoginForm() {
             <ShieldCheck className="h-7 w-7" />
           </div>
           <CardTitle className="text-2xl font-black text-stone-900 tracking-tight">
-            Ghoomar Yatra Internal Login
+            {isHi ? 'घूमर यात्रा लॉग-इन' : 'Ghoomar Yatra Login'}
           </CardTitle>
           <CardDescription className="text-xs text-stone-500 mt-1">
-            Sign in to access Command Center or provision Gate Counter device for offline operations.
+            {isHi ? 'अपने मोबाइल नंबर या ईमेल से लॉग-इन करें।' : 'Sign in with your phone number or email.'}
           </CardDescription>
         </CardHeader>
 
@@ -302,7 +354,7 @@ function LoginForm() {
           <form onSubmit={handleLogin} className="space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Email or Phone Number
+                {isHi ? 'मोबाइल नंबर या ईमेल' : 'Phone Number or Email'}
               </label>
               <div className="relative">
                 <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
@@ -310,7 +362,7 @@ function LoginForm() {
                   type="text"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="e.g. 9760372337 or user@ghoomarthali.in"
+                  placeholder={isHi ? 'जैसे 9760372337 या ईमेल' : 'e.g. 9760372337 or name@ghoomarthali.in'}
                   className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-amber-500 bg-white"
                   required
                 />
@@ -319,7 +371,7 @@ function LoginForm() {
 
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Password
+                {isHi ? 'पासवर्ड' : 'Password'}
               </label>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
@@ -342,10 +394,10 @@ function LoginForm() {
             >
               {loading ? (
                 <>
-                  <RefreshCw className="h-4 w-4 animate-spin" /> Verifying Credentials...
+                  <RefreshCw className="h-4 w-4 animate-spin" /> {isHi ? 'लॉग-इन हो रहा है...' : 'Signing in...'}
                 </>
               ) : (
-                'Sign In & Enroll Device'
+                isHi ? 'लॉग-इन करें' : 'Log In'
               )}
             </Button>
           </form>
@@ -353,7 +405,7 @@ function LoginForm() {
           <div className="pt-1 space-y-2">
             <div className="flex items-center gap-3 text-[10px] uppercase tracking-wider text-stone-400">
               <span className="h-px flex-1 bg-stone-200" />
-              <span>or</span>
+              <span>{isHi ? 'या' : 'or'}</span>
               <span className="h-px flex-1 bg-stone-200" />
             </div>
             <Button
@@ -365,23 +417,23 @@ function LoginForm() {
             >
               {passkeyLoading ? (
                 <>
-                  <RefreshCw className="h-4 w-4 animate-spin text-amber-600" /> Waiting for Passkey...
+                  <RefreshCw className="h-4 w-4 animate-spin text-amber-600" /> {isHi ? 'फिंगरप्रिंट / पासकी का इंतज़ार...' : 'Waiting for passkey...'}
                 </>
               ) : (
                 <>
-                  <KeyRound className="h-4 w-4 text-amber-600" /> Sign in with Passkey
+                  <KeyRound className="h-4 w-4 text-amber-600" /> {isHi ? 'फिंगरप्रिंट / पासकी से लॉग-इन' : 'Log in with Passkey'}
                 </>
               )}
             </Button>
             <p className="text-center text-[11px] text-stone-500">
-              Use your fingerprint, Face ID or device security.
+              {isHi ? 'फिंगरप्रिंट, Face ID या फोन लॉक से।' : 'Use fingerprint, Face ID, or device lock.'}
             </p>
           </div>
 
           <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-[11px] text-stone-400">
-            <span>Yatra Gate Security Protocol</span>
+            <span>{isHi ? 'घूमर यात्रा स्टाफ लॉग-इन' : 'Ghoomar Yatra Staff Login'}</span>
             <span className="flex items-center gap-1 text-emerald-600 font-medium">
-              <Car className="h-3 w-3" /> Offline PWA Compatible
+              <Car className="h-3 w-3" /> {isHi ? 'ऑफलाइन काम करता है' : 'Works Offline'}
             </span>
           </div>
         </CardContent>
@@ -395,7 +447,7 @@ export default function LoginPage() {
     <Suspense fallback={
       <div className="min-h-[80vh] flex items-center justify-center p-4">
         <div className="p-4 bg-white border border-stone-200 rounded-2xl shadow-lg flex items-center gap-2 text-xs text-stone-600">
-          <RefreshCw className="h-4 w-4 animate-spin text-amber-600" /> Loading authentication portal...
+          <RefreshCw className="h-4 w-4 animate-spin text-amber-600" /> Loading...
         </div>
       </div>
     }>

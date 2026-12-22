@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     const cleanPhone = normalizeIndianPhone(body.phone);
     if (!isValidIndianPhone(body.phone, { required: true })) {
       return NextResponse.json(
-        { error: 'Invalid login credentials.' },
+        { error: 'Wrong phone number or password.' },
         { status: 400 }
       );
     }
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
       });
 
       return NextResponse.json(
-        { error: 'Invalid login credentials.' },
+        { error: 'Wrong phone number or password.' },
         { status: 401 }
       );
     }
@@ -89,7 +89,7 @@ export async function POST(request: Request) {
       });
 
       return NextResponse.json(
-        { error: 'This account has been deactivated. Please contact your system administrator.' },
+        { error: 'This account is turned off. Contact your admin.' },
         { status: 403 }
       );
     }
@@ -122,13 +122,13 @@ export async function POST(request: Request) {
 
         if (authErr.message?.toLowerCase().includes('banned') || authErr.message?.toLowerCase().includes('disabled')) {
           return NextResponse.json(
-            { error: 'This account has been deactivated. Please contact your system administrator.' },
+            { error: 'This account is turned off. Contact your admin.' },
             { status: 403 }
           );
         }
 
         return NextResponse.json(
-          { error: 'Invalid login credentials.' },
+          { error: 'Wrong phone number or password.' },
           { status: 401 }
         );
       }
@@ -161,7 +161,7 @@ export async function POST(request: Request) {
   } catch (err: any) {
     console.error('[resolve-phone] Unexpected error:', err);
     return NextResponse.json(
-      { error: 'An unexpected error occurred.' },
+      { error: 'Something went wrong. Try again.' },
       { status: 500 }
     );
   }

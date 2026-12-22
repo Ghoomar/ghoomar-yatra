@@ -62,7 +62,7 @@ export function subscribeToSyncState(callback: (state: SyncState) => void): () =
 
 export async function syncPendingEvents(): Promise<{ success: boolean; synced: number; error?: string }> {
   if (isSyncing) {
-    return { success: false, synced: 0, error: 'Sync already in progress' };
+    return { success: false, synced: 0, error: 'Already syncing...' };
   }
 
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : false;
@@ -96,7 +96,7 @@ export async function syncPendingEvents(): Promise<{ success: boolean; synced: n
 
       if (authRecord && (authRecord.is_active === false || authRecord.revoked_at !== null)) {
         await clearDeviceEnrollment();
-        throw new Error('Device offline authorization has been revoked by an administrator.');
+        throw new Error('This device has been disconnected by an admin.');
       }
     }
 
@@ -173,11 +173,11 @@ export async function syncPendingEvents(): Promise<{ success: boolean; synced: n
     return { success: true, synced: pendingIds.length };
   } catch (err: any) {
     console.error('Gate synchronization error:', err);
-    lastErrorMessage = err.message || 'Synchronization failed';
+    lastErrorMessage = err.message || 'Could not sync. Check internet and try again.';
     isSyncing = false;
 
     const pendingIds = pending.map((e) => e.id);
-    await markEventsFailed(pendingIds, lastErrorMessage || 'Unknown sync error');
+    await markEventsFailed(pendingIds, lastErrorMessage || 'Sync failed');
 
     const remaining = await getPendingEvents();
     notifyState(isOnline, remaining.length);

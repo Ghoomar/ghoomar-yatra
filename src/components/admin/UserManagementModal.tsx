@@ -97,7 +97,7 @@ export function UserManagementModal({
       return;
     }
     if (!roleId) {
-      setErrorMessage('Please assign an operational role to this user.');
+      setErrorMessage('Please choose a role for this user.');
       return;
     }
     if (!isValidIndianPhone(phone, { required: false })) {
@@ -177,10 +177,10 @@ export function UserManagementModal({
             </div>
             <div>
               <h2 className="text-base font-bold text-stone-900">
-                {isEdit ? 'Edit System User' : 'Provision New System User'}
+                {isEdit ? 'Edit User' : 'Add New User'}
               </h2>
               <p className="text-[11px] text-stone-500">
-                Configure account identity, operational role, and Supabase Auth credentials
+                Set name, role, phone, and login password.
               </p>
             </div>
           </div>
@@ -246,7 +246,7 @@ export function UserManagementModal({
           </div>
 
           <div>
-            <label className="block text-stone-700 font-medium mb-1">Assigned Operational Role *</label>
+            <label className="block text-stone-700 font-medium mb-1">Role *</label>
             <SearchableSelect
               value={roleId}
               onChange={(val) => setRoleId(String(val || ''))}
@@ -297,8 +297,8 @@ export function UserManagementModal({
             </div>
             <span className="text-[10px] text-stone-400 mt-0.5 block">
               {isEdit
-                ? 'Only enter a password if you want to reset the user credentials.'
-                : 'Initial password provisioned directly into Supabase Auth.'}
+                ? 'Leave blank to keep the current password.'
+                : 'At least 6 characters.'}
             </span>
           </div>
 
@@ -310,7 +310,7 @@ export function UserManagementModal({
                 onChange={(e) => setIsActive(e.target.checked)}
                 className="h-4 w-4 rounded text-amber-600 focus:ring-amber-500 border-stone-300"
               />
-              <span className="font-medium">Active Account (Permit sign-in and authorization)</span>
+              <span className="font-medium">Active (can log in)</span>
             </label>
           </div>
 
@@ -319,7 +319,7 @@ export function UserManagementModal({
               Cancel
             </Button>
             <Button type="submit" variant="amber" disabled={saving}>
-              {saving ? 'Processing...' : isEdit ? 'Update Account' : 'Provision User'}
+              {saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Add User'}
             </Button>
           </div>
         </form>

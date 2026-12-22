@@ -93,12 +93,12 @@ export function VendorsView({
   };
 
   const formatPaymentTerms = (term?: string | null) => {
-    if (!term) return locale === 'hi' ? '7 दिन की अवधि' : 'Net 7 Days';
+    if (!term) return locale === 'hi' ? '7 दिन में' : 'Net 7 Days';
     if (locale !== 'hi') return term;
-    if (term.includes('Immediate') || term.includes('Cash')) return 'तत्काल / नकद';
-    if (term.includes('7 Days')) return '7 दिन की अवधि';
-    if (term.includes('15 Days')) return '15 दिन की अवधि';
-    if (term.includes('30 Days')) return '30 दिन की अवधि';
+    if (term.includes('Immediate') || term.includes('Cash')) return 'तुरंत / कैश';
+    if (term.includes('7 Days')) return '7 दिन में';
+    if (term.includes('15 Days')) return '15 दिन में';
+    if (term.includes('30 Days')) return '30 दिन में';
     if (term.includes('Advance')) return 'एडवांस पेमेंट';
     return term;
   };

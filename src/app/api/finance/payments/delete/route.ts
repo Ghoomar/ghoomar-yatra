@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
     // Strictly Admin Only
     if (!auth.isAdmin) {
       return NextResponse.json(
-        { error: 'Forbidden. Deleting vendor payments requires System Administrator privilege.' },
+        { error: 'Only Admins can delete vendor payments.' },
         { status: 403 }
       );
     }
@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
     const { payment_id } = body;
 
     if (!payment_id) {
-      return NextResponse.json({ error: 'Payment ID is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Payment ID is missing.' }, { status: 400 });
     }
 
     const admin = createAdminClient();

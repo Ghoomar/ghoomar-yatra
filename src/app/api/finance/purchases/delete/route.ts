@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
     // Strictly Admin Only
     if (!auth.isAdmin) {
       return NextResponse.json(
-        { error: 'Forbidden. Deleting purchase invoices requires System Administrator privilege.' },
+        { error: 'Only Admins can delete purchase bills.' },
         { status: 403 }
       );
     }
@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
     const { purchase_id } = body;
 
     if (!purchase_id) {
-      return NextResponse.json({ error: 'Purchase ID is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Bill ID is missing.' }, { status: 400 });
     }
 
     const admin = createAdminClient();

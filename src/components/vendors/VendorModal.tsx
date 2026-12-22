@@ -19,10 +19,10 @@ interface VendorModalProps {
 }
 
 const PAYMENT_TERMS_CONFIG = [
-  { id: 'Net 7 Days', en: 'Net 7 Days', hi: '7 दिन की अवधि' },
-  { id: 'Immediate / Cash on Delivery', en: 'Immediate / Cash on Delivery', hi: 'तत्काल / डिलीवरी पर नकद' },
-  { id: 'Net 15 Days', en: 'Net 15 Days', hi: '15 दिन की अवधि' },
-  { id: 'Net 30 Days', en: 'Net 30 Days', hi: '30 दिन की अवधि' },
+  { id: 'Net 7 Days', en: 'Net 7 Days', hi: '7 दिन में' },
+  { id: 'Immediate / Cash on Delivery', en: 'Immediate / Cash on Delivery', hi: 'तुरंत / डिलीवरी पर कैश' },
+  { id: 'Net 15 Days', en: 'Net 15 Days', hi: '15 दिन में' },
+  { id: 'Net 30 Days', en: 'Net 30 Days', hi: '30 दिन में' },
   { id: 'Advance Payment', en: 'Advance Payment', hi: 'एडवांस पेमेंट' },
 ];
 
@@ -166,7 +166,7 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!vendorName.trim()) {
-      setErrorMessage(locale === 'hi' ? 'कृपया वेंडर का नाम भरें।' : 'Vendor name is required.');
+      setErrorMessage(locale === 'hi' ? 'वेंडर का नाम लिखें।' : 'Enter vendor name.');
       nameInputRef.current?.focus();
       return;
     }

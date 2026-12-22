@@ -539,7 +539,7 @@ export function ElectricityTab({
   const handleSaveBill = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedMeter?.id || parsedBilledKvah <= 0 || !billingPeriodStart || !billingPeriodEnd) {
-      setMessage({ type: 'error', text: 'Please fill in all required billing fields.' });
+      setMessage({ type: 'error', text: locale === 'hi' ? 'कृपया बिल की सभी ज़रूरी जानकारी भरें।' : 'Fill in all required bill fields.' });
       return;
     }
 
@@ -1270,7 +1270,7 @@ export function ElectricityTab({
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-stone-700 mb-1">
-                      Period End <span className="text-rose-500">*</span>
+                      {locale === 'hi' ? 'आखिरी तारीख' : 'Period End'} <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="date"
@@ -1290,7 +1290,7 @@ export function ElectricityTab({
                   <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                        Billed kVAh <span className="text-rose-500">*</span>
+                        {locale === 'hi' ? 'बिल यूनिट (kVAh)' : 'Billed kVAh'} <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="number"
@@ -1305,7 +1305,7 @@ export function ElectricityTab({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                        Energy (₹) <span className="text-rose-500">*</span>
+                        {locale === 'hi' ? 'यूनिट चार्ज (₹)' : 'Energy (₹)'} <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="number"
@@ -1320,7 +1320,7 @@ export function ElectricityTab({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                        Demand (₹) <span className="text-rose-500">*</span>
+                        {locale === 'hi' ? 'फिक्स चार्ज (₹)' : 'Demand (₹)'} <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="number"
@@ -1335,7 +1335,7 @@ export function ElectricityTab({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                        Duty (₹) <span className="text-rose-500">*</span>
+                        {locale === 'hi' ? 'बिजली टैक्स (₹)' : 'Duty (₹)'} <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="number"
@@ -1363,7 +1363,7 @@ export function ElectricityTab({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                        Other (₹)
+                        {locale === 'hi' ? 'बाकी (₹)' : 'Other (₹)'}
                       </label>
                       <input
                         type="number"
@@ -1390,7 +1390,7 @@ export function ElectricityTab({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                        Current LPSC / Surcharge (₹)
+                        {locale === 'hi' ? 'लेट फीस / LPSC (₹)' : 'Late Fee / LPSC (₹)'}
                       </label>
                       <input
                         type="number"
@@ -1520,7 +1520,9 @@ export function ElectricityTab({
                   ) : bills.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-stone-400">
-                        No monthly bills reconciled yet. Click &quot;Reconcile Bill&quot; to add one.
+                        {locale === 'hi'
+                          ? 'अभी कोई बिजली बिल नहीं जोड़ा गया। ऊपर "UPPCL बिल जोड़ें" पर टैप करें।'
+                          : 'No monthly bills yet. Tap "Add UPPCL Bill" to add one.'}
                       </td>
                     </tr>
                   ) : (
@@ -1605,27 +1607,27 @@ export function ElectricityTab({
                               <td colSpan={8} className="p-4">
                                 <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-xs">
                                   <div className="p-2 bg-white rounded-xl border border-stone-200">
-                                    <span className="text-[10px] text-stone-400 font-semibold block">Energy Charges</span>
+                                    <span className="text-[10px] text-stone-400 font-semibold block">{t('finance.utilities.energyCharges')}</span>
                                     <span className="font-mono font-bold text-stone-800">{formatINR(Number(b.energy_charges))}</span>
                                   </div>
                                   <div className="p-2 bg-white rounded-xl border border-stone-200">
-                                    <span className="text-[10px] text-stone-400 font-semibold block">Demand Charges</span>
+                                    <span className="text-[10px] text-stone-400 font-semibold block">{t('finance.utilities.demandCharges')}</span>
                                     <span className="font-mono font-bold text-stone-800">{formatINR(Number(b.demand_charges))}</span>
                                   </div>
                                   <div className="p-2 bg-white rounded-xl border border-stone-200">
-                                    <span className="text-[10px] text-stone-400 font-semibold block">Electricity Duty</span>
+                                    <span className="text-[10px] text-stone-400 font-semibold block">{t('finance.utilities.electricityDuty')}</span>
                                     <span className="font-mono font-bold text-stone-800">{formatINR(Number(b.electricity_duty))}</span>
                                   </div>
                                   <div className="p-2 bg-white rounded-xl border border-stone-200">
-                                    <span className="text-[10px] text-stone-400 font-semibold block">FPPA Adjustment</span>
+                                    <span className="text-[10px] text-stone-400 font-semibold block">{t('finance.utilities.fppaCharges')}</span>
                                     <span className="font-mono font-bold text-emerald-700">{formatINR(Number(b.fppa_charges))}</span>
                                   </div>
                                   <div className="p-2 bg-white rounded-xl border border-stone-200">
-                                    <span className="text-[10px] text-stone-400 font-semibold block">LPSC (Excluded)</span>
+                                    <span className="text-[10px] text-stone-400 font-semibold block">{t('finance.utilities.lpscCharges')}</span>
                                     <span className="font-mono font-bold text-stone-600">{formatINR(Number(b.lpsc_charges))}</span>
                                   </div>
                                   <div className="p-2 bg-white rounded-xl border border-stone-200">
-                                    <span className="text-[10px] text-stone-400 font-semibold block">Current Bill Amount</span>
+                                    <span className="text-[10px] text-stone-400 font-semibold block">{t('finance.utilities.currentBillAmount')}</span>
                                     <span className="font-mono font-bold text-stone-900">{formatINR(Number(b.current_bill_amount))}</span>
                                   </div>
                                 </div>

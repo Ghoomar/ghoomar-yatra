@@ -37,7 +37,7 @@ export async function PATCH(request: NextRequest) {
 
     if (!auth.isAdmin) {
       return NextResponse.json(
-        { error: 'Forbidden. Only administrators can update approval policy settings.' },
+        { error: 'Only Admins can change approval rules.' },
         { status: 403 }
       );
     }

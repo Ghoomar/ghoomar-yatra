@@ -183,7 +183,7 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
       : null;
 
     if (overridePortion && (!payloadServingQty || !payloadServingUnit)) {
-      alert(locale === 'hi' ? 'ओवरराइड के लिए मात्रा और इकाई दोनों अनिवार्य हैं' : 'Both quantity and unit are required when overriding the recipe default portion.');
+      alert(locale === 'hi' ? 'अलग सर्विंग साइज़ के लिए मात्रा और यूनिट दोनों लिखें।' : 'Enter both serving size and unit.');
       return;
     }
 
@@ -325,15 +325,15 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="font-semibold text-stone-700 mr-1 flex items-center gap-1">
             <Calendar className="h-3.5 w-3.5 text-stone-500" />
-            {locale === 'hi' ? 'अवधि चुनें:' : 'Date Presets:'}
+            {locale === 'hi' ? 'तारीख चुनें:' : 'Date:'}
           </span>
           {[
             { key: 'yesterday', label: t('common.labels.yesterday') },
             { key: '7d', label: locale === 'hi' ? 'पिछले 7 दिन' : 'Last 7 Days' },
             { key: '30d', label: locale === 'hi' ? 'पिछले 30 दिन' : 'Last 30 Days' },
-            { key: 'this_month', label: locale === 'hi' ? 'इस माह' : 'This Month' },
-            { key: 'all', label: locale === 'hi' ? 'समस्त काल' : 'All Time' },
-            { key: 'custom', label: locale === 'hi' ? 'कस्टम अवधि' : 'Custom Range' },
+            { key: 'this_month', label: locale === 'hi' ? 'इस महीने' : 'This Month' },
+            { key: 'all', label: locale === 'hi' ? 'अब तक' : 'All Time' },
+            { key: 'custom', label: locale === 'hi' ? 'अलग तारीख' : 'Custom Dates' },
           ].map((preset) => (
             <button
               key={preset.key}
@@ -411,7 +411,7 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
           <div className="flex items-center gap-2">
             <TrendingUp className="h-4 w-4 text-emerald-600" />
             <CardTitle className="text-sm font-bold text-stone-900">
-              {locale === 'hi' ? 'बिक्री वॉल्यूम और दैनिक रुझान' : 'Sales Volume & Daily Performance Trend'}
+              {locale === 'hi' ? 'रोज की बिक्री' : 'Daily Sales'}
             </CardTitle>
           </div>
           <div className="flex items-center gap-4 text-xs font-mono">
@@ -420,7 +420,7 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
               <span className="font-bold text-stone-900">{salesMetrics?.unitsSold || 0} pcs</span>
             </div>
             <div>
-              <span className="text-stone-500 mr-1.5">{locale === 'hi' ? 'शुद्ध राजस्व:' : 'Net Revenue:'}</span>
+              <span className="text-stone-500 mr-1.5">{locale === 'hi' ? 'कुल बिक्री:' : 'Sales:'}</span>
               <span className="font-bold text-emerald-800">{formatINR(salesMetrics?.netRevenue || 0)}</span>
             </div>
           </div>
@@ -428,7 +428,7 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
         <CardContent className="p-4">
           {(!salesMetrics?.trend || salesMetrics.trend.length === 0) ? (
             <p className="text-xs text-stone-400 italic p-3 text-center">
-              {locale === 'hi' ? 'इस अवधि में कोई बिक्री रिकॉर्ड नहीं है।' : 'No sales records found for the selected date range.'}
+              {locale === 'hi' ? 'इन तारीखों में कोई बिक्री नहीं हुई।' : 'No sales in this date range.'}
             </p>
           ) : (
             <div className="max-h-48 overflow-y-auto border border-[#E7E2D8] rounded-lg">

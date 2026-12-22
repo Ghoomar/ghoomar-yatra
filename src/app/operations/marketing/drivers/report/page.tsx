@@ -130,7 +130,7 @@ export default function TaxiReport() {
             </h1>
             <Badge variant="purple" className="gap-1 font-semibold text-xs">
               <BarChart3 className="h-3.5 w-3.5" />
-              <span>{locale === "hi" ? "प्रदर्शन समीक्षा" : "Analytics"}</span>
+              <span>{t("marketing.analyticsBadge")}</span>
             </Badge>
           </div>
           <p className="text-xs sm:text-sm text-stone-500 max-w-2xl">
@@ -274,7 +274,7 @@ export default function TaxiReport() {
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-stone-700 uppercase tracking-wider">
                 <Car className="h-3.5 w-3.5 text-amber-600" />
-                <span>{locale === "hi" ? "आगमन व फुटफॉल" : "Volume & Arrivals"}</span>
+                <span>{t("marketing.groupVolume")}</span>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div className="p-4 rounded-xl border border-[#E7E2D8] bg-white shadow-2xs space-y-1">
@@ -287,7 +287,7 @@ export default function TaxiReport() {
                 </div>
                 <div className="p-4 rounded-xl border border-[#E7E2D8] bg-white shadow-2xs space-y-1">
                   <p className="text-xs text-stone-500 font-medium">
-                    {locale === "hi" ? "सवारी वाली विज़िट" : "Guest Visits"}
+                    {t("marketing.guestVisitsLabel")}
                   </p>
                   <p className="text-xl font-black text-amber-700">
                     {formatNumber(data.guest_visits)}
@@ -316,7 +316,7 @@ export default function TaxiReport() {
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-stone-700 uppercase tracking-wider">
                 <TrendingUp className="h-3.5 w-3.5 text-emerald-600" />
-                <span>{locale === "hi" ? "राजस्व व इंसेंटिव" : "Revenue & Incentives"}</span>
+                <span>{t("marketing.groupRevenue")}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-4 rounded-xl border border-[#E7E2D8] bg-white shadow-2xs space-y-1">
@@ -350,7 +350,7 @@ export default function TaxiReport() {
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-stone-700 uppercase tracking-wider">
                 <Layers className="h-3.5 w-3.5 text-purple-600" />
-                <span>{locale === "hi" ? "इकाई अर्थशास्त्र व औसत" : "Unit Economics & Averages"}</span>
+                <span>{t("marketing.groupAverages")}</span>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div className="p-4 rounded-xl border border-[#E7E2D8] bg-white shadow-2xs space-y-1">
@@ -392,7 +392,7 @@ export default function TaxiReport() {
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-stone-700 uppercase tracking-wider">
                 <Award className="h-3.5 w-3.5 text-amber-600" />
-                <span>{locale === "hi" ? "लॉयल्टी कार्ड मेट्रिक्स" : "Loyalty Cards Dynamics"}</span>
+                <span>{t("marketing.groupLoyalty")}</span>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div className="p-4 rounded-xl border border-[#E7E2D8] bg-white shadow-2xs space-y-1">
@@ -441,7 +441,7 @@ export default function TaxiReport() {
               <div className="flex items-center gap-2">
                 <Calendar className="h-4 w-4 text-amber-600" />
                 <h3 className="font-bold text-stone-900 text-sm">
-                  {locale === "hi" ? "विज़िट विवरण" : "Reconciled Visits"}
+                  {t("marketing.reconciledVisitsTitle")}
                 </h3>
                 <Badge variant="outline" className="font-mono text-xs">
                   {data.visits}

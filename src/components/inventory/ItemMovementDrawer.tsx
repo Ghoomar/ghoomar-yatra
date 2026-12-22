@@ -198,18 +198,18 @@ export function ItemMovementDrawer({ isOpen, onClose, item }: ItemMovementDrawer
                       <MapPin className="h-3 w-3 text-stone-400" />
                       {m.movement_type === 'transfer' ? (
                         <span>
-                          {getLocalizedMasterName(m.src, locale) || (locale === 'hi' ? 'स्टोर' : 'Store')} → {getLocalizedMasterName(m.dest, locale) || (locale === 'hi' ? 'गंतव्य' : 'Destination')}
+                          {getLocalizedMasterName(m.src, locale) || (locale === 'hi' ? 'स्टोर' : 'Store')} → {getLocalizedMasterName(m.dest, locale) || (locale === 'hi' ? 'नई जगह' : 'Destination')}
                         </span>
                       ) : m.dest?.name ? (
-                        <span>{locale === 'hi' ? `${getLocalizedMasterName(m.dest, locale)} में आवक` : `Inward to ${m.dest.name}`}</span>
+                        <span>{locale === 'hi' ? `${getLocalizedMasterName(m.dest, locale)} में आया` : `Added to ${m.dest.name}`}</span>
                       ) : m.src?.name ? (
-                        <span>{locale === 'hi' ? `${getLocalizedMasterName(m.src, locale)} से प्रेषित` : `Dispatched from ${m.src.name}`}</span>
+                        <span>{locale === 'hi' ? `${getLocalizedMasterName(m.src, locale)} से निकला` : `From ${m.src.name}`}</span>
                       ) : (
-                        <span>{locale === 'hi' ? 'केंद्रीय इन्वेंटरी' : 'Central Inventory'}</span>
+                        <span>{locale === 'hi' ? 'मेन स्टोर' : 'Main Store'}</span>
                       )}
                     </div>
                     <span className="font-mono text-stone-500">
-                      {locale === 'hi' ? `मूल्य: ${formatINR(Number(m.total_value || 0))}` : `Value: ${formatINR(Number(m.total_value || 0))}`}
+                      {locale === 'hi' ? `वैल्यू: ${formatINR(Number(m.total_value || 0))}` : `Value: ${formatINR(Number(m.total_value || 0))}`}
                     </span>
                   </div>
 

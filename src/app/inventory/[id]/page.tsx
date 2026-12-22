@@ -749,9 +749,9 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                             <span className="font-medium text-stone-800 block truncate group-hover:text-amber-800">
                               {locale === 'hi' && r.name_hi ? r.name_hi : r.name}
                             </span>
-                            <span className="text-[10px] text-stone-500 font-mono">
-                              {r.category} • Depth {r.depth}
-                            </span>
+                              <span className="text-[10px] text-stone-500 font-mono">
+                                {r.category}
+                              </span>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {r.costing_status === 'COSTED_ELIGIBLE' ? (
@@ -781,7 +781,7 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                 {recipeDependencies.linkedMenuItems?.length > 0 && (
                   <div className="space-y-2 pt-2 border-t border-stone-100">
                     <span className="text-xs font-bold text-stone-700 block">
-                      POS Menu Items ({recipeDependencies.linkedMenuItems.length})
+                      {locale === 'hi' ? 'मेन्यू आइटम' : 'Menu Items'} ({recipeDependencies.linkedMenuItems.length})
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {recipeDependencies.linkedMenuItems.map((m: any) => (

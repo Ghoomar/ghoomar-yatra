@@ -123,7 +123,7 @@ test('validatePurchaseDraft inspects all rows in one pass for multi-row mixed er
   assert.deepEqual(res.rowErrorsById['row-2'].fieldOrder, ['item']);
   assert.deepEqual(res.rowErrorsById['row-6'].fieldOrder, ['unit', 'amount']);
   assert.deepEqual(res.rowErrorsById['row-8'].fieldOrder, ['qty', 'rate']);
-  assert.equal(res.summaryMessage, '3 items need attention before saving.');
+  assert.equal(res.summaryMessage, '3 items need fixing before saving.');
 
   const resHi = validatePurchaseDraft(
     { selectedVendorId: 'v-1', purchaseDate: '2026-12-15', conveyance: '0', lines },
@@ -152,11 +152,11 @@ test('validatePurchaseDraft validates header errors (vendor, invalid calendar da
   assert.equal(res.hasHeaderErrors, true);
   assert.equal(res.headerErrors.vendor, 'Select a vendor');
   assert.equal(res.headerErrors.purchaseDate, 'Select valid date');
-  assert.equal(res.headerErrors.conveyance, 'Enter valid conveyance');
+  assert.equal(res.headerErrors.conveyance, 'Enter valid delivery cost');
   assert.deepEqual(res.errorRowIds, ['row-2']);
   assert.deepEqual(res.rowErrorsById['row-2'].fieldOrder, ['amount']);
   assert.deepEqual(res.firstErrorTarget, { kind: 'header', field: 'vendor' });
-  assert.equal(res.summaryMessage, 'Fix the highlighted bill details and 1 item(s) before saving.');
+  assert.equal(res.summaryMessage, 'Fix the bill details and 1 item(s) before saving.');
 });
 
 test('validatePurchaseDraft supports live partial fix and full resolution transitions', () => {
