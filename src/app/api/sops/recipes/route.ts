@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { resolveCallerAuth } from '@/lib/sops/auth';
 import { calculateAllRecipes, resolveAllGroupWacs, CostCalculationResult, CostingStatus } from '@/lib/sops/costing';
 import { getUnitDimension, normalizeUnit } from '@/lib/sops/costing/units';
+import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 
 export async function GET(request: NextRequest) {
   try {
@@ -209,7 +210,7 @@ export async function POST(request: NextRequest) {
       .from('yatra_recipes')
       .insert({
         name: name.trim(),
-        name_hi: name_hi?.trim() || null,
+        name_hi: name_hi?.trim() || suggestHindiName(name.trim(), 'recipe').suggestion || null,
         category,
         batch_yield_quantity: batch_yield_quantity ? Number(batch_yield_quantity) : null,
         batch_yield_unit: batch_yield_unit?.trim() || null,

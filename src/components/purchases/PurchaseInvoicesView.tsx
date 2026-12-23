@@ -319,13 +319,13 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
       </div>}
       {matchingVendors.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <b>{t('purchases.tabs.vendors')}</b>
-        {matchingVendors.map(v => <button type="button" key={v.vendor_id} onClick={()=>select(v.vendor_id,'vendor')} className="rounded-md bg-stone-100 px-2 py-1.5 hover:bg-amber-100">{v.vendor_name}</button>)}
+        {matchingVendors.map(v => <button type="button" key={v.vendor_id} onClick={()=>select(v.vendor_id,'vendor')} className="rounded-md bg-stone-100 px-2 py-1.5 hover:bg-amber-100">{locale === 'hi' && v.vendor_name_hi ? v.vendor_name_hi : v.vendor_name}</button>)}
       </div>}
     </section>
     {(item || vendor) && <section ref={historyCardRef} className="scroll-mt-24 rounded-xl border border-amber-200 bg-amber-50/50 p-4">
       <div className="flex items-center justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="font-bold">{item ? (itemDisplay?.canonicalName || getLocalizedMasterName(item,locale)) : vendor.vendor_name}</h3>
+          <h3 className="font-bold">{item ? (itemDisplay?.canonicalName || getLocalizedMasterName(item,locale)) : (locale === 'hi' && vendor.vendor_name_hi ? vendor.vendor_name_hi : vendor.vendor_name)}</h3>
           {itemDisplay?.brandLabel && <span className="rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">{itemDisplay.brandLabel}</span>}
         </div>
         <button onClick={()=>select('','item')}>{t('purchases.vendors.filter.reset')}</button>

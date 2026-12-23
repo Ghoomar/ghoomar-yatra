@@ -5,6 +5,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { formatINR } from '@/lib/utils';
 import { BillIndicators, BusinessUnit, SalesOrder, SalesOrderItem } from '@/lib/types/sales';
 import { getCategoryColor } from '@/lib/constants/category-colors';
+import { resolveLocalizedPersonName } from '@/lib/i18n/master-data';
 import {
   Clock,
   Printer,
@@ -464,7 +465,7 @@ export function ExpandableBillDrawer({
                             {t('finance.sales.billDrawer.captainLabel')}
                           </div>
                           <div className="font-semibold text-stone-900 truncate mt-0.5">
-                            {order.captain_name || '—'}
+                            {order.captain_name ? resolveLocalizedPersonName(order.captain_name, locale) : '—'}
                           </div>
                         </div>
                         <div className="p-2 rounded-lg bg-stone-50 border border-stone-100 min-w-0">
@@ -472,7 +473,7 @@ export function ExpandableBillDrawer({
                             {t('finance.sales.billDrawer.billerLabel')}
                           </div>
                           <div className="font-semibold text-stone-900 truncate mt-0.5">
-                            {order.biller || '—'}
+                            {order.biller ? resolveLocalizedPersonName(order.biller, locale) : '—'}
                           </div>
                         </div>
                         <div className="p-2 rounded-lg bg-stone-50 border border-stone-100 min-w-0">
@@ -502,7 +503,21 @@ export function ExpandableBillDrawer({
                             {t('finance.sales.billDrawer.paymentLabel')}
                           </div>
                           <div className="font-semibold text-stone-900 truncate mt-0.5">
-                            {order.payment_type || '—'}
+                            {order.payment_type
+                              ? order.payment_type.trim().toLowerCase() === 'cash'
+                                ? t('finance.sales.insights.paymentModes.cash')
+                                : order.payment_type.trim().toLowerCase() === 'card'
+                                ? t('finance.sales.insights.paymentModes.card')
+                                : order.payment_type.trim().toLowerCase() === 'part payment'
+                                ? t('finance.sales.insights.paymentModes.partPayment')
+                                : order.payment_type.trim().toLowerCase() === 'due payment'
+                                ? t('finance.sales.insights.paymentModes.duePayment')
+                                : order.payment_type.trim().toLowerCase() === 'not paid'
+                                ? t('finance.sales.insights.paymentModes.notPaid')
+                                : order.payment_type.trim().toLowerCase() === 'online'
+                                ? t('finance.sales.insights.paymentModes.online')
+                                : order.payment_type
+                              : '—'}
                           </div>
                         </div>
                       </div>
@@ -785,7 +800,7 @@ export function ExpandableBillDrawer({
                                 {audit.by_user && (
                                   <span>
                                     {t('finance.sales.billDrawer.byUser', {
-                                      user: audit.by_user,
+                                      user: resolveLocalizedPersonName(audit.by_user, locale),
                                     })}
                                   </span>
                                 )}

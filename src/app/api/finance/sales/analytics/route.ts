@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
     ] = await Promise.all([
       supabase.from('pos_parent_categories').select('name, name_hi, color').order('display_order'),
       supabase.from('pos_categories').select('name, name_hi').order('display_order'),
-      supabase.from('pos_menu_items').select('parent_category, category, name').eq('is_active', true).order('name'),
+      supabase.from('pos_menu_items').select('parent_category, category, name, name_hi').eq('is_active', true).order('name'),
       loadCanonicalMenuLookup(supabase),
       supabase
         .from('daily_sales_reconciliation')
@@ -175,6 +175,13 @@ export async function GET(request: NextRequest) {
     (dbCats || []).forEach((c: any) => {
       if (c.name && c.name_hi) {
         categoryTranslations[c.name] = c.name_hi;
+      }
+    });
+
+    const itemTranslations: Record<string, string> = {};
+    (allMenu || []).forEach((m: any) => {
+      if (m.name && m.name_hi) {
+        itemTranslations[m.name] = m.name_hi;
       }
     });
 
@@ -611,6 +618,7 @@ export async function GET(request: NextRequest) {
       parentCategoryColors,
       parentCategoryTranslations,
       categoryTranslations,
+      itemTranslations,
       reconciliation,
       allBills: [], // Delegated to server-side paginated /api/finance/sales/bills endpoint
       activeFilterOptions: {

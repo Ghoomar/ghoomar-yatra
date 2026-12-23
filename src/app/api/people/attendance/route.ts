@@ -101,7 +101,7 @@ async function handleMonthlyAttendanceGet(
   let empQuery = admin
     .from('employees')
     .select(
-      'id, petpooja_emp_id, employee_code, name, department_id, role_id, employment_status, assigned_shift_id, is_attendance_exempt, is_contractor_aggregate, department:departments(name, name_hi), role:employee_roles(name, name_hi), assigned_shift:shifts(id, name, name_hi, start_time, end_time, crosses_midnight, grace_minutes)'
+      'id, petpooja_emp_id, employee_code, name, name_hi, department_id, role_id, employment_status, assigned_shift_id, is_attendance_exempt, is_contractor_aggregate, department:departments(name, name_hi), role:employee_roles(name, name_hi), assigned_shift:shifts(id, name, name_hi, start_time, end_time, crosses_midnight, grace_minutes)'
     )
     .eq('is_attendance_exempt', false)
     .eq('is_contractor_aggregate', false);
@@ -409,7 +409,7 @@ export async function GET(request: NextRequest) {
     let empQuery = admin
       .from('employees')
       .select(
-        'id, petpooja_emp_id, employee_code, name, department_id, role_id, employment_status, assigned_shift_id, is_attendance_exempt, is_contractor_aggregate, department:departments(name, name_hi), role:employee_roles(name, name_hi), assigned_shift:shifts(id, name, name_hi, start_time, end_time, crosses_midnight, grace_minutes)'
+        'id, petpooja_emp_id, employee_code, name, name_hi, department_id, role_id, employment_status, assigned_shift_id, is_attendance_exempt, is_contractor_aggregate, department:departments(name, name_hi), role:employee_roles(name, name_hi), assigned_shift:shifts(id, name, name_hi, start_time, end_time, crosses_midnight, grace_minutes)'
       )
       .eq('is_attendance_exempt', false)
       .eq('is_contractor_aggregate', false);
@@ -522,6 +522,7 @@ export async function GET(request: NextRequest) {
         petpooja_emp_id: emp.petpooja_emp_id,
         employee_code: emp.employee_code,
         name: emp.name,
+        name_hi: emp.name_hi || null,
         department: emp.department,
         role: emp.role,
         assigned_shift_id: emp.assigned_shift_id || null,

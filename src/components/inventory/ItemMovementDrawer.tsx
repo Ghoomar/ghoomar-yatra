@@ -53,7 +53,7 @@ export function ItemMovementDrawer({ isOpen, onClose, item }: ItemMovementDrawer
           src:inventory_locations!stock_movements_source_location_id_fkey(name, name_hi),
           dest:inventory_locations!stock_movements_destination_location_id_fkey(name, name_hi),
           department:departments(name, name_hi),
-          staff:employees(name)
+          staff:employees(name, name_hi)
         `)
         .eq('item_id', targetId)
         .order('business_date', { ascending: false })

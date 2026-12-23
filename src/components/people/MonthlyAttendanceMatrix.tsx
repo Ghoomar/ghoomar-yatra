@@ -169,6 +169,7 @@ export function MonthlyAttendanceMatrix({
       const roleHi = (emp.role_name_hi || '').toLowerCase();
       return (
         emp.name.toLowerCase().includes(q) ||
+      emp.name_hi?.toLowerCase().includes(q) ||
         dept.includes(q) ||
         deptHi.includes(q) ||
         role.includes(q) ||
@@ -582,7 +583,7 @@ export function MonthlyAttendanceMatrix({
                                   className="text-[11px] font-semibold text-stone-900 truncate"
                                   title={emp.name}
                                 >
-                                  {emp.name}
+                                  {locale === 'hi' && emp.name_hi ? emp.name_hi : emp.name}
                                 </span>
                                 {isInactive && (
                                   <span className="text-[8px] px-1 rounded bg-stone-200 text-stone-600 font-bold shrink-0">
@@ -742,7 +743,7 @@ export function MonthlyAttendanceMatrix({
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="text-xs font-bold text-stone-900 truncate">
-                                {emp.name}
+                                {locale === 'hi' && emp.name_hi ? emp.name_hi : emp.name}
                               </span>
                               {isInactive && (
                                 <span className="text-[9px] px-1 rounded bg-stone-200 text-stone-600 font-bold shrink-0">

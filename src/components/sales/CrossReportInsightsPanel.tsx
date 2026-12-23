@@ -22,10 +22,12 @@ import {
 export interface CancelledKotDishLeakage {
   raw_item_name: string;
   canonical_item_name: string;
+  canonical_item_name_hi?: string | null;
   cancelled_qty: number;
   menu_value: number;
   kot_count: number;
   servers: string[];
+  servers_hi?: string[];
   is_bom_mapped: boolean;
 }
 
@@ -33,6 +35,7 @@ export interface CancelledKotRawMaterialImpact {
   item_id: string;
   item_code: string;
   item_name: string;
+  item_name_hi?: string | null;
   unit_symbol: string;
   wasted_qty: number;
   estimated_cost?: number;
@@ -65,6 +68,7 @@ export interface CrossReportInsightsResponse {
       byReason: Array<{ reason: string; count: number; totalDiscount: number }>;
       byBiller: Array<{
         biller: string;
+        biller_hi?: string | null;
         count: number;
         totalDiscount: number;
         blankReasonCount: number;
@@ -97,10 +101,12 @@ export interface CrossReportInsightsResponse {
         business_date: string;
         invoice_no: string;
         item_name: string;
+        item_name_hi?: string | null;
         item_status: string;
         when_modified: string;
         payment_type: string | null;
         by_user: string | null;
+        by_user_hi?: string | null;
         old_value: string;
         new_value: string;
         reason: string | null;
@@ -125,6 +131,7 @@ export interface CrossReportInsightsResponse {
       customer_name: string | null;
       customer_phone: string | null;
       settled_by: string | null;
+      settled_by_hi?: string | null;
       total_amount: number;
       received_amount: number;
       remaining_amount: number;
@@ -155,6 +162,7 @@ export interface CrossReportInsightsResponse {
     absentCaptainAlerts: Array<{
       business_date: string;
       captain_name: string;
+      captain_name_hi?: string | null;
       employee_id: string;
       attendance_status: string;
       bill_count: number;
@@ -348,7 +356,11 @@ export function CrossReportInsightsPanel({
                         {data.cancelledKotLeakage.dishes.slice(0, 12).map((d) => (
                           <tr key={d.raw_item_name} className="hover:bg-stone-50/50">
                             <td className="py-2 px-3 font-semibold text-stone-900">
-                              <div>{d.canonical_item_name || d.raw_item_name}</div>
+                              <div>
+                                {locale === 'hi' && d.canonical_item_name_hi
+                                  ? d.canonical_item_name_hi
+                                  : d.canonical_item_name || d.raw_item_name}
+                              </div>
                               <span
                                 className={`inline-block text-[9px] px-1.5 py-0.2 rounded font-medium ${
                                   d.is_bom_mapped
@@ -368,7 +380,9 @@ export function CrossReportInsightsPanel({
                               {formatINR(d.menu_value)}
                             </td>
                             <td className="py-2 px-3 text-stone-600">
-                              {d.servers.length > 0 ? d.servers.join(', ') : '—'}
+                              {d.servers.length > 0
+                                ? (locale === 'hi' && d.servers_hi?.length ? d.servers_hi : d.servers).join(', ')
+                                : '—'}
                             </td>
                           </tr>
                         ))}
@@ -390,7 +404,7 @@ export function CrossReportInsightsPanel({
                           {data.cancelledKotLeakage.raw_materials.slice(0, 12).map((rm) => (
                             <tr key={rm.item_id} className="hover:bg-stone-50/50">
                               <td className="py-2 px-3 font-semibold text-stone-900">
-                                {rm.item_name}
+                                {locale === 'hi' && rm.item_name_hi ? rm.item_name_hi : rm.item_name}
                                 <span className="ml-1 text-[10px] font-mono text-stone-400">
                                   ({rm.item_code})
                                 </span>
@@ -574,7 +588,7 @@ export function CrossReportInsightsPanel({
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-700">
                             <span className="font-semibold text-stone-900">
-                              {ev.item_name} ({formatItemStatus(ev.item_status)} · {formatWhenModified(ev.when_modified)})
+                              {locale === 'hi' && ev.item_name_hi ? ev.item_name_hi : ev.item_name} ({formatItemStatus(ev.item_status)} · {formatWhenModified(ev.when_modified)})
                             </span>
                             {ev.delay_after_print_mins != null && (
                               <span className="font-semibold text-rose-700">
@@ -583,7 +597,9 @@ export function CrossReportInsightsPanel({
                             )}
                             {ev.by_user && (
                               <span>
-                                {t('finance.sales.billDrawer.byUser', { user: ev.by_user })}
+                                {t('finance.sales.billDrawer.byUser', {
+                                  user: locale === 'hi' && ev.by_user_hi ? ev.by_user_hi : ev.by_user,
+                                })}
                               </span>
                             )}
                             {ev.reason && (
@@ -621,7 +637,7 @@ export function CrossReportInsightsPanel({
                           {data.revenueLeakageAudit.discounts.byBiller.slice(0, 8).map((b) => (
                             <tr key={b.biller}>
                               <td className="py-1.5 px-3 font-semibold text-stone-900">
-                                {b.biller}
+                                {locale === 'hi' && b.biller_hi ? b.biller_hi : b.biller}
                                 {b.blankReasonCount > 0 && (
                                   <span className="ml-1.5 text-[9px] text-rose-700 font-bold">
                                     ({t('finance.sales.insights.blankReasonsAlert', { count: b.blankReasonCount })})
@@ -861,7 +877,13 @@ export function CrossReportInsightsPanel({
                               </div>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-stone-600">{row.settled_by || '—'}</td>
+                          <td className="py-2 px-3 text-stone-600">
+                            {row.settled_by
+                              ? locale === 'hi' && row.settled_by_hi
+                                ? row.settled_by_hi
+                                : row.settled_by
+                              : '—'}
+                          </td>
                           <td className="py-2 px-3 text-right font-mono text-stone-600">
                             {formatINR(row.total_amount)}
                           </td>
@@ -974,7 +996,7 @@ export function CrossReportInsightsPanel({
                       >
                         <div>
                           {t('finance.sales.insights.absentCaptainAlertDesc', {
-                            captain: alert.captain_name,
+                            captain: locale === 'hi' && alert.captain_name_hi ? alert.captain_name_hi : alert.captain_name,
                             status: alert.attendance_status,
                             bills: alert.bill_count,
                             sales: formatINR(alert.total_net_sales),

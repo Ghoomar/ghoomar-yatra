@@ -304,7 +304,15 @@ function PurchasesContent() {
         unit_symbol: (locale === 'hi' && it.unit?.symbol_hi) ? it.unit.symbol_hi : (it.unit?.symbol || ''),
       }));
 
-      setVendors(vData || []);
+      const vendorHiById = new Map<string, string>();
+      (vRaw || []).forEach((rv: any) => {
+        if (rv.id && rv.name_hi) vendorHiById.set(rv.id, rv.name_hi);
+      });
+      const enrichedVendors = (vData || []).map((vd: any) => ({
+        ...vd,
+        vendor_name_hi: vendorHiById.get(vd.vendor_id) || null,
+      }));
+      setVendors(enrichedVendors);
       setRawVendors(vRaw || []);
       setItems(enrichedItems);
       setPackagingUnits(pkgData || []);
@@ -1141,9 +1149,10 @@ function PurchasesContent() {
                   aria-label={t('purchases.bills.vendor')}
                   options={vendors
                     .filter((v) => v.is_active !== false)
-                    .map((v) => ({
+                    .map((v: any) => ({
                       value: v.vendor_id,
-                      label: v.vendor_name,
+                      label: locale === 'hi' && v.vendor_name_hi ? v.vendor_name_hi : v.vendor_name,
+                      name_hi: v.vendor_name_hi,
                       subLabel: `${t('purchases.bills.due')}: ${formatINR(Number(v.outstanding_balance))}`,
                     }))}
                 />

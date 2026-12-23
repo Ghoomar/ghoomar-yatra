@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { normalizeItemName } from '@/lib/petpooja/matcher';
+import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 
 export async function GET(request: NextRequest) {
   try {
@@ -84,7 +85,10 @@ export async function POST(request: NextRequest) {
 
     const cleanName = name.trim();
     const normalized = normalizeItemName(cleanName);
-    const finalNameHi = name_hi && name_hi.trim() ? name_hi.trim() : null;
+    const finalNameHi =
+      name_hi && name_hi.trim()
+        ? name_hi.trim()
+        : suggestHindiName(cleanName, 'menu_item').suggestion || null;
 
     // Duplicate creation protection: check exact name and normalized name against existing canonical items
     const { data: existingExact } = await supabase

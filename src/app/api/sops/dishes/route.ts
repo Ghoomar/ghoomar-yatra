@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { resolveCallerAuth } from '@/lib/sops/auth';
+import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 
 function slugify(text: string): string {
   return text
@@ -191,7 +192,7 @@ export async function POST(request: NextRequest) {
       .from('yatra_canonical_dishes')
       .insert({
         name: name.trim(),
-        name_hi: name_hi?.trim() || null,
+        name_hi: name_hi?.trim() || suggestHindiName(name.trim(), 'menu_item').suggestion || null,
         slug: uniqueSlug,
         category,
         is_preparation: isPreparation,

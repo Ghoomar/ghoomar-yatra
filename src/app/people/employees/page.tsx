@@ -32,6 +32,7 @@ interface EmployeeRow {
   petpooja_emp_id?: number | null;
   employee_code?: string | null;
   name: string;
+  name_hi?: string | null;
   phone?: string | null;
   email?: string | null;
   gender?: string | null;
@@ -181,6 +182,7 @@ export default function EmployeesPage() {
     const matchesSearch =
       !q ||
       e.name?.toLowerCase().includes(q) ||
+      e.name_hi?.toLowerCase().includes(q) ||
       e.employee_code?.toLowerCase().includes(q) ||
       e.phone?.includes(q) ||
       (e.petpooja_emp_id !== null && e.petpooja_emp_id !== undefined && String(e.petpooja_emp_id).includes(q)) ||
@@ -493,7 +495,7 @@ export default function EmployeesPage() {
                           title={t('people.employees.viewStaffLedger')}
                         >
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="hover:underline font-semibold">{e.name}</span>
+                            <span className="hover:underline font-semibold">{getLocalizedMasterName(e, locale)}</span>
                             {e.is_attendance_exempt && (
                               <Badge
                                 variant="outline"

@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/salary-engine';
 import { isValidIndianPhone, normalizeIndianPhone } from '@/lib/validation/phone';
+import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 
 const VALID_STATUSES = new Set(['Active', 'Inactive', 'Left', 'On Leave', 'Resigned', 'Terminated']);
 const EXIT_STATUSES = new Set(['Inactive', 'Left', 'Resigned', 'Terminated']);
@@ -307,6 +308,10 @@ export async function POST(request: NextRequest) {
       employee_code: body.employee_code ? String(body.employee_code).trim() : null,
       petpooja_emp_id: parsedPetpoojaId,
       name,
+      name_hi:
+        typeof body.name_hi === 'string' && body.name_hi.trim()
+          ? body.name_hi.trim()
+          : suggestHindiName(name, 'person').suggestion || null,
       phone: cleanPhone,
       email: body.email ? String(body.email).trim() : null,
       gender,
@@ -409,6 +414,13 @@ export async function PATCH(request: NextRequest) {
       const nm = String(body.name).trim();
       if (!nm) return NextResponse.json({ error: 'Employee name cannot be empty.' }, { status: 400 });
       updatePayload.name = nm;
+    }
+    if (body.name_hi !== undefined) {
+      const nmHi = body.name_hi ? String(body.name_hi).trim() : '';
+      const fallbackName = updatePayload.name || existing.name || '';
+      updatePayload.name_hi = nmHi || (fallbackName ? suggestHindiName(fallbackName, 'person').suggestion || null : null);
+    } else if (updatePayload.name && (!existing.name_hi || !String(existing.name_hi).trim())) {
+      updatePayload.name_hi = suggestHindiName(updatePayload.name, 'person').suggestion || null;
     }
     if (body.employee_code !== undefined) {
       updatePayload.employee_code = body.employee_code ? String(body.employee_code).trim() : null;

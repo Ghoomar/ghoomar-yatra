@@ -86,7 +86,7 @@ export async function GET(request: NextRequest) {
         .from('employee_salary_payments')
         .select(`
           *,
-          employee:employees(id, name, employee_code, monthly_salary),
+          employee:employees(id, name, name_hi, employee_code, monthly_salary),
           allocations:employee_salary_payment_allocations(
             id,
             salary_period_id,

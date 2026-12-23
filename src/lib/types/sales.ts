@@ -222,6 +222,7 @@ export interface SalesAnalyticsResponse {
   parentCategoryColors?: Record<string, string>;
   parentCategoryTranslations?: Record<string, string>;
   categoryTranslations?: Record<string, string>;
+  itemTranslations?: Record<string, string>;
   reconciliation: DailySalesReconciliationRow | null;
   allBills?: SalesOrder[];
   activeFilterOptions: {

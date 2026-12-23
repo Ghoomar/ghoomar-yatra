@@ -34,13 +34,13 @@ export default function TipsPage() {
     try {
       const { data: tipData } = await supabase
         .from('tips')
-        .select('*, employee:employees(name), department:departments(name, name_hi)')
+        .select('*, employee:employees(name, name_hi), department:departments(name, name_hi)')
         .eq('business_date', businessDate)
         .order('created_at', { ascending: false });
 
       const { data: empData } = await supabase
         .from('employees')
-        .select('id, name')
+        .select('id, name, name_hi')
         .eq('employment_status', 'Active')
         .order('name');
       const { data: deptData } = await supabase
@@ -248,7 +248,7 @@ export default function TipsPage() {
                     {tips.map((tItem) => (
                       <tr key={tItem.id} className="hover:bg-stone-50/80 transition-colors">
                         <td className="py-2.5 px-3 font-semibold text-stone-900">
-                          {tItem.employee?.name || (tItem.department ? getLocalizedMasterName(tItem.department, locale) : t('people.tips.generalPool'))}
+                          {tItem.employee ? getLocalizedMasterName(tItem.employee, locale) : (tItem.department ? getLocalizedMasterName(tItem.department, locale) : t('people.tips.generalPool'))}
                         </td>
                         <td className="py-2.5 px-3 text-stone-600">{tItem.source || t('people.tips.defaultSource')}</td>
                         <td className="py-2.5 px-3 text-right font-bold text-emerald-700">

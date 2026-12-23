@@ -504,7 +504,8 @@ export default function UniformsPage() {
                   aria-label={t('operations.uniforms.employeeLabel')}
                   options={employees.map((e) => ({
                     value: e.id,
-                    label: e.name,
+                    label: getLocalizedMasterName(e, locale),
+                    name_hi: e.name_hi,
                     subLabel: `${e.employee_code} · ${getEmployeeRoleName(e, locale)}`,
                     employee_code: e.employee_code,
                   }))}

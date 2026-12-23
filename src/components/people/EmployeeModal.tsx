@@ -25,6 +25,7 @@ import { OrgHierarchyModal } from '@/components/admin/OrgHierarchyModal';
 import { getTodayBusinessDate } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n/context';
 import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 import { sanitizePhoneInput, isValidIndianPhone, getPhoneValidationMessage } from '@/lib/validation/phone';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
@@ -88,6 +89,7 @@ export function EmployeeModal({
   const [employeeCode, setEmployeeCode] = useState('');
   const [petpoojaEmpId, setPetpoojaEmpId] = useState('');
   const [name, setName] = useState('');
+  const [nameHi, setNameHi] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [gender, setGender] = useState('');
@@ -199,6 +201,7 @@ export function EmployeeModal({
           : ''
       );
       setName(employee.name || '');
+      setNameHi(employee.name_hi || '');
       setPhone(sanitizePhoneInput(employee.phone || ''));
       setEmail(employee.email || '');
       setGender(employee.gender || '');
@@ -369,6 +372,7 @@ export function EmployeeModal({
         employee_code: employeeCode.trim() || null,
         petpooja_emp_id: petpoojaEmpId.trim() ? parseInt(petpoojaEmpId.trim(), 10) : null,
         name: name.trim(),
+        name_hi: nameHi.trim() || suggestHindiName(name.trim(), 'person').suggestion || null,
         phone: sanitizePhoneInput(phone) || null,
         email: email.trim() || null,
         gender: gender || null,
@@ -529,6 +533,30 @@ export function EmployeeModal({
                       className="w-full rounded-md border border-stone-300 bg-stone-50 p-2 font-mono text-stone-900 focus:outline-none focus:border-amber-500"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-medium text-stone-700">
+                      {locale === 'hi' ? 'हिंदी नाम' : 'Hindi Name'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (name.trim()) setNameHi(suggestHindiName(name.trim(), 'person').suggestion);
+                      }}
+                      className="text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer"
+                    >
+                      {locale === 'hi' ? 'सुझाव भरें' : 'Auto-fill'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={nameHi}
+                    onChange={(e) => setNameHi(e.target.value)}
+                    placeholder={locale === 'hi' ? 'खाली छोड़ें तो अपने-आप भर जाएगा' : 'Optional — auto-filled if blank'}
+                    className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
+                  />
                 </div>
 
                 {/* Petpooja Biometric Identity Bridge */}

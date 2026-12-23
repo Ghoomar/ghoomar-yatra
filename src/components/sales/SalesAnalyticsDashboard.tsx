@@ -12,6 +12,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import { getCategoryColor, getCategoryBadgeClasses } from '@/lib/constants/category-colors';
 import { getOrderBusinessUnit } from '@/lib/sales/business-units';
+import { resolveLocalizedPersonName } from '@/lib/i18n/master-data';
 import { HourlyCategoryStackedBarChart } from './HourlyCategoryStackedBarChart';
 import { SalesReconciliationBanner } from './SalesReconciliationBanner';
 import { EditBillModal, EditableBillData } from './EditBillModal';
@@ -1003,7 +1004,11 @@ export function SalesAnalyticsDashboard({
                     return (
                       <tr key={item.name} className="hover:bg-stone-50/50">
                         <td className="p-3 font-mono text-stone-400 text-[11px]">{idx + 1}</td>
-                        <td className="p-3 font-semibold text-stone-900">{item.name}</td>
+                        <td className="p-3 font-semibold text-stone-900">
+                          {locale === 'hi' && data?.itemTranslations?.[item.name]
+                            ? data.itemTranslations[item.name]
+                            : item.name}
+                        </td>
                         <td className="p-3">
                           <Badge variant="outline" className={getCategoryBadgeClasses(item.parentCategory)}>
                             {getLocalizedParentCategory(item.parentCategory)}
@@ -1064,7 +1069,9 @@ export function SalesAnalyticsDashboard({
                 <tbody className="divide-y divide-stone-100">
                   {data?.breakdowns.byCaptain.map((cap) => (
                     <tr key={cap.name} className="hover:bg-stone-50/50">
-                      <td className="p-3 font-semibold text-stone-900">{cap.name}</td>
+                      <td className="p-3 font-semibold text-stone-900">
+                        {resolveLocalizedPersonName(cap.name, locale)}
+                      </td>
                       <td className="p-3 text-center font-medium text-stone-700">{cap.ordersCount}</td>
                       <td className="p-3 text-center font-mono text-stone-600">{cap.coversPax}</td>
                       <td className="p-3 text-right font-bold text-stone-900">{formatINR(cap.netSales)}</td>
@@ -1295,10 +1302,16 @@ export function SalesAnalyticsDashboard({
                                 {bill.covers_pax || 1}
                               </td>
                               <td className="p-2.5 text-stone-800 font-medium">
-                                <div>{bill.captain_name || bill.biller || '—'}</div>
+                                <div>
+                                  {bill.captain_name
+                                    ? resolveLocalizedPersonName(bill.captain_name, locale)
+                                    : bill.biller
+                                    ? resolveLocalizedPersonName(bill.biller, locale)
+                                    : '—'}
+                                </div>
                                 {bill.biller && bill.captain_name && (
                                   <div className="text-[9px] text-stone-400">
-                                    {t('finance.sales.billDrawer.billerLabel')}: {bill.biller}
+                                    {t('finance.sales.billDrawer.billerLabel')}: {resolveLocalizedPersonName(bill.biller, locale)}
                                   </div>
                                 )}
                               </td>

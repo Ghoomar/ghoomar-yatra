@@ -38,6 +38,7 @@ export interface MonthlyAttendanceEmployee {
   petpooja_emp_id: number | null;
   employee_code: string | null;
   name: string;
+  name_hi?: string | null;
   employment_status: string;
   department_id: string | null;
   department_name: string | null;

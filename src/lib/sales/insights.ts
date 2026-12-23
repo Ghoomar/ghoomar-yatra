@@ -5,6 +5,8 @@ import {
 } from '@/lib/inventory/variance';
 import { getOrderBusinessUnit } from '@/lib/sales/business-units';
 import { BillIndicators } from '@/lib/types/sales';
+import { loadCanonicalMenuLookup, resolveCanonicalMenuItem } from '@/lib/sales/canonical-menu';
+import { buildPersonHindiLookup, resolveLocalizedPersonName } from '@/lib/i18n/master-data';
 
 export interface CrossReportInsightsResponse {
   success: true;
@@ -24,6 +26,7 @@ export interface CrossReportInsightsResponse {
       byReason: Array<{ reason: string; count: number; totalDiscount: number }>;
       byBiller: Array<{
         biller: string;
+        biller_hi?: string | null;
         count: number;
         totalDiscount: number;
         blankReasonCount: number;
@@ -43,6 +46,7 @@ export interface CrossReportInsightsResponse {
         is_edited_reprint: boolean;
         payment_type: string | null;
         biller: string | null;
+        biller_hi?: string | null;
         grand_total: number | null;
       }>;
     };
@@ -56,10 +60,12 @@ export interface CrossReportInsightsResponse {
         business_date: string;
         invoice_no: string;
         item_name: string;
+        item_name_hi?: string | null;
         item_status: string;
         when_modified: string;
         payment_type: string | null;
         by_user: string | null;
+        by_user_hi?: string | null;
         old_value: string;
         new_value: string;
         reason: string | null;
@@ -84,6 +90,7 @@ export interface CrossReportInsightsResponse {
       customer_name: string | null;
       customer_phone: string | null;
       settled_by: string | null;
+      settled_by_hi?: string | null;
       total_amount: number;
       received_amount: number;
       remaining_amount: number;
@@ -114,6 +121,7 @@ export interface CrossReportInsightsResponse {
     absentCaptainAlerts: Array<{
       business_date: string;
       captain_name: string;
+      captain_name_hi?: string | null;
       employee_id: string;
       attendance_status: string;
       bill_count: number;
@@ -182,6 +190,8 @@ export async function getCrossReportInsights(
     kotRows,
     attendanceRows,
     empRes,
+    profileRes,
+    canonicalLookup,
   ] = await Promise.all([
     computeCancelledKotLeakage(supabase, startDate, endDate, canViewCosts),
     fetchAllInDateRange<any>(
@@ -246,15 +256,30 @@ export async function getCrossReportInsights(
       .select(`
         id,
         name,
+        name_hi,
         monthly_salary,
         is_attendance_exempt,
         department:departments(name),
         role:employee_roles(name)
       `),
+    supabase.from('profiles').select('full_name, name_hi'),
+    loadCanonicalMenuLookup(supabase),
   ]);
 
   if (empRes.error) throw empRes.error;
   const employees = empRes.data || [];
+  const personHiLookup = buildPersonHindiLookup([
+    ...employees,
+    ...(profileRes.data || []),
+  ]);
+  const resolveDishHi = (rawName: string | null | undefined): string | null => {
+    if (!rawName) return null;
+    return resolveCanonicalMenuItem(rawName, canonicalLookup)?.name_hi || null;
+  };
+  const resolvePersonHi = (rawName: string | null | undefined): string | null => {
+    if (!rawName) return null;
+    return resolveLocalizedPersonName(rawName, 'hi', personHiLookup) || null;
+  };
 
   // Map orders by (business_date|invoice_no) and id
   const orderByDateInv = new Map<string, any>();
@@ -364,10 +389,12 @@ export async function getCrossReportInsights(
       business_date: biz,
       invoice_no: inv,
       item_name: a.item_name,
+      item_name_hi: resolveDishHi(a.item_name),
       item_status: itemStatus,
       when_modified: whenMod,
       payment_type: effectivePaymentType,
       by_user: a.by_user || null,
+      by_user_hi: resolvePersonHi(a.by_user),
       old_value: a.old_value ?? '',
       new_value: a.new_value ?? '',
       reason: a.reason || null,
@@ -434,6 +461,7 @@ export async function getCrossReportInsights(
         is_edited_reprint: isEdited,
         payment_type: matchedOrder?.payment_type || null,
         biller: matchedOrder?.biller || null,
+        biller_hi: resolvePersonHi(matchedOrder?.biller),
         grand_total:
           matchedOrder?.grand_total !== null && matchedOrder?.grand_total !== undefined
             ? Number(matchedOrder.grand_total)
@@ -476,6 +504,7 @@ export async function getCrossReportInsights(
         customer_name: d.customer_name || null,
         customer_phone: d.customer_phone || null,
         settled_by: d.settled_by || null,
+        settled_by_hi: resolvePersonHi(d.settled_by),
         total_amount: r2(Number(d.total_amount || 0)),
         received_amount: r2(Number(d.received_amount || 0)),
         remaining_amount: remaining,
@@ -697,10 +726,27 @@ export async function getCrossReportInsights(
     });
   }
 
+  // Enrich cancelled KOT dishes, raw materials, and server names with name_hi
+  const enrichedCancelledLeakage: CancelledKotLeakageSummary = {
+    ...cancelledLeakageRes.summary,
+    dishes: cancelledLeakageRes.summary.dishes.map((d) => ({
+      ...d,
+      canonical_item_name_hi: resolveDishHi(d.canonical_item_name) || resolveDishHi(d.raw_item_name),
+      servers_hi: (d.servers || []).map((s) => resolvePersonHi(s) || s),
+    })) as any,
+    raw_materials: cancelledLeakageRes.summary.raw_materials.map((rm) => {
+      const inv = cancelledLeakageRes.invItemMap?.get(rm.item_id);
+      return {
+        ...rm,
+        item_name_hi: inv?.name_hi || null,
+      };
+    }) as any,
+  };
+
   return {
     success: true,
     dateRange: { start: startDate, end: endDate },
-    cancelledKotLeakage: cancelledLeakageRes.summary,
+    cancelledKotLeakage: enrichedCancelledLeakage,
     revenueLeakageAudit: {
       complimentary: {
         count: compRows.length,
@@ -713,7 +759,12 @@ export async function getCrossReportInsights(
         totalDiscount: r2(discTotal),
         blankReasonCount: discBlankReasonCount,
         byReason: Array.from(discByReasonMap.values()).sort((a, b) => b.totalDiscount - a.totalDiscount),
-        byBiller: Array.from(discByBillerMap.values()).sort((a, b) => b.totalDiscount - a.totalDiscount),
+        byBiller: Array.from(discByBillerMap.values())
+          .sort((a, b) => b.totalDiscount - a.totalDiscount)
+          .map((b) => ({
+            ...b,
+            biller_hi: resolvePersonHi(b.biller),
+          })),
       },
       reprints: {
         totalReprintedBills,
@@ -752,9 +803,12 @@ export async function getCrossReportInsights(
           ? Math.round((totalTurnaroundSum / totalTurnaroundCount) * 10) / 10
           : null,
       dailyRows,
-      absentCaptainAlerts: Array.from(absentCapMap.values()).sort(
-        (a, b) => b.total_net_sales - a.total_net_sales || b.bill_count - a.bill_count
-      ),
+      absentCaptainAlerts: Array.from(absentCapMap.values())
+        .sort((a, b) => b.total_net_sales - a.total_net_sales || b.bill_count - a.bill_count)
+        .map((a) => ({
+          ...a,
+          captain_name_hi: resolvePersonHi(a.captain_name),
+        })),
     },
   };
 }

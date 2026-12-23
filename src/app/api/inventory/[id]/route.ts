@@ -143,7 +143,7 @@ export async function GET(
         .from('vendor_items')
         .select(`
           last_purchase_rate, last_purchase_date, is_preferred,
-          vendor:vendors(id, name, vendor_code)
+          vendor:vendors(id, name, name_hi, vendor_code)
         `)
         .eq('inventory_item_id', itemId),
       admin
@@ -151,7 +151,7 @@ export async function GET(
         .select(`
           id, quantity, rate, total_amount, brand_name_snapshot, pack_unit_snapshot,
           pack_quantity, pack_rate, conversion_factor_snapshot,
-          purchase:purchase_headers(id, purchase_number, purchase_date, invoice_number, status, vendor:vendors(name))
+          purchase:purchase_headers(id, purchase_number, purchase_date, invoice_number, status, vendor:vendors(name, name_hi))
         `)
         .eq('item_id', itemId)
         .order('id', { ascending: false })
@@ -161,9 +161,9 @@ export async function GET(
         .select(`
           id, business_date, movement_type, quantity, unit_cost, total_value, purpose,
           reference_type, notes, created_at,
-          source_loc:inventory_locations!stock_movements_source_location_id_fkey(name),
-          dest_loc:inventory_locations!stock_movements_destination_location_id_fkey(name),
-          department:departments(name)
+          source_loc:inventory_locations!stock_movements_source_location_id_fkey(name, name_hi),
+          dest_loc:inventory_locations!stock_movements_destination_location_id_fkey(name, name_hi),
+          department:departments(name, name_hi)
         `)
         .eq('item_id', itemId)
         .order('created_at', { ascending: false })
@@ -486,7 +486,7 @@ export async function GET(
       const { data: tier4MenuItems } = await admin
         .from('pos_menu_items')
         .select(`
-          id, name, category, price, product_type, canonical_dish_id,
+          id, name, name_hi, category, price, product_type, canonical_dish_id,
           serving_config:yatra_serving_configurations!pos_menu_items_serving_configuration_id_fkey(name)
         `)
         .in('canonical_dish_id', allDishesArray)
@@ -546,7 +546,7 @@ export async function GET(
           .from('yatra_menu_item_variants')
           .select(`
             id, variant_name, is_default, recipe_id,
-            menu_item:pos_menu_items(id, name, category, price)
+            menu_item:pos_menu_items(id, name, name_hi, category, price)
           `)
           .in('recipe_id', allLegacyArray)
           .eq('is_active', true),

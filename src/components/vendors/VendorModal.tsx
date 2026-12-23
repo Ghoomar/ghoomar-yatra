@@ -10,6 +10,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { sanitizePhoneInput, isValidIndianPhone, getPhoneValidationMessage } from '@/lib/validation/phone';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { localizeErrorMessage } from '@/lib/i18n/error-message';
+import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 
 interface VendorModalProps {
   isOpen: boolean;
@@ -34,6 +35,7 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
   // Form Fields
   const [vendorCode, setVendorCode] = useState('');
   const [vendorName, setVendorName] = useState('');
+  const [vendorNameHi, setVendorNameHi] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
 
@@ -78,6 +80,7 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
           setShowShopName(false);
         }
         setPhone(sanitizePhoneInput(vendor.phone || ''));
+        setVendorNameHi((vendor as any).name_hi || '');
         setAddress(vendor.address || '');
         setAlternatePhone(sanitizePhoneInput(vendor.alternate_phone || ''));
         setShowAltPhone(Boolean(vendor.alternate_phone));
@@ -86,6 +89,7 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
       } else {
         // Reset form for new vendor
         setVendorName('');
+        setVendorNameHi('');
         setPhone('');
         setAddress('');
         setShopName('');
@@ -194,8 +198,9 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
       const finalName = trimmedShop || trimmedName;
       const finalContact = trimmedShop ? trimmedName : (isEdit && vendor?.contact_person ? vendor.contact_person : null);
 
-      const payload: Partial<Vendor> = {
+      const payload: Partial<Vendor> & { name_hi?: string | null } = {
         name: finalName,
+        name_hi: vendorNameHi.trim() || suggestHindiName(finalName, 'vendor').suggestion || null,
         contact_person: finalContact || undefined,
         vendor_code: vendorCode.trim() || undefined,
         phone: sanitizePhoneInput(phone) || undefined,
@@ -296,6 +301,32 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
               enterKeyHint={getEnterKeyHint('name')}
               placeholder={t('purchases.vendors.modal.vendorNamePlaceholder')}
               className="w-full rounded-md border border-stone-300 p-2.5 text-stone-900 text-sm focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+            />
+          </div>
+
+          {/* 1b. Optional: Hindi Name (auto-filled if left blank) */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block font-medium text-stone-700">
+                {locale === 'hi' ? 'हिंदी नाम' : 'Hindi Name'}
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const base = shopName.trim() || vendorName.trim();
+                  if (base) setVendorNameHi(suggestHindiName(base, 'vendor').suggestion);
+                }}
+                className="text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer"
+              >
+                {locale === 'hi' ? 'सुझाव भरें' : 'Auto-fill'}
+              </button>
+            </div>
+            <input
+              type="text"
+              value={vendorNameHi}
+              onChange={(e) => setVendorNameHi(e.target.value)}
+              placeholder={locale === 'hi' ? 'खाली छोड़ें तो अपने-आप भर जाएगा' : 'Optional — auto-filled if blank'}
+              className="w-full rounded-md border border-stone-300 p-2 text-stone-900 text-xs focus:outline-none focus:border-amber-500"
             />
           </div>
 

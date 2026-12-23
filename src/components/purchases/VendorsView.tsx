@@ -111,11 +111,12 @@ export function VendorsView({
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchName = v.vendor_name?.toLowerCase().includes(q);
+    const matchNameHi = (v as any).vendor_name_hi?.toLowerCase().includes(q);
         const matchCode = v.vendor_code?.toLowerCase().includes(q);
         const matchContact = v.contact_person?.toLowerCase().includes(q);
         const matchPhone = v.phone?.toLowerCase().includes(q);
         const matchCat = v.supplier_categories?.some((c) => c.toLowerCase().includes(q));
-        if (!matchName && !matchCode && !matchContact && !matchPhone && !matchCat) {
+        if (!matchName && !matchNameHi && !matchCode && !matchContact && !matchPhone && !matchCat) {
           return false;
         }
       }
@@ -325,7 +326,7 @@ export function VendorsView({
                             href={`/finance/vendors/${v.vendor_id}`}
                             className="hover:text-amber-600 hover:underline flex items-center gap-1.5 group"
                           >
-                            <span>{v.vendor_name}</span>
+                            <span>{locale === 'hi' && (v as any).vendor_name_hi ? (v as any).vendor_name_hi : v.vendor_name}</span>
                             <ExternalLink className="h-3 w-3 text-stone-400 opacity-0 group-hover:opacity-100 transition-opacity" />
                           </Link>
                         </td>
