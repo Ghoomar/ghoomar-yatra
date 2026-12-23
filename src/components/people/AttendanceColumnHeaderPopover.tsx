@@ -314,7 +314,19 @@ export function AttendanceColumnHeader({
           {columnKey === 'petpoojaId' && (
             <div className="space-y-2 pt-1 border-t border-stone-100">
               <input
-                type="text"
+                type="search"
+                role="searchbox"
+                name="yatra-filter-query"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 autoFocus
                 value={filters.petpoojaIdQuery}
                 onChange={(e) =>
@@ -338,7 +350,19 @@ export function AttendanceColumnHeader({
           {columnKey === 'staffMember' && (
             <div className="space-y-2 pt-1 border-t border-stone-100">
               <input
-                type="text"
+                type="search"
+                role="searchbox"
+                name="yatra-filter-query"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 autoFocus
                 value={filters.staffQuery}
                 onChange={(e) =>

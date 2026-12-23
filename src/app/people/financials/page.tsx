@@ -742,7 +742,19 @@ export default function StaffFinancialsPage() {
                   <div className="relative flex-1 sm:flex-initial min-w-[180px]">
                     <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-stone-400" />
                     <input
-                      type="text"
+                      type="search"
+                      role="searchbox"
+                      name="yatra-filter-query"
+                      inputMode="search"
+                      enterKeyHint="search"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-bwignore="true"
+                      data-form-type="other"
                       placeholder={t('people.financials.searchStaff')}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}

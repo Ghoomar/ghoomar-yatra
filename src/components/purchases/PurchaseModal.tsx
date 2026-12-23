@@ -2890,7 +2890,19 @@ export function PurchaseModal({
                       <div className="flex items-center gap-1 border-b pb-1.5 px-1">
                         <Search className="h-3.5 w-3.5 text-stone-400 shrink-0" />
                         <input
-                          type="text"
+                          type="search"
+                          role="searchbox"
+                          name="yatra-filter-query"
+                          inputMode="search"
+                          enterKeyHint="search"
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          data-lpignore="true"
+                          data-1p-ignore="true"
+                          data-bwignore="true"
+                          data-form-type="other"
                           value={categorySearchQuery}
                           onChange={(e) => setCategorySearchQuery(e.target.value)}
                           placeholder={t('purchases.discovery.searchCategories')}

@@ -1,5 +1,6 @@
 export type PasskeyErrorCode =
   | 'unsupported'
+  | 'disabled'
   | 'cancelled'
   | 'originMismatch'
   | 'challengeExpired'
@@ -61,12 +62,24 @@ export function classifyPasskeyError(err: unknown): PasskeyErrorCode {
   }
 
   if (
+    code.includes('passkey_disabled') ||
+    code.includes('passkeys_disabled') ||
+    code.includes('webauthn_disabled') ||
+    (msg.includes('passkey') && (msg.includes('disabled') || msg.includes('not enabled'))) ||
+    (msg.includes('webauthn') && (msg.includes('disabled') || msg.includes('not enabled'))) ||
+    msg.includes('feature is disabled')
+  ) {
+    return 'disabled';
+  }
+
+  if (
     code.includes('email_not_confirmed') ||
+    code.includes('phone_not_confirmed') ||
+    code.includes('user_banned') ||
     msg.includes('confirm') ||
     msg.includes('anonymous') ||
     msg.includes('not eligible') ||
-    msg.includes('banned') ||
-    msg.includes('disabled')
+    msg.includes('banned')
   ) {
     return 'ineligible';
   }

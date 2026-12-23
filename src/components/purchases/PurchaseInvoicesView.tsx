@@ -246,7 +246,7 @@ export function PurchaseInvoicesView({ items, groups, aliasesMap, vendors, revis
     <section className="sticky top-12 lg:top-0 z-10 space-y-2 rounded-xl border border-stone-200 bg-white p-3 shadow-sm">
       <div className="flex flex-wrap gap-2">
         <label className="flex min-w-[14rem] flex-1 items-center gap-2 rounded-lg border border-stone-300 px-3 focus-within:border-amber-600">
-          <Search aria-hidden="true" size={16}/><input className="w-full bg-transparent py-2 text-sm outline-none" type="search"
+          <Search aria-hidden="true" size={16}/><input className="w-full bg-transparent py-2 text-sm outline-none" type="search" role="searchbox" name="yatra-filter-query" inputMode="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"
           value={input} aria-label={t('purchases.discovery.search')} placeholder={t('purchases.discovery.search')} onChange={e=>changeInput(e.target.value)}/></label>
         <DatePicker value={period?.[0] || ''} onChange={changeInput} clearable placeholder={t('purchases.invoices.table.date')}/>
         <SearchableSelect

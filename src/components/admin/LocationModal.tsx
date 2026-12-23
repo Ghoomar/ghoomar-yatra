@@ -532,7 +532,19 @@ export function LocationModal({ isOpen, onClose, departments = [], onUpdated }: 
               <div className="relative flex-1 max-w-sm">
                 <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-stone-400" />
                 <input
-                  type="text"
+                  type="search"
+                  role="searchbox"
+                  name="yatra-filter-query"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t('inventory.locations.searchPlaceholder')}

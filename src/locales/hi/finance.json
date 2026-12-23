@@ -567,7 +567,7 @@
       "afterSettleCount": "{count} सेटल के बाद",
       "afterPrintCount": "{count} प्रिंट के बाद",
       "cashDeleteCount": "{count} कैश प्रिंट-बाद डिलीट",
-      "highRiskEventsTitle": "संदिग्ध बिल बदलाव (कैश और सेटल के बाद पहले)",
+      "highRiskEventsTitle": "संदिग्ध बिल बदलाव (कैश और सेटल के बाद वाले पहले)",
       "criticalTierBadge": "हाई रिस्क: सेटल / कैश डिलीट",
       "afterPrintTierBadge": "प्रिंट के बाद बदलाव",
       "billerConcentrationTitle": "बिलर के हिसाब से छूट",
@@ -612,7 +612,28 @@
       "colCovers": "डाइन-इन मेहमान",
       "colCoversPerStaff": "मेहमान / स्टाफ",
       "colTurnaround": "औसत टेबल टाइम",
-      "noStaffingData": "इन तारीखों का स्टाफ डेटा नहीं है।"
+      "noStaffingData": "इन तारीखों का स्टाफ डेटा नहीं है।",
+      "itemStatus": {
+        "deleted": "हटाया गया",
+        "modified": "बदला गया"
+      },
+      "whenModified": {
+        "afterPrint": "प्रिंट के बाद",
+        "afterSettle": "सेटल के बाद"
+      },
+      "paymentModes": {
+        "cash": "कैश",
+        "card": "Card",
+        "upi": "UPI",
+        "partPayment": "पार्ट पेमेंट",
+        "duePayment": "उधारी",
+        "notPaid": "बाकी",
+        "online": "ऑनलाइन"
+      },
+      "ageBadge": "{days} दिन ({bucket})",
+      "bucketShort0to15": "0–15 दिन",
+      "bucketShort16to30": "16–30 दिन",
+      "bucketShort30plus": "30+ दिन"
     }
   },
   "expenses": {

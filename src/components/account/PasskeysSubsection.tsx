@@ -22,11 +22,29 @@ export function PasskeysSubsection() {
   const [editingName, setEditingName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const logPasskeyError = useCallback((action: string, err: unknown, classified: PasskeyErrorCode) => {
+    if (classified === 'cancelled') return;
+    const raw = (err && typeof err === 'object' ? err : {}) as {
+      code?: unknown;
+      name?: unknown;
+      message?: unknown;
+      status?: unknown;
+    };
+    console.warn(`[Passkey] ${action} failed (${classified})`, {
+      code: raw.code ?? null,
+      name: raw.name ?? null,
+      status: raw.status ?? null,
+      message: raw.message ?? String(err),
+    });
+  }, []);
+
   const messageForCode = useCallback(
     (code: PasskeyErrorCode): string => {
       switch (code) {
         case 'unsupported':
           return t('account.passkeys.errors.unsupported');
+        case 'disabled':
+          return t('account.passkeys.errors.disabled');
         case 'cancelled':
           return t('account.passkeys.errors.cancelled');
         case 'originMismatch':
@@ -50,16 +68,20 @@ export function PasskeysSubsection() {
     try {
       const { data, error } = await supabase.auth.passkey.list();
       if (error) {
-        setErrorMsg(messageForCode(classifyPasskeyError(error)));
+        const code = classifyPasskeyError(error);
+        logPasskeyError('list', error, code);
+        setErrorMsg(messageForCode(code));
         return;
       }
       setPasskeys(Array.isArray(data) ? data : []);
     } catch (err) {
-      setErrorMsg(messageForCode(classifyPasskeyError(err)));
+      const code = classifyPasskeyError(err);
+      logPasskeyError('list', err, code);
+      setErrorMsg(messageForCode(code));
     } finally {
       setLoading(false);
     }
-  }, [supabase, messageForCode]);
+  }, [supabase, messageForCode, logPasskeyError]);
 
   useEffect(() => {
     const ok = isPasskeySupported();
@@ -79,6 +101,7 @@ export function PasskeysSubsection() {
       const { error } = await supabase.auth.registerPasskey();
       if (error) {
         const code = classifyPasskeyError(error);
+        logPasskeyError('register', error, code);
         if (code !== 'cancelled') {
           setErrorMsg(messageForCode(code));
         } else {
@@ -90,6 +113,7 @@ export function PasskeysSubsection() {
       await loadPasskeys();
     } catch (err) {
       const code = classifyPasskeyError(err);
+      logPasskeyError('register', err, code);
       if (code === 'cancelled') {
         setStatusMsg(t('account.passkeys.errors.cancelled'));
       } else {
@@ -122,7 +146,9 @@ export function PasskeysSubsection() {
         friendlyName: trimmed,
       });
       if (error) {
-        setErrorMsg(messageForCode(classifyPasskeyError(error)));
+        const code = classifyPasskeyError(error);
+        logPasskeyError('update', error, code);
+        setErrorMsg(messageForCode(code));
         return;
       }
       setEditingId(null);
@@ -130,7 +156,9 @@ export function PasskeysSubsection() {
       setStatusMsg(t('account.passkeys.renamedSuccess'));
       await loadPasskeys();
     } catch (err) {
-      setErrorMsg(messageForCode(classifyPasskeyError(err)));
+      const code = classifyPasskeyError(err);
+      logPasskeyError('update', err, code);
+      setErrorMsg(messageForCode(code));
     } finally {
       setBusy(false);
     }
@@ -143,14 +171,18 @@ export function PasskeysSubsection() {
     try {
       const { error } = await supabase.auth.passkey.delete({ passkeyId });
       if (error) {
-        setErrorMsg(messageForCode(classifyPasskeyError(error)));
+        const code = classifyPasskeyError(error);
+        logPasskeyError('delete', error, code);
+        setErrorMsg(messageForCode(code));
         return;
       }
       setConfirmDeleteId(null);
       setStatusMsg(t('account.passkeys.deletedSuccess'));
       await loadPasskeys();
     } catch (err) {
-      setErrorMsg(messageForCode(classifyPasskeyError(err)));
+      const code = classifyPasskeyError(err);
+      logPasskeyError('delete', err, code);
+      setErrorMsg(messageForCode(code));
     } finally {
       setBusy(false);
     }

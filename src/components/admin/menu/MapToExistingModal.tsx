@@ -240,7 +240,19 @@ export function MapToExistingModal({
 
             {/* Quick search input */}
             <input
-              type="text"
+              type="search"
+              role="searchbox"
+              name="yatra-filter-query"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-bwignore="true"
+              data-form-type="other"
               placeholder={locale === 'hi' ? 'आइटम खोजें...' : 'Search item name...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}

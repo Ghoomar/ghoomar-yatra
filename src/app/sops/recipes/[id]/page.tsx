@@ -1369,7 +1369,19 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-stone-400" />
                 <input
-                  type="text"
+                  type="search"
+                  role="searchbox"
+                  name="yatra-filter-query"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   value={quickSearch}
                   onChange={(e) => setQuickSearch(e.target.value)}
                   placeholder={locale === 'hi' ? 'सामान खोजकर जोड़ें (जैसे पनीर, मक्खन, ग्रेवी)...' : 'Search and add ingredient (e.g. Paneer, Butter, Gravy)...'}

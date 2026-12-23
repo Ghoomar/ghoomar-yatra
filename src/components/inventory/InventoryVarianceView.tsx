@@ -376,7 +376,19 @@ export function InventoryVarianceView() {
               <div className="relative">
                 <Search className="h-3.5 w-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
-                  type="text"
+                  type="search"
+                  role="searchbox"
+                  name="yatra-filter-query"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   placeholder={t('inventory.variance.searchItemOrCategory')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}

@@ -182,6 +182,38 @@ export function CrossReportInsightsPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const formatItemStatus = (rawStatus: string) => {
+    const lower = rawStatus.trim().toLowerCase();
+    if (lower === 'deleted') return t('finance.sales.insights.itemStatus.deleted');
+    if (lower === 'modified') return t('finance.sales.insights.itemStatus.modified');
+    return rawStatus;
+  };
+
+  const formatWhenModified = (rawWhen: string) => {
+    const lower = rawWhen.trim().toLowerCase();
+    if (lower.includes('settle')) return t('finance.sales.insights.whenModified.afterSettle');
+    if (lower.includes('print')) return t('finance.sales.insights.whenModified.afterPrint');
+    return rawWhen;
+  };
+
+  const formatPaymentMode = (rawPayment: string) => {
+    const lower = rawPayment.trim().toLowerCase();
+    if (lower === 'cash') return t('finance.sales.insights.paymentModes.cash');
+    if (lower === 'card') return t('finance.sales.insights.paymentModes.card');
+    if (lower === 'upi') return t('finance.sales.insights.paymentModes.upi');
+    if (lower === 'part payment') return t('finance.sales.insights.paymentModes.partPayment');
+    if (lower === 'due payment') return t('finance.sales.insights.paymentModes.duePayment');
+    if (lower === 'not paid') return t('finance.sales.insights.paymentModes.notPaid');
+    if (lower === 'online') return t('finance.sales.insights.paymentModes.online');
+    return rawPayment;
+  };
+
+  const formatBucketShort = (bucket: '0-15d' | '16-30d' | '30d+') => {
+    if (bucket === '0-15d') return t('finance.sales.insights.bucketShort0to15');
+    if (bucket === '16-30d') return t('finance.sales.insights.bucketShort16to30');
+    return t('finance.sales.insights.bucketShort30plus');
+  };
+
   const loadInsights = useCallback(async () => {
     if (!startDate || !endDate) return;
     setLoading(true);
@@ -532,7 +564,7 @@ export function CrossReportInsightsPanel({
                               </span>
                               {ev.payment_type && (
                                 <Badge variant="outline" className="text-[9px] bg-white">
-                                  {ev.payment_type}
+                                  {formatPaymentMode(ev.payment_type)}
                                 </Badge>
                               )}
                             </div>
@@ -542,7 +574,7 @@ export function CrossReportInsightsPanel({
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-700">
                             <span className="font-semibold text-stone-900">
-                              {ev.item_name} ({ev.item_status} · {ev.when_modified})
+                              {ev.item_name} ({formatItemStatus(ev.item_status)} · {formatWhenModified(ev.when_modified)})
                             </span>
                             {ev.delay_after_print_mins != null && (
                               <span className="font-semibold text-rose-700">
@@ -841,7 +873,7 @@ export function CrossReportInsightsPanel({
                           </td>
                           <td className="py-2 px-3 text-center">
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
                                 row.bucket === '30d+'
                                   ? 'bg-rose-100 text-rose-800'
                                   : row.bucket === '16-30d'
@@ -849,7 +881,10 @@ export function CrossReportInsightsPanel({
                                   : 'bg-stone-100 text-stone-700'
                               }`}
                             >
-                              {row.age_days}d ({row.bucket})
+                              {t('finance.sales.insights.ageBadge', {
+                                days: row.age_days,
+                                bucket: formatBucketShort(row.bucket),
+                              })}
                             </span>
                           </td>
                         </tr>

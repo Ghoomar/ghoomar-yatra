@@ -167,8 +167,22 @@ function LoginForm() {
       const { data, error: pkErr } = await supabase.auth.signInWithPasskey();
       if (pkErr) {
         const code = classifyPasskeyError(pkErr);
+        if (code !== 'cancelled') {
+          console.warn(`[Passkey] signIn failed (${code})`, {
+            code: (pkErr as { code?: unknown })?.code ?? null,
+            name: pkErr.name ?? null,
+            status: (pkErr as { status?: unknown })?.status ?? null,
+            message: pkErr.message ?? null,
+          });
+        }
         if (code === 'cancelled') {
           setError(isHi ? 'पासकी लॉग-इन रद्द कर दिया गया।' : 'Passkey sign-in cancelled.');
+        } else if (code === 'disabled') {
+          setError(
+            isHi
+              ? 'Supabase Auth में पासकी अभी चालू नहीं है। कृपया पासवर्ड से लॉग-इन करें।'
+              : 'Passkeys are not enabled yet in Supabase Auth. Please log in with your password.'
+          );
         } else if (code === 'originMismatch') {
           setError(
             isHi
@@ -196,8 +210,22 @@ function LoginForm() {
       await completePostLogin(data.user, 'passkey', data.user.email || 'passkey');
     } catch (err: any) {
       const code = classifyPasskeyError(err);
+      if (code !== 'cancelled') {
+        console.warn(`[Passkey] signIn threw (${code})`, {
+          code: err?.code ?? null,
+          name: err?.name ?? null,
+          status: err?.status ?? null,
+          message: err?.message ?? String(err),
+        });
+      }
       if (code === 'cancelled') {
         setError(isHi ? 'पासकी लॉग-इन रद्द कर दिया गया।' : 'Passkey sign-in cancelled.');
+      } else if (code === 'disabled') {
+        setError(
+          isHi
+            ? 'Supabase Auth में पासकी अभी चालू नहीं है। कृपया पासवर्ड से लॉग-इन करें।'
+            : 'Passkeys are not enabled yet in Supabase Auth. Please log in with your password.'
+        );
       } else if (err?.message && (err.message.includes('deactivated') || err.message.includes('turned off') || err.message.includes('profile') || err.message.includes('Account not found') || err.message.includes('बंद कर') || err.message.includes('नहीं मिला'))) {
         setError(err.message);
       } else {

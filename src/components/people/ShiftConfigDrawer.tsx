@@ -745,7 +745,19 @@ export function ShiftConfigDrawer({ isOpen, onClose, onUpdated, activeMonth }: S
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <input
-                    type="text"
+                    type="search"
+                    role="searchbox"
+                    name="yatra-filter-query"
+                    inputMode="search"
+                    enterKeyHint="search"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-bwignore="true"
+                    data-form-type="other"
                     value={staffSearch}
                     onChange={(e) => setStaffSearch(e.target.value)}
                     placeholder={t('people.attendance.shiftDrawer.searchStaff')}

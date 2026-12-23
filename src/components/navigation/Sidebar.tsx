@@ -264,9 +264,10 @@ export function Sidebar({ currentRole, onRoleChange, isOpen, onClose }: SidebarP
                     value={currentRole}
                     onChange={(val) => onRoleChange(val as RoleName)}
                     searchable={false}
+                    variant="dark"
                     size="xs"
                     className="w-full min-w-0"
-                    triggerClassName="border-0 bg-transparent shadow-none px-0 py-0.5 min-h-[24px] font-medium text-white hover:bg-transparent focus:ring-0"
+                    triggerClassName="px-0! py-0.5! min-h-[24px]! sm:min-h-[22px]! text-xs! font-medium"
                     aria-label={t('navigation.header.activeRole')}
                     options={PREVIEW_ROLES.map((r) => ({
                       value: r,

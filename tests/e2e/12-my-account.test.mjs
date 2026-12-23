@@ -543,6 +543,9 @@ test('global header is removed, Admin role preview moved to Sidebar, Gate Staff 
 
   assert.equal(classifyPasskeyError({ name: 'NotAllowedError' }), 'cancelled');
   assert.equal(classifyPasskeyError({ name: 'SecurityError' }), 'originMismatch');
+  assert.equal(classifyPasskeyError({ code: 'passkey_disabled', message: 'Passkeys are disabled' }), 'disabled');
+  assert.equal(classifyPasskeyError({ code: 'email_not_confirmed', message: 'Email not confirmed' }), 'ineligible');
+  assert.match(readText('src/components/navigation/Sidebar.tsx'), /variant="dark"/);
   assert.equal(classifyPasskeyError({ name: 'InvalidStateError' }), 'alreadyRegistered');
   assert.equal(classifyPasskeyError({ message: 'Email not confirmed' }), 'ineligible');
   assert.equal(classifyPasskeyError({ message: 'challenge expired' }), 'challengeExpired');

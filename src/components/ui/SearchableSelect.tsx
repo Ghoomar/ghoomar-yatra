@@ -44,6 +44,7 @@ export interface SearchableSelectProps<T = any> {
   searchThreshold?: number;
   size?: 'xs' | 'sm' | 'md';
   align?: 'left' | 'right';
+  variant?: 'default' | 'dark';
 }
 
 interface PopoverStyleState {
@@ -84,7 +85,9 @@ export function SearchableSelect<T = any>({
   searchThreshold = 6,
   size = 'md',
   align = 'left',
+  variant = 'default',
 }: SearchableSelectProps<T>) {
+  const isDark = variant === 'dark';
   const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -414,47 +417,63 @@ export function SearchableSelect<T = any>({
     renderSelected ? (
       renderSelected(selectedOption)
     ) : (
-      <span className="truncate text-stone-900 font-medium">
+      <span className={`truncate font-medium ${isDark ? 'text-white' : 'text-stone-900'}`}>
         {getOptLabel(selectedOption)}
         {getOptSecondary(selectedOption) && (
-          <span className="text-stone-400 font-normal ml-1.5 text-[11px]">
+          <span className={`font-normal ml-1.5 text-[11px] ${isDark ? 'text-[#A393B7]' : 'text-stone-400'}`}>
             ({getOptSecondary(selectedOption)})
           </span>
         )}
       </span>
     )
   ) : (
-    <span className="truncate text-stone-400 font-normal">{effectivePlaceholder}</span>
+    <span className={`truncate font-normal ${isDark ? 'text-[#A393B7]' : 'text-stone-400'}`}>{effectivePlaceholder}</span>
   );
 
   // Render options list content
   const renderListContent = (listMaxHeightPx?: number) => (
     <>
       {showSearchInput && (
-        <div className="p-2 border-b border-stone-200 bg-stone-50/80 sticky top-0 z-10 shrink-0">
+        <div className={`p-2 border-b sticky top-0 z-10 shrink-0 ${isDark ? 'border-[#2C1842] bg-[#160C22]' : 'border-stone-200 bg-stone-50/80'}`}>
           <div className="relative flex items-center">
-            <Search className="h-4 w-4 text-stone-400 absolute left-2.5 pointer-events-none" />
+            <Search className={`h-4 w-4 absolute left-2.5 pointer-events-none ${isDark ? 'text-[#A393B7]' : 'text-stone-400'}`} />
             <input
               ref={inputRef}
-              type="text"
+              type="search"
+              role="searchbox"
+              name="yatra-filter-query"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-bwignore="true"
+              data-form-type="other"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={effectiveSearchPlaceholder}
-              className="w-full bg-white pl-8 pr-7 py-1.5 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-stone-900 placeholder:text-stone-400"
+              className={`w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border focus:outline-none ${
+                isDark
+                  ? 'bg-[#241436] border-[#3A1F54] text-white placeholder:text-[#A393B7] focus:border-amber-400 focus:ring-1 focus:ring-amber-400'
+                  : 'bg-white border-stone-300 text-stone-900 placeholder:text-stone-400 focus:border-amber-500 focus:ring-1 focus:ring-amber-500'
+              }`}
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="absolute right-2 p-0.5 text-stone-400 hover:text-stone-700"
+                className={`absolute right-2 p-0.5 ${isDark ? 'text-[#A393B7] hover:text-white' : 'text-stone-400 hover:text-stone-700'}`}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
           {filteredOptions.length > maxVisibleOptions && (
-            <div className="text-[10px] text-stone-500 mt-1 px-1">
+            <div className={`text-[10px] mt-1 px-1 ${isDark ? 'text-[#A393B7]' : 'text-stone-500'}`}>
               {t('common.labels.showingResults', {
                 count: visibleOptions.length,
                 total: filteredOptions.length,
@@ -474,10 +493,12 @@ export function SearchableSelect<T = any>({
             ? { maxHeight: `${Math.max(120, listMaxHeightPx - (showSearchInput ? 52 : 8))}px` }
             : undefined
         }
-        className="flex-1 overflow-y-auto overscroll-contain p-1 divide-y divide-stone-100 max-h-[300px] sm:max-h-[320px] focus:outline-none"
+        className={`flex-1 overflow-y-auto overscroll-contain p-1 divide-y max-h-[300px] sm:max-h-[320px] focus:outline-none ${
+          isDark ? 'divide-[#2C1842]' : 'divide-stone-100'
+        }`}
       >
         {visibleOptions.length === 0 ? (
-          <div className="py-6 px-4 text-center text-xs text-stone-400 space-y-2">
+          <div className={`py-6 px-4 text-center text-xs space-y-2 ${isDark ? 'text-[#A393B7]' : 'text-stone-400'}`}>
             <div>{effectiveEmptyMessage}</div>
             {onAddNew && query.trim() && (
               <button
@@ -511,9 +532,20 @@ export function SearchableSelect<T = any>({
                 onClick={() => !isDisabled && handleSelect(opt)}
                 className={`
                   min-h-[44px] sm:min-h-[36px] flex items-center justify-between px-3 py-2.5 sm:py-2 text-xs rounded-md transition-colors cursor-pointer select-none
-                  ${isDisabled ? 'opacity-40 cursor-not-allowed bg-stone-50' : ''}
-                  ${!isDisabled && isHighlighted ? 'bg-amber-50 text-amber-950 font-medium' : 'text-stone-800'}
-                  ${!isDisabled && isSelected ? 'bg-amber-100/70 text-amber-950 font-semibold' : ''}
+                  ${isDisabled ? (isDark ? 'opacity-40 cursor-not-allowed bg-[#160C22]' : 'opacity-40 cursor-not-allowed bg-stone-50') : ''}
+                  ${
+                    isDark
+                      ? isSelected
+                        ? 'bg-[#2C1842] text-amber-300 font-semibold'
+                        : !isDisabled && isHighlighted
+                        ? 'bg-[#2C1842] text-white font-medium'
+                        : 'text-[#D4C9E2]'
+                      : isSelected
+                      ? 'bg-amber-100/70 text-amber-950 font-semibold'
+                      : !isDisabled && isHighlighted
+                      ? 'bg-amber-50 text-amber-950 font-medium'
+                      : 'text-stone-800'
+                  }
                 `}
               >
                 <div className="flex-1 min-w-0 pr-2">
@@ -523,13 +555,13 @@ export function SearchableSelect<T = any>({
                     <div>
                       <div className="truncate font-medium">{getOptLabel(opt)}</div>
                       {getOptSecondary(opt) && (
-                        <div className="text-[10px] text-stone-500 truncate">{getOptSecondary(opt)}</div>
+                        <div className={`text-[10px] truncate ${isDark ? 'text-[#A393B7]' : 'text-stone-500'}`}>{getOptSecondary(opt)}</div>
                       )}
                     </div>
                   )}
                 </div>
                 {isSelected && (
-                  <Check className="h-4 w-4 text-amber-600 shrink-0 ml-1" />
+                  <Check className={`h-4 w-4 shrink-0 ml-1 ${isDark ? 'text-emerald-400' : 'text-amber-600'}`} />
                 )}
               </div>
             );
@@ -572,28 +604,38 @@ export function SearchableSelect<T = any>({
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         className={`
-          w-full flex items-center justify-between gap-2 rounded-lg border bg-white text-left transition-all touch-manipulation
-          focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-500
+          w-full flex items-center justify-between gap-2 rounded-lg text-left transition-all touch-manipulation
+          focus:outline-none focus-visible:ring-2
           ${sizeClass}
-          ${disabled ? 'bg-stone-100 border-stone-200 cursor-not-allowed text-stone-400' : 'border-stone-300 hover:border-stone-400 shadow-2xs cursor-pointer'}
+          ${
+            isDark
+              ? disabled
+                ? 'border-0 bg-transparent cursor-not-allowed text-[#A393B7]/60'
+                : 'border-0 bg-transparent text-white focus-visible:ring-amber-400/70 cursor-pointer'
+              : disabled
+              ? 'border bg-stone-100 border-stone-200 cursor-not-allowed text-stone-400 focus-visible:ring-amber-500 focus:border-amber-500'
+              : 'border bg-white border-stone-300 hover:border-stone-400 shadow-2xs cursor-pointer focus-visible:ring-amber-500 focus:border-amber-500'
+          }
           ${triggerClassName}
         `}
       >
         <div className="flex-1 min-w-0 overflow-hidden">{triggerDisplay}</div>
-        <div className="flex items-center gap-1 shrink-0 text-stone-400">
+        <div className={`flex items-center gap-1 shrink-0 ${isDark ? 'text-[#A393B7]' : 'text-stone-400'}`}>
           {allowClear && selectedOption && value !== '' && !disabled && (
             <span
               role="button"
               tabIndex={0}
               onClick={handleClear}
-              className="p-0.5 hover:text-stone-700 rounded transition-colors"
+              className={`p-0.5 rounded transition-colors ${isDark ? 'hover:text-white' : 'hover:text-stone-700'}`}
               title={t('common.actions.clear')}
             >
               <X className="h-3.5 w-3.5" />
             </span>
           )}
           <ChevronDown
-            className={`h-4 w-4 transition-transform duration-200 ${isOpen ? 'rotate-180 text-amber-600' : ''}`}
+            className={`h-4 w-4 transition-transform duration-200 ${
+              isOpen ? (isDark ? 'rotate-180 text-amber-400' : 'rotate-180 text-amber-600') : ''
+            }`}
           />
         </div>
       </button>
@@ -613,7 +655,9 @@ export function SearchableSelect<T = any>({
               ...(popoverStyle.top !== undefined ? { top: `${popoverStyle.top}px` } : {}),
               ...(popoverStyle.bottom !== undefined ? { bottom: `${popoverStyle.bottom}px` } : {}),
             }}
-            className="z-[70] rounded-xl border border-stone-200 bg-white shadow-xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-100"
+            className={`z-[70] rounded-xl border shadow-xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-100 ${
+              isDark ? 'border-[#3A1F54] bg-[#1B0F29] text-white shadow-2xl' : 'border-stone-200 bg-white'
+            }`}
           >
             {renderListContent(popoverStyle.maxHeight)}
           </div>,
@@ -633,15 +677,17 @@ export function SearchableSelect<T = any>({
             <div
               style={viewportHeight ? { maxHeight: `${Math.min(viewportHeight * 0.85, 600)}px` } : undefined}
               onKeyDown={handleKeyDown}
-              className="w-full max-h-[85dvh] rounded-t-2xl bg-white shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200"
+              className={`w-full max-h-[85dvh] rounded-t-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200 ${
+                isDark ? 'bg-[#1B0F29] border-t border-[#3A1F54] text-white' : 'bg-white'
+              }`}
             >
               {/* Mobile Header */}
-              <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200">
-                <span className="font-bold text-sm text-stone-900">{ariaLabel || effectivePlaceholder}</span>
+              <div className={`flex items-center justify-between px-4 py-3 border-b ${isDark ? 'border-[#2C1842]' : 'border-stone-200'}`}>
+                <span className={`font-bold text-sm ${isDark ? 'text-white' : 'text-stone-900'}`}>{ariaLabel || effectivePlaceholder}</span>
                 <button
                   type="button"
                   onClick={closeAndReturnFocus}
-                  className="p-1 rounded-full text-stone-400 hover:text-stone-700 hover:bg-stone-100"
+                  className={`p-1 rounded-full ${isDark ? 'text-[#A393B7] hover:text-white hover:bg-[#2C1842]' : 'text-stone-400 hover:text-stone-700 hover:bg-stone-100'}`}
                   aria-label={t('common.actions.close')}
                 >
                   <X className="h-5 w-5" />

@@ -757,7 +757,19 @@ export function SalesAnalyticsDashboard({
             {/* Item Name Search */}
             <div className="relative">
               <input
-                type="text"
+                type="search"
+                role="searchbox"
+                name="yatra-filter-query"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 value={itemSearch}
                 onChange={(e) => setItemSearch(e.target.value)}
                 placeholder={t('finance.sales.analytics.filters.searchItem')}

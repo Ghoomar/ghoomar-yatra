@@ -612,7 +612,28 @@
       "colCovers": "Dine-In Guests",
       "colCoversPerStaff": "Guests / Staff",
       "colTurnaround": "Avg Table Time",
-      "noStaffingData": "No staffing data for these dates."
+      "noStaffingData": "No staffing data for these dates.",
+      "itemStatus": {
+        "deleted": "Deleted",
+        "modified": "Modified"
+      },
+      "whenModified": {
+        "afterPrint": "After Print",
+        "afterSettle": "After Settle"
+      },
+      "paymentModes": {
+        "cash": "Cash",
+        "card": "Card",
+        "upi": "UPI",
+        "partPayment": "Part Payment",
+        "duePayment": "Due Payment",
+        "notPaid": "Not Paid",
+        "online": "Online"
+      },
+      "ageBadge": "{days}d ({bucket})",
+      "bucketShort0to15": "0-15d",
+      "bucketShort16to30": "16-30d",
+      "bucketShort30plus": "30d+"
     }
   },
   "expenses": {

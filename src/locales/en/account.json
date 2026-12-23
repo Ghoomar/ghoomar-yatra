@@ -111,6 +111,7 @@
     "deletedSuccess": "Passkey removed.",
     "errors": {
       "unsupported": "Passkeys are not supported on this browser or device.",
+      "disabled": "Passkeys are not enabled yet in Supabase Auth. Please enable Passkeys in the Supabase Dashboard.",
       "cancelled": "Passkey prompt was cancelled.",
       "originMismatch": "Passkeys only work on the registered Ghoomar Yatra domain (ghoomaryatra.vercel.app).",
       "challengeExpired": "Passkey request expired. Please try again.",

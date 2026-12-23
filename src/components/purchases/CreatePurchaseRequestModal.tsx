@@ -425,7 +425,19 @@ export function CreatePurchaseRequestModal({
                 <div className="relative">
                   <Search className="h-4 w-4 text-stone-400 absolute left-3 top-2.5" />
                   <input
-                    type="text"
+                    type="search"
+                    role="searchbox"
+                    name="yatra-filter-query"
+                    inputMode="search"
+                    enterKeyHint="search"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-bwignore="true"
+                    data-form-type="other"
                     value={itemSearchQuery}
                     onChange={(e) => setItemSearchQuery(e.target.value)}
                     onKeyDown={handleReqSearchKeyDown}

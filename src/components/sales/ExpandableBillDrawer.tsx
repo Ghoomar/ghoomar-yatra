@@ -757,7 +757,11 @@ export function ExpandableBillDrawer({
                                   </span>
                                   <span className="font-bold text-stone-900 break-words">{audit.item_name}</span>
                                   <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 text-[9px] font-semibold">
-                                    {audit.item_status}
+                                    {audit.item_status.toLowerCase() === 'deleted'
+                                      ? t('finance.sales.insights.itemStatus.deleted')
+                                      : audit.item_status.toLowerCase() === 'modified'
+                                      ? t('finance.sales.insights.itemStatus.modified')
+                                      : audit.item_status}
                                   </span>
                                 </div>
                                 <span className="font-mono font-bold text-stone-800 break-words">

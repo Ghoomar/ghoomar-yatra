@@ -111,6 +111,7 @@
     "deletedSuccess": "पासकी हटा दी गई।",
     "errors": {
       "unsupported": "इस ब्राउज़र या डिवाइस पर पासकी काम नहीं करती।",
+      "disabled": "Supabase Auth में पासकी अभी चालू नहीं है। कृपया Supabase Dashboard में Passkeys चालू करें।",
       "cancelled": "पासकी प्रक्रिया रद्द कर दी गई।",
       "originMismatch": "पासकी सिर्फ घूमर यात्रा के सही डोमेन (ghoomaryatra.vercel.app) पर काम करती है।",
       "challengeExpired": "पासकी का समय समाप्त हो गया। कृपया फिर कोशिश करें।",

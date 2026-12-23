@@ -710,7 +710,19 @@ export function MenuMasterView() {
                     <div className="relative flex-1 min-w-[200px]">
                       <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-stone-400" />
                       <input
-                        type="text"
+                        type="search"
+                        role="searchbox"
+                        name="yatra-filter-query"
+                        inputMode="search"
+                        enterKeyHint="search"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-bwignore="true"
+                        data-form-type="other"
                         placeholder="Search item name or alias..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}

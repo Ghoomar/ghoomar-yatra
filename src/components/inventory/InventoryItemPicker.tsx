@@ -60,7 +60,19 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
           <Search className="h-4 w-4 text-stone-400 shrink-0" />
           <input
             autoFocus
-            type="text"
+            type="search"
+            role="searchbox"
+            name="yatra-filter-query"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-bwignore="true"
+            data-form-type="other"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={handleKeyDown}

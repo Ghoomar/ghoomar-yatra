@@ -216,7 +216,19 @@ export function CommandPalette() {
             <div className="flex items-center gap-2.5 border-b border-stone-200 bg-stone-50 px-3.5 py-2.5">
               <Search className="h-4 w-4 text-amber-600 shrink-0" />
               <input
-                type="text"
+                type="search"
+                role="searchbox"
+                name="yatra-filter-query"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}

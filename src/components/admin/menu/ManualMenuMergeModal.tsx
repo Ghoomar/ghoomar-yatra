@@ -169,7 +169,19 @@ export function ManualMenuMergeModal({
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-stone-400" />
                 <input
-                  type="text"
+                  type="search"
+                  role="searchbox"
+                  name="yatra-filter-query"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   placeholder={locale === 'hi' ? 'डुप्लीकेट खोजें...' : 'Search duplicate item...'}
                   value={sourceSearch}
                   onChange={(e) => setSourceSearch(e.target.value)}
@@ -204,7 +216,19 @@ export function ManualMenuMergeModal({
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-stone-400" />
                 <input
-                  type="text"
+                  type="search"
+                  role="searchbox"
+                  name="yatra-filter-query"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   placeholder={locale === 'hi' ? 'मेन आइटम खोजें...' : 'Search main item...'}
                   value={targetSearch}
                   onChange={(e) => setTargetSearch(e.target.value)}
