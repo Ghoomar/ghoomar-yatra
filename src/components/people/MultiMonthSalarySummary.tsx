@@ -21,6 +21,7 @@ interface MonthCell {
 interface SummaryEmployeeRow {
   employee_id: string;
   name: string;
+  name_hi?: string | null;
   petpooja_emp_id?: number | null;
   designation?: string | null;
   role_name?: string | null;
@@ -321,6 +322,7 @@ export function MultiMonthSalarySummary({
     if (!q) return true;
     return (
       r.name.toLowerCase().includes(q) ||
+      (r.name_hi || '').toLowerCase().includes(q) ||
       (r.designation || '').toLowerCase().includes(q) ||
       (r.role_name || '').toLowerCase().includes(q) ||
       groupName.toLowerCase().includes(q) ||
@@ -360,7 +362,9 @@ export function MultiMonthSalarySummary({
       >
         <td className="py-1.5 px-2.5 font-semibold text-stone-900 sticky left-0 bg-white group-hover:bg-amber-50/60 z-10 border-r border-stone-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] min-w-[140px] max-w-[185px]">
           <div className="flex flex-wrap items-center gap-1">
-            <span className="truncate">{r.name}</span>
+            <span className="truncate">
+              {locale === 'hi' && r.name_hi ? r.name_hi : r.name}
+            </span>
             {r.petpooja_emp_id && (
               <span className="font-mono text-[9.5px] text-stone-400">#{r.petpooja_emp_id}</span>
             )}
@@ -814,7 +818,7 @@ export function MultiMonthSalarySummary({
                             >
                               <div className="min-w-0">
                                 <div className="text-xs font-bold text-stone-900 truncate">
-                                  {r.name}
+                                  {locale === 'hi' && r.name_hi ? r.name_hi : r.name}
                                   {r.petpooja_emp_id && (
                                     <span className="ml-1 font-mono text-[10px] text-stone-400">
                                       #{r.petpooja_emp_id}

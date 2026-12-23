@@ -620,7 +620,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           const display = formatInventoryItemDisplay(
             {
               name: row.name,
-              name_hi: row.name_hi,
+              name_hi: row.name_hi || sku?.name_hi,
               item_code: row.sku,
               brand_name: sku?.brand_name,
               variant_name: sku?.variant_name,
@@ -1183,7 +1183,9 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                       <tbody className="divide-y divide-stone-100">
                         {review.missing.map(row => {
                           const sku = byId.get(row.id);
-                          const itemName = row.name ? getLocalizedMasterName({ name: row.name, name_hi: row.name_hi }, locale) : getLocalizedMasterName(sku, locale);
+                          const itemName = row.name
+                            ? getLocalizedMasterName({ name: row.name, name_hi: row.name_hi || sku?.name_hi }, locale)
+                            : getLocalizedMasterName(sku, locale);
                           const catName = row.category ? getLocalizedMasterName({ name: row.category, name_hi: row.category_hi }, locale) : '—';
                           const estVal = row.value ?? (row.expected * (row.wac_cost ?? 0));
                           return (

@@ -997,7 +997,23 @@ export function CrossReportInsightsPanel({
                         <div>
                           {t('finance.sales.insights.absentCaptainAlertDesc', {
                             captain: locale === 'hi' && alert.captain_name_hi ? alert.captain_name_hi : alert.captain_name,
-                            status: alert.attendance_status,
+                            status:
+                              locale === 'hi'
+                                ? ({
+                                    absent: 'गैर-हाज़िर',
+                                    a: 'गैर-हाज़िर',
+                                    'half day': 'आधा दिन',
+                                    hd: 'आधा दिन',
+                                    wo: 'छुट्टी',
+                                    off: 'छुट्टी',
+                                    'week off': 'छुट्टी',
+                                    leave: 'छुट्टी',
+                                    present: 'हाज़िर',
+                                    fd: 'हाज़िर',
+                                    p: 'हाज़िर',
+                                  }[String(alert.attendance_status || '').trim().toLowerCase()] ||
+                                    alert.attendance_status)
+                                : alert.attendance_status,
                             bills: alert.bill_count,
                             sales: formatINR(alert.total_net_sales),
                             date: alert.business_date,

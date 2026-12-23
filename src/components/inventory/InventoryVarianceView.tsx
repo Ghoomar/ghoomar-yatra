@@ -99,8 +99,10 @@ export function InventoryVarianceView() {
       const q = searchQuery.toLowerCase();
       return (
         item.item_name.toLowerCase().includes(q) ||
+        (item.item_name_hi || '').toLowerCase().includes(q) ||
         item.item_code.toLowerCase().includes(q) ||
-        item.category_name.toLowerCase().includes(q)
+        item.category_name.toLowerCase().includes(q) ||
+        (item.category_name_hi || '').toLowerCase().includes(q)
       );
     }
     return true;
@@ -300,11 +302,13 @@ export function InventoryVarianceView() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100">
-                          {kotLeakage.dishes.map((dish) => (
+                          {kotLeakage.dishes.map((dish: any) => (
                             <tr key={dish.raw_item_name} className="hover:bg-stone-50/50">
                               <td className="py-2 px-3">
                                 <div className="font-semibold text-stone-900">
-                                  {dish.canonical_item_name || dish.raw_item_name}
+                                  {(locale === 'hi' && dish.canonical_item_name_hi) ||
+                                    dish.canonical_item_name ||
+                                    dish.raw_item_name}
                                 </div>
                                 <span
                                   className={`inline-block text-[10px] px-1.5 py-0.2 rounded font-medium ${
@@ -325,7 +329,13 @@ export function InventoryVarianceView() {
                                 {formatINR(dish.menu_value)}
                               </td>
                               <td className="py-2 px-3 text-stone-600">
-                                {dish.servers.length > 0 ? dish.servers.join(', ') : '—'}
+                                {(() => {
+                                  const list =
+                                    locale === 'hi' && Array.isArray(dish.servers_hi) && dish.servers_hi.length > 0
+                                      ? dish.servers_hi
+                                      : dish.servers;
+                                  return list.length > 0 ? list.join(', ') : '—';
+                                })()}
                               </td>
                             </tr>
                           ))}
@@ -344,16 +354,16 @@ export function InventoryVarianceView() {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-stone-100">
-                            {kotLeakage.raw_materials.map((rm) => (
+                            {kotLeakage.raw_materials.map((rm: any) => (
                               <tr key={rm.item_id} className="hover:bg-stone-50/50">
                                 <td className="py-2 px-3 font-semibold text-stone-900">
-                                  {rm.item_name}
+                                  {(locale === 'hi' && rm.item_name_hi) || rm.item_name}
                                   <span className="ml-1 text-[10px] font-mono text-stone-400">
                                     ({rm.item_code})
                                   </span>
                                 </td>
                                 <td className="py-2 px-3 text-right font-mono font-bold text-rose-700">
-                                  {formatSmartQty(rm.wasted_qty, rm.unit_symbol, locale)}
+                                  {formatSmartQty(rm.wasted_qty, rm.unit_symbol, locale, rm.unit_symbol_hi)}
                                 </td>
                                 <td className="py-2 px-3 text-right font-mono font-bold text-stone-900">
                                   {rm.estimated_cost != null ? formatINR(rm.estimated_cost) : '—'}
@@ -434,7 +444,9 @@ export function InventoryVarianceView() {
                     <tr key={item.item_id} className="hover:bg-stone-50/60 transition-colors">
                       <td className="py-2.5 px-4 font-mono font-medium text-stone-500">{item.item_code}</td>
                       <td className="py-2.5 px-4">
-                        <div className="font-bold text-stone-900">{item.item_name}</div>
+                        <div className="font-bold text-stone-900">
+                          {(locale === 'hi' && item.item_name_hi) || item.item_name}
+                        </div>
                         <span className={`inline-block mt-0.5 text-[10px] px-1.5 py-0.2 rounded font-medium ${
                           item.count_status === 'verified'
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -449,23 +461,25 @@ export function InventoryVarianceView() {
                             : t('inventory.variance.countPendingBadge')}
                         </span>
                       </td>
-                      <td className="py-2.5 px-4 text-stone-500">{item.category_name}</td>
-                      <td className="py-2.5 px-4 text-right font-medium text-stone-700">
-                        {formatSmartQty(item.theoretical_consumption, item.unit_symbol, locale)}
+                      <td className="py-2.5 px-4 text-stone-500">
+                        {(locale === 'hi' && item.category_name_hi) || item.category_name}
                       </td>
                       <td className="py-2.5 px-4 text-right font-medium text-stone-700">
-                        {formatSmartQty(item.actual_consumption, item.unit_symbol, locale)}
+                        {formatSmartQty(item.theoretical_consumption, item.unit_symbol, locale, item.unit_symbol_hi)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-medium text-stone-700">
+                        {formatSmartQty(item.actual_consumption, item.unit_symbol, locale, item.unit_symbol_hi)}
                       </td>
                       <td className={`py-2.5 px-4 text-right font-bold ${
                         item.variance_qty > 0 ? 'text-rose-700' : item.variance_qty < 0 ? 'text-emerald-700' : 'text-stone-500'
                       }`}>
-                        {item.variance_qty > 0 ? '+' : ''}{formatSmartQty(item.variance_qty, item.unit_symbol, locale)}
+                        {item.variance_qty > 0 ? '+' : ''}{formatSmartQty(item.variance_qty, item.unit_symbol, locale, item.unit_symbol_hi)}
                       </td>
                       <td className="py-2.5 px-4 text-right text-stone-600 font-medium">
                         {item.variance_pct > 0 ? '+' : ''}{item.variance_pct.toFixed(1)}%
                       </td>
                       <td className="py-2.5 px-4 text-right text-stone-500 font-mono">
-                        {item.unit_cost != null ? formatSmartRate(item.unit_cost, item.unit_symbol, locale) : '—'}
+                        {item.unit_cost != null ? formatSmartRate(item.unit_cost, item.unit_symbol, locale, { unitSymbolHi: item.unit_symbol_hi }) : '—'}
                       </td>
                       <td className={`py-2.5 px-4 text-right font-bold ${
                         (item.variance_cost || 0) > 0 ? 'text-rose-700' : (item.variance_cost || 0) < 0 ? 'text-emerald-700' : 'text-stone-500'

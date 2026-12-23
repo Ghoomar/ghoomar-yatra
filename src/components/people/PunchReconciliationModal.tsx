@@ -936,7 +936,9 @@ export function PunchReconciliationModal({
               <span>{t('people.attendance.reconcile.title')}</span>
             </h2>
             <p className="text-[11px] text-stone-600 mt-0.5 flex flex-wrap items-center gap-2">
-              <span className="font-bold text-stone-900">{row.name}</span>
+              <span className="font-bold text-stone-900">
+                {locale === 'hi' && (row as any).name_hi ? (row as any).name_hi : row.name}
+              </span>
               {row.petpooja_emp_id && (
                 <span className="font-mono text-stone-500">#{row.petpooja_emp_id}</span>
               )}

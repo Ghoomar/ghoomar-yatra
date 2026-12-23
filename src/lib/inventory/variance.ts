@@ -12,15 +12,20 @@ import {
   isNonFoodOrTestDishName,
   loadCanonicalMenuLookup,
   resolveCanonicalDishName,
+  resolveCanonicalMenuItem,
 } from '@/lib/sales/canonical-menu';
+import { buildPersonHindiLookup, resolveLocalizedPersonName } from '@/lib/i18n/master-data';
+import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 
 export interface CancelledKotDishLeakage {
   raw_item_name: string;
   canonical_item_name: string;
+  canonical_item_name_hi?: string | null;
   cancelled_qty: number;
   menu_value: number;
   kot_count: number;
   servers: string[];
+  servers_hi?: string[];
   is_bom_mapped: boolean;
 }
 
@@ -28,7 +33,9 @@ export interface CancelledKotRawMaterialImpact {
   item_id: string;
   item_code: string;
   item_name: string;
+  item_name_hi?: string | null;
   unit_symbol: string;
+  unit_symbol_hi?: string | null;
   wasted_qty: number;
   estimated_cost?: number;
 }
@@ -46,8 +53,11 @@ export interface VarianceItem {
   item_id: string;
   item_code: string;
   item_name: string;
+  item_name_hi?: string | null;
   unit_symbol: string;
+  unit_symbol_hi?: string | null;
   category_name: string;
+  category_name_hi?: string | null;
   theoretical_consumption: number;
   actual_consumption: number;
   variance_qty: number;
@@ -121,12 +131,21 @@ export async function computeCancelledKotLeakage(
     };
   }
 
-  const menuLookup = existingMenuLookup || (await loadCanonicalMenuLookup(supabase));
+  const [menuLookup, empRes, profileRes] = await Promise.all([
+    existingMenuLookup ? Promise.resolve(existingMenuLookup) : loadCanonicalMenuLookup(supabase),
+    supabase.from('employees').select('name, name_hi'),
+    supabase.from('profiles').select('full_name, name_hi'),
+  ]);
+  const personHiLookup = buildPersonHindiLookup([
+    ...(empRes.data || []),
+    ...(profileRes.data || []),
+  ]);
   const dishAggMap = new Map<
     string,
     {
       raw_item_name: string;
       canonical_item_name: string;
+      canonical_item_name_hi: string | null;
       cancelled_qty: number;
       menu_value: number;
       kots: Set<string>;
@@ -141,8 +160,13 @@ export async function computeCancelledKotLeakage(
   for (const row of cancelledRows) {
     const rawName = String(row.item_name || '').trim();
     if (!rawName || isNonFoodOrTestDishName(rawName, EXCLUDED_NON_RESTAURANT_ITEMS)) continue;
-    const canonicalName = resolveCanonicalDishName(rawName, menuLookup) || rawName;
+    const canonicalItem = resolveCanonicalMenuItem(rawName, menuLookup);
+    const canonicalName = canonicalItem?.name || resolveCanonicalDishName(rawName, menuLookup) || rawName;
     if (isNonFoodOrTestDishName(canonicalName, EXCLUDED_NON_RESTAURANT_ITEMS)) continue;
+    const canonicalNameHi =
+      canonicalItem?.name_hi ||
+      suggestHindiName(canonicalName, 'menu_item').suggestion ||
+      null;
 
     const qty = Math.max(0, Number(row.qty || 0));
     const price = Math.max(0, Number(row.price || 0));
@@ -154,6 +178,7 @@ export async function computeCancelledKotLeakage(
     const existing = dishAggMap.get(dishKey) || {
       raw_item_name: rawName,
       canonical_item_name: canonicalName,
+      canonical_item_name_hi: canonicalNameHi,
       cancelled_qty: 0,
       menu_value: 0,
       kots: new Set<string>(),
@@ -183,15 +208,20 @@ export async function computeCancelledKotLeakage(
   );
 
   const dishes: CancelledKotDishLeakage[] = Array.from(dishAggMap.values())
-    .map((d) => ({
-      raw_item_name: d.raw_item_name,
-      canonical_item_name: d.canonical_item_name,
-      cancelled_qty: round(d.cancelled_qty, 2),
-      menu_value: round(d.menu_value, 2),
-      kot_count: d.kots.size,
-      servers: Array.from(d.servers).sort(),
-      is_bom_mapped: mappedDishNames.has(d.canonical_item_name),
-    }))
+    .map((d) => {
+      const servers = Array.from(d.servers).sort();
+      return {
+        raw_item_name: d.raw_item_name,
+        canonical_item_name: d.canonical_item_name,
+        canonical_item_name_hi: d.canonical_item_name_hi,
+        cancelled_qty: round(d.cancelled_qty, 2),
+        menu_value: round(d.menu_value, 2),
+        kot_count: d.kots.size,
+        servers,
+        servers_hi: servers.map((s) => resolveLocalizedPersonName(s, 'hi', personHiLookup) || s),
+        is_bom_mapped: mappedDishNames.has(d.canonical_item_name),
+      };
+    })
     .sort((a, b) => b.menu_value - a.menu_value || b.cancelled_qty - a.cancelled_qty);
 
   let totalEstimatedBomCost = 0;
@@ -204,11 +234,14 @@ export async function computeCancelledKotLeakage(
     const estCost = round(roundedQty * wac, 2);
     totalEstimatedBomCost += estCost;
 
+    const unitObj = Array.isArray(inv.unit) ? inv.unit[0] : inv.unit;
     const rm: CancelledKotRawMaterialImpact = {
       item_id: inv.id,
       item_code: inv.item_code || '',
       item_name: inv.name,
-      unit_symbol: (Array.isArray(inv.unit) ? inv.unit[0]?.symbol : inv.unit?.symbol) || 'pcs',
+      item_name_hi: inv.name_hi || null,
+      unit_symbol: unitObj?.symbol || 'pcs',
+      unit_symbol_hi: unitObj?.symbol_hi || null,
       wasted_qty: roundedQty,
     };
     if (canViewCosts) {
@@ -475,13 +508,17 @@ export async function calculateInventoryVariance(
     totalVarianceCost += varCost;
 
     const cancelledQty = cancelledLeakage.rawDemands.get(itemId);
+    const unitObj = Array.isArray(inv.unit) ? inv.unit[0] : inv.unit;
+    const catObj = Array.isArray(inv.category) ? inv.category[0] : inv.category;
     const item: VarianceItem = {
       item_id: inv.id,
       item_code: inv.item_code || '',
       item_name: inv.name,
-      unit_symbol: (Array.isArray(inv.unit) ? inv.unit[0]?.symbol : inv.unit?.symbol) || 'pcs',
-      category_name:
-        (Array.isArray(inv.category) ? inv.category[0]?.name : inv.category?.name) || 'Kitchen',
+      item_name_hi: inv.name_hi || null,
+      unit_symbol: unitObj?.symbol || 'pcs',
+      unit_symbol_hi: unitObj?.symbol_hi || null,
+      category_name: catObj?.name || 'Kitchen',
+      category_name_hi: catObj?.name_hi || null,
       theoretical_consumption: theo,
       actual_consumption: act,
       variance_qty: varQty,

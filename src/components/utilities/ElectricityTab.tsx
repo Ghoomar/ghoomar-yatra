@@ -656,9 +656,15 @@ export function ElectricityTab({
 
         {/* Meter Info Pill */}
         <div className="hidden sm:flex items-center gap-2 text-xs text-stone-500 font-medium px-2 py-1 bg-white rounded-xl border border-stone-200">
-          <span className="font-bold text-stone-800">{selectedMeter?.meter_name || 'Main Meter'}</span>
+          <span className="font-bold text-stone-800">
+            {locale === 'hi' && (!selectedMeter?.meter_name || /main\s*electricity\s*meter|main\s*meter/i.test(selectedMeter.meter_name))
+              ? t('finance.utilities.mainMeterName')
+              : (selectedMeter?.meter_name || t('finance.utilities.mainMeterName'))}
+          </span>
           <span>•</span>
-          <span className="font-mono text-stone-600">No: {selectedMeter?.meter_number || 'AL0057395'}</span>
+          <span className="font-mono text-stone-600">
+            {t('finance.utilities.meterNoLabel')} {selectedMeter?.meter_number || 'AL0057395'}
+          </span>
           <span>•</span>
           <span className="font-mono text-amber-700 font-bold">MF: ×{multiplier}</span>
         </div>
@@ -1199,7 +1205,7 @@ export function ElectricityTab({
                   {t('finance.utilities.reconciledBills') || 'Reconciled Bills'}
                 </span>
                 <span className="text-lg sm:text-2xl font-black font-mono text-emerald-700 mt-1 block">
-                  {bills.length} Periods
+                  {t('finance.utilities.periodsCount', { count: bills.length })}
                 </span>
               </div>
               <button
@@ -1208,7 +1214,7 @@ export function ElectricityTab({
                 className="px-3 py-1.5 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>{showAddBill ? 'Cancel' : (t('finance.utilities.reconcileBill') || 'Reconcile Bill')}</span>
+                <span>{showAddBill ? t('finance.utilities.cancelBtn') : (t('finance.utilities.reconcileBill') || 'Reconcile Bill')}</span>
               </button>
             </div>
           </div>
@@ -1224,7 +1230,7 @@ export function ElectricityTab({
                   </h3>
                 </div>
                 <span className="text-xs text-stone-500 font-mono">
-                  Meter: {selectedMeter?.meter_number || 'AL0057395'}
+                  {t('finance.utilities.meter')}: {selectedMeter?.meter_number || 'AL0057395'}
                 </span>
               </div>
 
@@ -1258,7 +1264,7 @@ export function ElectricityTab({
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-stone-700 mb-1">
-                      Period Start <span className="text-rose-500">*</span>
+                      {t('finance.utilities.periodStart')} <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="date"
@@ -1404,7 +1410,7 @@ export function ElectricityTab({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                        Arrears / Previous Dues (₹)
+                        {t('finance.utilities.arrearsCharges')} (₹)
                       </label>
                       <input
                         type="number"
@@ -1422,19 +1428,19 @@ export function ElectricityTab({
                 {/* Live Real-time Derivation Strip */}
                 <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div>
-                    <span className="text-[10px] text-stone-500 font-semibold block">Operational Cost (P&L)</span>
+                    <span className="text-[10px] text-stone-500 font-semibold block">{t('finance.utilities.operationalBillCost')}</span>
                     <span className="font-mono font-black text-amber-800 text-sm">{formatINR(derivedOperationalCost)}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-stone-500 font-semibold block">Effective Rate (₹/kVAh)</span>
+                    <span className="text-[10px] text-stone-500 font-semibold block">{t('finance.utilities.effectiveRate')} (₹/kVAh)</span>
                     <span className="font-mono font-black text-stone-900 text-sm">₹{derivedEffectiveRate.toFixed(4)}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-stone-500 font-semibold block">Current Bill Amount</span>
+                    <span className="text-[10px] text-stone-500 font-semibold block">{t('finance.utilities.currentBillAmount')}</span>
                     <span className="font-mono font-bold text-stone-900 text-sm">{formatINR(derivedBillAmount)}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-stone-500 font-semibold block">Final Payable Amount</span>
+                    <span className="text-[10px] text-stone-500 font-semibold block">{t('finance.utilities.finalPayableAmount')}</span>
                     <span className="font-mono font-bold text-stone-900 text-sm">{formatINR(derivedPayableAmount)}</span>
                   </div>
                 </div>
@@ -1445,7 +1451,7 @@ export function ElectricityTab({
                     type="text"
                     value={billNotes}
                     onChange={(e) => setBillNotes(e.target.value)}
-                    placeholder="Notes, receipt numbers, cheque details..."
+                    placeholder={t('finance.utilities.notesDetailsPlaceholder')}
                     className="w-full h-9 rounded-xl border border-stone-300 px-2.5 text-xs text-stone-900 bg-white"
                   />
                 </div>
@@ -1456,7 +1462,7 @@ export function ElectricityTab({
                     onClick={() => setShowAddBill(false)}
                     className="px-4 py-2 rounded-xl text-xs font-bold text-stone-600 bg-stone-100 hover:bg-stone-200 transition-colors cursor-pointer"
                   >
-                    Cancel
+                    {t('finance.utilities.cancelBtn')}
                   </button>
                   <button
                     type="submit"
@@ -1488,11 +1494,11 @@ export function ElectricityTab({
                   {t('finance.utilities.billReconciliation') || 'Monthly UPPCL Bill Reconciliation Ledger'}
                 </h3>
                 <p className="text-[11px] text-stone-400">
-                  Official utility bills reconciled with proportional daily ledger consumption
+                  {t('finance.utilities.billsSubtitle')}
                 </p>
               </div>
               <Badge variant="success" className="text-[10px]">
-                {bills.length} Verified
+                {t('finance.utilities.billsVerifiedCount', { count: bills.length })}
               </Badge>
             </div>
 
@@ -1506,15 +1512,15 @@ export function ElectricityTab({
                     <th className="py-2.5 px-3 text-right">{t('finance.utilities.operationalBillCost') || 'Operational Cost'}</th>
                     <th className="py-2.5 px-3 text-right">{t('finance.utilities.effectiveRate') || 'Effective Rate'}</th>
                     <th className="py-2.5 px-3 text-right">{t('finance.utilities.variance') || 'Est. Variance'}</th>
-                    <th className="py-2.5 px-3 text-center">Status</th>
-                    <th className="py-2.5 px-3 text-center">Breakdown</th>
+                    <th className="py-2.5 px-3 text-center">{t('finance.utilities.statusCol')}</th>
+                    <th className="py-2.5 px-3 text-center">{t('finance.utilities.breakdownCol')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {loadingBills ? (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-stone-400">
-                        Loading bills...
+                        {t('finance.utilities.loadingBills')}
                       </td>
                     </tr>
                   ) : bills.length === 0 ? (
@@ -1548,7 +1554,17 @@ export function ElectricityTab({
                             className="hover:bg-stone-50/80 transition-colors"
                           >
                             <td className="py-3 px-3 font-bold text-stone-900 font-mono">
-                              {b.bill_month}
+                              {(() => {
+                                if (locale !== 'hi') return b.bill_month;
+                                const m = /^([A-Za-z]{3})[-\s]?(\d{4})$/.exec(String(b.bill_month || '').trim());
+                                if (!m) return b.bill_month;
+                                const map: Record<string, string> = {
+                                  jan: 'जन', feb: 'फ़र', mar: 'मार्च', apr: 'अप्रैल',
+                                  may: 'मई', jun: 'जून', jul: 'जुलाई', aug: 'अग',
+                                  sep: 'सितं', oct: 'अक्टू', nov: 'नवं', dec: 'दिसं',
+                                };
+                                return `${map[m[1].toLowerCase()] || m[1]} ${m[2]}`;
+                              })()}
                             </td>
                             <td className="py-3 px-3 text-stone-600 font-medium">
                               {new Date(b.billing_period_start).toLocaleDateString(locale === 'hi' ? 'hi-IN' : 'en-IN', {
@@ -1586,7 +1602,13 @@ export function ElectricityTab({
                             </td>
                             <td className="py-3 px-3 text-center">
                               <Badge variant="success" className="text-[10px]">
-                                {b.status}
+                                {String(b.status || '').toUpperCase() === 'RECONCILED'
+                                  ? t('finance.utilities.statusReconciled')
+                                  : String(b.status || '').toUpperCase() === 'DRAFT'
+                                  ? t('finance.utilities.statusDraft')
+                                  : String(b.status || '').toUpperCase() === 'DISPUTED'
+                                  ? t('finance.utilities.statusDisputed')
+                                  : b.status}
                               </Badge>
                             </td>
                             <td className="py-3 px-3 text-center">
@@ -1633,7 +1655,7 @@ export function ElectricityTab({
                                 </div>
                                 {b.notes && (
                                   <div className="mt-2 text-[11px] text-stone-500 italic">
-                                    Note: {b.notes}
+                                    {t('finance.utilities.notePrefix')} {b.notes}
                                   </div>
                                 )}
                               </td>

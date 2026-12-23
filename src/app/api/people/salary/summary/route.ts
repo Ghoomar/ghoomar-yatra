@@ -169,7 +169,7 @@ export async function GET(request: NextRequest) {
         admin
           .from('employees')
           .select(
-            'id, petpooja_emp_id, employee_code, name, designation, employment_status, leaving_date, monthly_salary, is_attendance_exempt, is_contractor_aggregate, department:departments(name, name_hi), team:teams(name, name_hi), role:employee_roles(name, name_hi)'
+            'id, petpooja_emp_id, employee_code, name, name_hi, designation, employment_status, leaving_date, monthly_salary, is_attendance_exempt, is_contractor_aggregate, department:departments(name, name_hi), team:teams(name, name_hi), role:employee_roles(name, name_hi)'
           )
           .order('id', { ascending: true })
       ),
@@ -224,6 +224,7 @@ export async function GET(request: NextRequest) {
       {
         employee_id: string;
         name: string;
+        name_hi: string | null;
         employee_name: string;
         employee_code: string | null;
         petpooja_emp_id: number | null;
@@ -277,6 +278,7 @@ export async function GET(request: NextRequest) {
         entry = {
           employee_id: row.employee_id,
           name: row.employee_name || emp?.name || 'Unknown',
+          name_hi: emp?.name_hi || null,
           employee_name: row.employee_name || emp?.name || 'Unknown',
           employee_code: row.employee_code || emp?.employee_code || null,
           petpooja_emp_id: emp?.petpooja_emp_id ?? null,

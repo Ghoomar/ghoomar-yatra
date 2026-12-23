@@ -282,6 +282,7 @@ async function handleMonthlyAttendanceGet(
       petpooja_emp_id: emp.petpooja_emp_id ?? null,
       employee_code: emp.employee_code ?? null,
       name: emp.name,
+      name_hi: emp.name_hi || null,
       employment_status: emp.employment_status || 'Active',
       department_id: emp.department_id ?? null,
       department_name: deptObj?.name || null,

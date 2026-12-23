@@ -784,7 +784,7 @@ export default function VendorDetailPage({
     return (
       <div className="py-20 text-center text-xs text-stone-500 flex items-center justify-center gap-2">
         <RefreshCw className="h-5 w-5 animate-spin text-amber-600" />
-        Loading vendor details...
+        {locale === 'hi' ? 'वेंडर विवरण लोड हो रहा है...' : 'Loading vendor details...'}
       </div>
     );
   }
@@ -826,7 +826,7 @@ export default function VendorDetailPage({
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-stone-900 flex items-center gap-2 break-words">
               <Building2 className="h-5 w-5 sm:h-6 sm:w-6 text-amber-600 shrink-0" />
-              <span>{vendor.name}</span>
+              <span>{getLocalizedMasterName(vendor as any, locale) || vendor.name}</span>
             </h1>
             <span className="font-mono text-xs px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-bold shrink-0">
               {vendor.vendor_code || 'VEND'}
@@ -1191,7 +1191,7 @@ export default function VendorDetailPage({
           <CardContent className="p-0 sm:p-6 sm:pt-0 overflow-hidden">
             {purchases.length === 0 ? (
               <div className="py-12 px-4 text-center text-stone-400 text-xs">
-                No purchase invoices recorded yet for this vendor.
+                {locale === 'hi' ? 'इस वेंडर का अभी कोई खरीद बिल नहीं है।' : 'No purchase invoices recorded yet for this vendor.'}
               </div>
             ) : (
               <div className="overflow-x-auto w-full max-w-full">
@@ -1419,7 +1419,7 @@ export default function VendorDetailPage({
           <CardContent className="p-0 sm:p-6 sm:pt-0 overflow-hidden">
             {payments.length === 0 ? (
               <div className="py-12 px-4 text-center text-stone-400 text-xs">
-                No payments have been recorded yet for this vendor.
+                {locale === 'hi' ? 'इस वेंडर को अभी कोई भुगतान दर्ज नहीं हुआ।' : 'No payments have been recorded yet for this vendor.'}
               </div>
             ) : (
               <div className="overflow-x-auto w-full max-w-full">
@@ -1598,8 +1598,8 @@ export default function VendorDetailPage({
                       <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.bills.table.code')}</th>
                       <th className="py-2.5 px-3 min-w-[140px]">{t('purchases.bills.items')}</th>
                       <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.vendors.table.categories')}</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Unit</th>
-                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Last Rate</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">{locale === 'hi' ? 'यूनिट' : 'Unit'}</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">{locale === 'hi' ? 'पिछला रेट' : 'Last Rate'}</th>
                       <th className="py-2.5 px-3 whitespace-nowrap">{t('purchases.bills.table.date')}</th>
                       <th className="py-2.5 px-3 text-center whitespace-nowrap">{t('purchases.bills.table.status')}</th>
                     </tr>

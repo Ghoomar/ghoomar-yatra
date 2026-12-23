@@ -15,7 +15,39 @@ const DISPLAY_UNIT_LABELS: Record<string, { en: string; hi: string }> = {
   ml: { en: 'ml', hi: 'मिली' },
   l: { en: 'L', hi: 'ली' },
   pcs: { en: 'pcs', hi: 'पीस' },
+  pkt: { en: 'pkt', hi: 'पैकेट' },
+  btl: { en: 'btl', hi: 'बोतल' },
+  dozen: { en: 'dozen', hi: 'दर्जन' },
+  box: { en: 'box', hi: 'बॉक्स' },
+  tin: { en: 'tin', hi: 'टिन' },
+  can: { en: 'can', hi: 'कैन' },
+  bag: { en: 'bag', hi: 'बोरी' },
+  jar: { en: 'jar', hi: 'जार' },
+  carton: { en: 'carton', hi: 'कार्टन' },
+  crate: { en: 'crate', hi: 'क्रेट' },
+  portion: { en: 'portion', hi: 'पोर्शन' },
+  unit: { en: 'unit', hi: 'यूनिट' },
 };
+
+/**
+ * Presentation-only unit label localizer for raw unit strings (e.g. "g", "kg", "pkt", "pcs").
+ */
+export function formatUnitLabel(
+  unitSymbol: string | null | undefined,
+  locale: 'en' | 'hi' = 'en',
+  unitSymbolHi?: string | null
+): string {
+  const raw = (unitSymbol || '').trim();
+  if (!raw) return '';
+  if (locale === 'hi') {
+    if (unitSymbolHi && unitSymbolHi.trim()) return unitSymbolHi.trim();
+    const norm = normalizeUnit(raw);
+    const lower = raw.toLowerCase();
+    return DISPLAY_UNIT_LABELS[norm]?.hi || DISPLAY_UNIT_LABELS[lower]?.hi || raw;
+  }
+  const norm = normalizeUnit(raw);
+  return DISPLAY_UNIT_LABELS[norm]?.en || raw;
+}
 
 const qtyFormatter = new Intl.NumberFormat('en-IN', {
   minimumFractionDigits: 0,

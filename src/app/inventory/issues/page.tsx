@@ -131,7 +131,7 @@ export default function StoreIssuesPage() {
         supabase.from('departments').select('*').eq('is_active', true).order('name'),
         supabase.from('teams').select('*, department:departments(id, name, name_hi)').eq('is_active', true).order('name'),
         supabase.from('employees')
-          .select('id, name, employee_code, employment_status, department_id, team_id, department:departments(id, name, name_hi), team:teams(id, name, name_hi), role:employee_roles(id, name, name_hi)')
+          .select('id, name, name_hi, employee_code, employment_status, department_id, team_id, department:departments(id, name, name_hi), team:teams(id, name, name_hi), role:employee_roles(id, name, name_hi)')
           .eq('employment_status', 'Active')
           .order('name'),
         supabase.from('profiles').select('id, full_name, email'),
@@ -988,7 +988,7 @@ export default function StoreIssuesPage() {
                         options={filteredEmployees}
                         value={employeeId}
                         onChange={(val) => handleStaffSelect(val)}
-                        labelKey={(emp) => emp.name}
+                        labelKey={(emp) => getLocalizedMasterName(emp, locale) || emp.name}
                         secondaryLabelKey={(emp) => {
                           const roleStr = getLocalizedMasterName(emp.role, locale) || emp.role?.name || '';
                           const deptStr = getLocalizedMasterName(emp.department, locale) || emp.department?.name || '';
@@ -1003,7 +1003,9 @@ export default function StoreIssuesPage() {
                           const deptStr = getLocalizedMasterName(emp.department, locale) || emp.department?.name || '';
                           return (
                             <div className="w-full">
-                              <div className="font-semibold text-stone-900">{emp.name}</div>
+                              <div className="font-semibold text-stone-900">
+                                {getLocalizedMasterName(emp, locale) || emp.name}
+                              </div>
                               <div className="text-[11px] text-stone-500">
                                 {roleStr} {deptStr ? `• ${deptStr}` : ''}
                               </div>

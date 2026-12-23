@@ -7,6 +7,7 @@ import { getOrderBusinessUnit } from '@/lib/sales/business-units';
 import { BillIndicators } from '@/lib/types/sales';
 import { loadCanonicalMenuLookup, resolveCanonicalMenuItem } from '@/lib/sales/canonical-menu';
 import { buildPersonHindiLookup, resolveLocalizedPersonName } from '@/lib/i18n/master-data';
+import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 
 export interface CrossReportInsightsResponse {
   success: true;
@@ -274,7 +275,11 @@ export async function getCrossReportInsights(
   ]);
   const resolveDishHi = (rawName: string | null | undefined): string | null => {
     if (!rawName) return null;
-    return resolveCanonicalMenuItem(rawName, canonicalLookup)?.name_hi || null;
+    return (
+      resolveCanonicalMenuItem(rawName, canonicalLookup)?.name_hi ||
+      suggestHindiName(rawName, 'menu_item').suggestion ||
+      null
+    );
   };
   const resolvePersonHi = (rawName: string | null | undefined): string | null => {
     if (!rawName) return null;

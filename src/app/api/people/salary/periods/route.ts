@@ -35,35 +35,48 @@ export async function GET(request: NextRequest) {
     const salaryMonth =
       rawSalaryMonth || (!employeeId ? getTodayBusinessDate().slice(0, 7) : null);
 
-    const data = await fetchAllRows<any>(() => {
-      let query = admin
-        .from('employee_salary_summary')
-        .select('*')
-        .or('is_attendance_exempt.eq.false,is_contractor_aggregate.eq.true');
+    const [data, empHiRows] = await Promise.all([
+      fetchAllRows<any>(() => {
+        let query = admin
+          .from('employee_salary_summary')
+          .select('*')
+          .or('is_attendance_exempt.eq.false,is_contractor_aggregate.eq.true');
 
-      if (salaryMonth) {
-        query = query
-          .eq('salary_month', salaryMonth)
-          .order('employee_name', { ascending: true })
-          .order('period_id', { ascending: true });
-      } else {
-        query = query
-          .order('salary_month', { ascending: false })
-          .order('employee_name', { ascending: true })
-          .order('period_id', { ascending: true });
-      }
+        if (salaryMonth) {
+          query = query
+            .eq('salary_month', salaryMonth)
+            .order('employee_name', { ascending: true })
+            .order('period_id', { ascending: true });
+        } else {
+          query = query
+            .order('salary_month', { ascending: false })
+            .order('employee_name', { ascending: true })
+            .order('period_id', { ascending: true });
+        }
 
-      if (employeeId) {
-        query = query.eq('employee_id', employeeId);
-      }
+        if (employeeId) {
+          query = query.eq('employee_id', employeeId);
+        }
 
-      return query;
-    });
+        return query;
+      }),
+      fetchAllRows<{ id: string; name_hi: string | null }>(() =>
+        admin.from('employees').select('id, name_hi').order('id', { ascending: true })
+      ),
+    ]);
+
+    const empNameHiMap = new Map<string, string>();
+    for (const e of empHiRows || []) {
+      if (e.id && e.name_hi) empNameHiMap.set(e.id, e.name_hi);
+    }
 
     const summaryRows = (data || []).map((r: any) => {
       const pendingBal = Number(r.pending_balance ?? r.pending_salary_balance ?? 0);
+      const nameHi = empNameHiMap.get(r.employee_id) || null;
       return {
         ...r,
+        name_hi: nameHi,
+        employee_name_hi: nameHi,
         paid_amount: Number(r.paid_amount ?? r.total_salary_given ?? 0),
         pending_balance: pendingBal,
         pending_clearance: r.employment_status !== 'Active' && pendingBal > 0,

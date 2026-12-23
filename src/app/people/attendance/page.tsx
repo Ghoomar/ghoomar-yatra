@@ -60,6 +60,7 @@ import {
 import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 
 interface AttendanceReviewRow extends AttendanceRowForOverride {
+  name_hi?: string | null;
   department?: any;
   role?: any;
   designation?: string | null;
@@ -718,6 +719,7 @@ export default function BiometricAttendancePage() {
       if (!q) return true;
       return (
         emp.name.toLowerCase().includes(q) ||
+        (emp.name_hi || '').toLowerCase().includes(q) ||
         (emp.department_name || '').toLowerCase().includes(q) ||
         (emp.department_name_hi || '').toLowerCase().includes(q) ||
         (emp.role_name || '').toLowerCase().includes(q) ||
@@ -740,6 +742,7 @@ export default function BiometricAttendancePage() {
         petpooja_emp_id: emp.petpooja_emp_id,
         employee_code: emp.employee_code,
         name: emp.name,
+        name_hi: emp.name_hi || null,
         status: cell?.status && cell.status !== 'Unmarked' ? cell.status : 'Absent',
         shift_multiplier: cell?.shift_multiplier ?? 0,
         punch_in: cell?.punch_in || null,
@@ -1348,7 +1351,7 @@ export default function BiometricAttendancePage() {
                                   <td className="sticky left-0 z-10 bg-white group-hover:bg-stone-50 py-2 px-2.5 border-r border-stone-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] max-w-[260px]">
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <span className="font-semibold text-stone-900">
-                                        {r.name}
+                                        {getLocalizedMasterName(r as any, locale) || r.name}
                                       </span>
                                       {r.petpooja_emp_id && (
                                         <span className="font-mono text-[10px] text-stone-400 font-semibold">
@@ -1571,7 +1574,7 @@ export default function BiometricAttendancePage() {
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-xs font-bold text-stone-900">
-                                    {r.name}
+                                    {getLocalizedMasterName(r as any, locale) || r.name}
                                   </span>
                                   {r.petpooja_emp_id && (
                                     <span className="font-mono text-[10px] text-stone-400">

@@ -12,6 +12,7 @@ import {
 import { menuSalesCostChannel, parseMenuSalesChannel } from '@/lib/sales/menu-channels';
 import { calculateSalesWeightedVariantCost } from '@/lib/sops/costing/channel-mix';
 import type { CostCalculationResult, ServiceChannel, YatraComboThali } from '@/lib/sops/costing/types';
+import { suggestHindiName } from '@/lib/i18n/suggest-hindi';
 
 const COMBO_SELECT = `
   *,
@@ -149,7 +150,7 @@ export async function GET(request: NextRequest) {
 
     // Sales aggregation, menu data, and WAC resolution are independent database reads.
     // Start them together so the sales scan does not wait for recipe calculations.
-    const [menuRes, variantRes, recipeRes, comboRes, salesRes, groupWacMap] = await Promise.all([
+    const [menuRes, variantRes, recipeRes, comboRes, salesRes, groupWacMap, parentCatRes, catRes] = await Promise.all([
       admin
         .from('pos_menu_items')
         .select('*')
@@ -177,6 +178,8 @@ export async function GET(request: NextRequest) {
         p_channel: channel,
       }),
       resolveAllGroupWacs(admin),
+      admin.from('pos_parent_categories').select('name, name_hi'),
+      admin.from('pos_categories').select('name, name_hi'),
     ]);
 
     if (menuRes.error) throw menuRes.error;
@@ -184,6 +187,35 @@ export async function GET(request: NextRequest) {
     if (recipeRes.error) throw recipeRes.error;
     if (comboRes.error) throw comboRes.error;
     if (salesRes.error) throw salesRes.error;
+
+    const parentCatHiMap = new Map<string, string>();
+    for (const pc of parentCatRes.data || []) {
+      if (pc.name && pc.name_hi) parentCatHiMap.set(String(pc.name).trim().toLowerCase(), String(pc.name_hi));
+    }
+    const catHiMap = new Map<string, string>();
+    for (const c of catRes.data || []) {
+      if (c.name && c.name_hi) catHiMap.set(String(c.name).trim().toLowerCase(), String(c.name_hi));
+    }
+    const recipeById = new Map<string, any>();
+    for (const r of recipeRes.data || []) {
+      if (r.id) recipeById.set(r.id, r);
+    }
+    const resolveVariantNameHi = (v: any): string | null => {
+      if (!v) return null;
+      const raw = String(v.variant_name || '').trim();
+      const linkedRecipe = v.recipe_id ? recipeById.get(v.recipe_id) : null;
+      if (raw.toLowerCase() === 'standard') return 'स्टैंडर्ड';
+      const comboMatch = /^combo\s*\((\d+)\s*items?\)$/i.exec(raw);
+      if (comboMatch) return `कॉम्बो (${comboMatch[1]} आइटम)`;
+      if (linkedRecipe?.name_hi && (!raw || raw.toLowerCase() === String(linkedRecipe.name || '').trim().toLowerCase())) {
+        return linkedRecipe.name_hi;
+      }
+      if (v.variant_name_hi) return v.variant_name_hi;
+      if (raw) {
+        return suggestHindiName(raw, 'menu_item').suggestion || linkedRecipe?.name_hi || null;
+      }
+      return linkedRecipe?.name_hi || null;
+    };
 
     // 2. Resolve WAC and DAG calculations + combos
     const recipeCalcs = calculateAllRecipes(recipeRes.data || [], groupWacMap);
@@ -251,14 +283,21 @@ export async function GET(request: NextRequest) {
             vCalc = calculateVariantCost(variantWithMenuItem, rCalc, costingChannel);
           }
         }
+        const linkedRecipe = v.recipe_id ? recipeById.get(v.recipe_id) : null;
+        const variantHiMeta = {
+          variant_name_hi: resolveVariantNameHi(v),
+          recipe_name: linkedRecipe?.name || null,
+          recipe_name_hi: linkedRecipe?.name_hi || null,
+        };
         if (defaultVariant && v.id === defaultVariant.id) {
-          defaultVariantCalc = vCalc;
+          defaultVariantCalc = vCalc ? { ...vCalc, ...variantHiMeta } : { ...v, ...variantHiMeta };
         }
 
         if (!caller.hasCostAccess) {
           const base = vCalc || v;
           return {
             ...base,
+            ...variantHiMeta,
             food_cost: null,
             food_cost_pct: null,
             margin_amount: null,
@@ -273,15 +312,17 @@ export async function GET(request: NextRequest) {
             packaging_cost_takeaway: null,
           };
         }
-        return vCalc || v;
+        return vCalc ? { ...vCalc, ...variantHiMeta } : { ...v, ...variantHiMeta };
       });
 
       // If item is a combo or has no variant but matches a combo calculation, synthesize variant calculation
       const matchedCombo = comboMap.get(item.id) || comboMap.get(item.name?.trim().toLowerCase());
       if (!defaultVariantCalc && matchedCombo) {
+        const compCount = matchedCombo.components?.length || 0;
         defaultVariantCalc = {
           id: `combo_${matchedCombo.id}`,
-          variant_name: `Combo (${matchedCombo.components?.length || 0} items)`,
+          variant_name: `Combo (${compCount} items)`,
+          variant_name_hi: `कॉम्बो (${compCount} आइटम)`,
           selling_price: matchedCombo.selling_price ?? Number(item.price) ?? 0,
           food_cost: matchedCombo.food_cost ?? null,
           food_cost_pct: matchedCombo.food_cost_pct ?? null,
@@ -315,8 +356,12 @@ export async function GET(request: NextRequest) {
     // 7. Merge matrix properties onto items
     const enrichedItems = preprocessedItems.map(({ item, enrichedVariants, defaultVariantCalc, sales }) => {
       const m = matrixMap.get(item.id);
+      const pKey = String(item.parent_category || '').trim().toLowerCase();
+      const cKey = String(item.category || '').trim().toLowerCase();
       return {
         ...item,
+        parent_category_hi: item.parent_category_hi || parentCatHiMap.get(pKey) || null,
+        category_hi: item.category_hi || catHiMap.get(cKey) || null,
         variants: enrichedVariants,
         defaultVariant: caller.hasCostAccess
           ? defaultVariantCalc

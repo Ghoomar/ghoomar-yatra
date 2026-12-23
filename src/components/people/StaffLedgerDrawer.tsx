@@ -476,7 +476,7 @@ export function StaffLedgerDrawer({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <h2 id="staff-ledger-title" className="text-base font-bold text-stone-900 truncate">
-                  {employee?.name || t('people.drawer.staffMemberFallback')}
+                  {getLocalizedMasterName(employee, locale) || employee?.name || t('people.drawer.staffMemberFallback')}
                 </h2>
                 {employee?.employee_code && (
                   <span className="font-mono text-xs font-bold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded">
@@ -1346,7 +1346,9 @@ export function StaffLedgerDrawer({
                 <h3 className="text-base font-bold text-stone-900">
                   {t('people.financials.fifoModal.title')}
                 </h3>
-                <p className="text-xs text-stone-500">{employee?.name}</p>
+                <p className="text-xs text-stone-500">
+                  {getLocalizedMasterName(employee, locale) || employee?.name}
+                </p>
               </div>
               <button
                 type="button"

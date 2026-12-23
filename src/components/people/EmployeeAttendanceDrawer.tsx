@@ -16,6 +16,7 @@ import {
   CalendarDays,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
+import { getLocalizedMasterName } from '@/lib/i18n/master-data';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 import { formatShortCalendarDate } from '@/lib/sales/petpooja-completeness';
 import {
@@ -149,7 +150,7 @@ export function EmployeeAttendanceDrawer({
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label={t('people.attendance.drawer.ariaLabel', { name: employee.name })}
+        aria-label={t('people.attendance.drawer.ariaLabel', { name: getLocalizedMasterName(employee, locale) || employee.name })}
         className="relative z-10 w-full sm:max-w-xl bg-[#FAF7F2] h-full flex flex-col shadow-2xl border-l border-stone-200"
       >
         {/* Header */}
@@ -158,7 +159,7 @@ export function EmployeeAttendanceDrawer({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <h2 className="text-base sm:text-lg font-bold text-stone-900 truncate">
-                  {employee.name}
+                  {getLocalizedMasterName(employee, locale) || employee.name}
                 </h2>
                 {employee.petpooja_emp_id && (
                   <span className="font-mono text-[11px] font-semibold text-stone-500">

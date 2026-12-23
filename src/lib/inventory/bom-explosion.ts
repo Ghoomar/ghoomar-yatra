@@ -146,12 +146,12 @@ export async function explodeDishDemandsToRawMaterials(
     supabase
       .from('inventory_items')
       .select(`
-        id, item_code, name, brand_name, group_id, category_id, current_stock,
+        id, item_code, name, name_hi, brand_name, group_id, category_id, current_stock,
         preferred_stock, minimum_stock, max_stock_level, current_weighted_average_cost,
         is_costed, is_active, conversion_factor,
-        unit:units!inventory_items_unit_id_fkey(symbol),
-        secondary_unit:units!inventory_items_secondary_unit_id_fkey(symbol),
-        category:inventory_categories!inventory_items_category_id_fkey(name)
+        unit:units!inventory_items_unit_id_fkey(symbol, symbol_hi),
+        secondary_unit:units!inventory_items_secondary_unit_id_fkey(symbol, symbol_hi),
+        category:inventory_categories!inventory_items_category_id_fkey(name, name_hi)
       `)
       .eq('is_active', true),
   ]);

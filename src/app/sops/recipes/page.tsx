@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
+import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { formatUnitLabel } from '@/lib/units/display-format';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canViewCosting } from '@/lib/rbac';
 import { formatINR } from '@/lib/utils';
@@ -666,8 +668,8 @@ function RecipesContent() {
 
                     const unitLabel =
                       r.category === 'PREPARATION' || r.category === 'COMBO_PORTION' || r.category === 'BULK_CATERING'
-                        ? `/${r.batch_yield_unit || 'unit'}`
-                        : `/${r.portion_size_unit || 'portion'}`;
+                        ? `/${formatUnitLabel(r.batch_yield_unit || 'unit', locale)}`
+                        : `/${formatUnitLabel(r.portion_size_unit || 'portion', locale)}`;
 
                     return (
                       <tr
@@ -682,11 +684,13 @@ function RecipesContent() {
                       >
                         <td className="py-3.5 px-4">
                           <div className="font-medium text-stone-900 group-hover:text-amber-700 transition-colors">
-                            {r.name}
+                            {getLocalizedMasterName(r, locale) || r.name}
                           </div>
-                          {r.name_hi && (
+                          {locale === 'hi' && r.name_hi && r.name !== r.name_hi ? (
+                            <div className="text-[11px] text-stone-400 font-sans">{r.name}</div>
+                          ) : locale !== 'hi' && r.name_hi ? (
                             <div className="text-xs text-stone-500 font-sans">{r.name_hi}</div>
-                          )}
+                          ) : null}
                         </td>
 
                         <td className="py-3.5 px-4">
@@ -696,7 +700,7 @@ function RecipesContent() {
                         <td className="py-3.5 px-4 font-mono text-xs text-stone-700">
                           {r.batch_yield_quantity != null ? (
                             <span>
-                              {Number(r.batch_yield_quantity)} {r.batch_yield_unit}
+                              {Number(r.batch_yield_quantity)} {formatUnitLabel(r.batch_yield_unit, locale)}
                             </span>
                           ) : (
                             <span className="text-stone-400">—</span>
@@ -706,7 +710,7 @@ function RecipesContent() {
                         <td className="py-3.5 px-4 font-mono text-xs text-stone-700">
                           {r.portion_size_quantity != null ? (
                             <span>
-                              {Number(r.portion_size_quantity)} {r.portion_size_unit}
+                              {Number(r.portion_size_quantity)} {formatUnitLabel(r.portion_size_unit, locale)}
                             </span>
                           ) : (
                             <span className="text-stone-400">—</span>

@@ -20,6 +20,8 @@ import {
   getItemPurchaseUnits,
   getStandardConversionFactor,
   getUnitDimensionSimple,
+  localizePackContainerLabel,
+  localizePackagingText,
   resolveConversionFactorToBase,
   resolvePurchaseUnitSelection,
   type CustomUnitConversionRow,
@@ -2073,7 +2075,7 @@ export function PurchaseModal({
                         const activeUnitLabel = line.unit_selection_pending
                           ? t('purchases.bills.selectUnitShort')
                           : line.use_pack
-                          ? line.pack_unit
+                          ? localizePackagingText(line.pack_unit, locale)
                           : line.base_unit_symbol;
                         const prevRateStr =
                           prevRateDisp !== undefined && prevRateDisp > 0
@@ -2354,7 +2356,7 @@ export function PurchaseModal({
                     const activeUnitLabel = line.unit_selection_pending
                       ? t('purchases.bills.selectUnitShort')
                       : line.use_pack
-                      ? line.pack_unit
+                      ? localizePackagingText(line.pack_unit, locale)
                       : line.base_unit_symbol;
                     const prevRateStr =
                       prevRateDisp !== undefined && prevRateDisp > 0
@@ -3196,7 +3198,7 @@ export function PurchaseModal({
                                 : 'bg-stone-50 text-stone-700 border-stone-300 hover:bg-amber-50'
                             }`}
                           >
-                            {preset}
+                            {localizePackContainerLabel(preset, locale)}
                           </button>
                         ))}
                         <button
@@ -3222,7 +3224,7 @@ export function PurchaseModal({
                           type="text"
                           value={pkgCustomLabel}
                           onChange={(e) => setPkgCustomLabel(e.target.value)}
-                          placeholder="e.g. Drum, Tub, Pouch"
+                          placeholder={locale === 'hi' ? 'जैसे ड्रम, टब, पाउच' : 'e.g. Drum, Tub, Pouch'}
                           className="w-full rounded-lg border border-stone-300 p-2 text-xs"
                           autoFocus
                         />
@@ -3264,7 +3266,7 @@ export function PurchaseModal({
                             min="0.0001"
                             value={pkgUnitsPerParent}
                             onChange={(e) => setPkgUnitsPerParent(e.target.value)}
-                            placeholder="e.g. 12"
+                            placeholder={locale === 'hi' ? 'जैसे 12' : 'e.g. 12'}
                             className="w-full rounded-lg border border-stone-300 p-2 text-xs font-mono"
                           />
                         </div>
@@ -3280,7 +3282,7 @@ export function PurchaseModal({
                             placeholder={t('inventory.modal.selectParentPack')}
                             options={activePacksForNest.map((p) => ({
                               value: p.id,
-                              label: formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSym, locale, activeLine?.base_unit_symbol),
+                              label: formatPackagingOptionLabel(p.pack_unit_name, Number(p.pack_size_in_base_units), baseSym, locale),
                             }))}
                           />
                         </div>
@@ -3290,7 +3292,10 @@ export function PurchaseModal({
                         <div className="grid grid-cols-12 gap-2 items-end">
                           <div className="col-span-7">
                             <label className="block font-semibold text-stone-700 mb-1">
-                              1 {pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel || 'Unit' : pkgLabelPreset} {t('inventory.modal.containsLabel')}
+                              1 {pkgLabelPreset === 'CUSTOM'
+                                ? (pkgCustomLabel ? localizePackagingText(pkgCustomLabel, locale) : (locale === 'hi' ? 'यूनिट' : 'Unit'))
+                                : localizePackContainerLabel(pkgLabelPreset, locale)}{' '}
+                              {t('inventory.modal.containsLabel')}
                             </label>
                             <input
                               type="number"
@@ -3298,7 +3303,7 @@ export function PurchaseModal({
                               min="0.0001"
                               value={pkgDirectSize}
                               onChange={(e) => setPkgDirectSize(e.target.value)}
-                              placeholder="e.g. 15"
+                              placeholder={locale === 'hi' ? 'जैसे 15' : 'e.g. 15'}
                               className="w-full rounded-lg border border-stone-300 p-2 text-xs font-mono"
                             />
                           </div>
@@ -3333,7 +3338,7 @@ export function PurchaseModal({
                                 min="0.0001"
                                 value={pkgDensityInput}
                                 onChange={(e) => setPkgDensityInput(e.target.value)}
-                                placeholder="e.g. 920"
+                                placeholder={locale === 'hi' ? 'जैसे 920' : 'e.g. 920'}
                                 className="w-24 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-mono"
                               />
                               <span className="font-mono font-bold">{baseSym}</span>
@@ -3345,12 +3350,13 @@ export function PurchaseModal({
 
                     {(pkgMode === 'nested' ? previewNestedSize : previewDirectSize) != null && (
                       <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-mono font-semibold text-[11px]">
-                        1 {pkgLabelPreset === 'CUSTOM' ? pkgCustomLabel || 'Unit' : pkgLabelPreset} ={' '}
+                        1 {pkgLabelPreset === 'CUSTOM'
+                          ? (pkgCustomLabel ? localizePackagingText(pkgCustomLabel, locale) : (locale === 'hi' ? 'यूनिट' : 'Unit'))
+                          : localizePackContainerLabel(pkgLabelPreset, locale)} ={' '}
                         {formatSmartQty(
                           (pkgMode === 'nested' ? previewNestedSize : previewDirectSize) || 0,
                           baseSym,
-                          locale,
-                          activeLine?.base_unit_symbol
+                          locale
                         )}
                       </div>
                     )}

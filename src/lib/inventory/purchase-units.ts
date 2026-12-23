@@ -95,6 +95,76 @@ export const PACKAGING_CONTAINER_PRESETS = [
   'Crate',
 ] as const;
 
+const PACK_CONTAINER_HI_MAP: Record<string, string> = {
+  box: 'बॉक्स',
+  boxes: 'बॉक्स',
+  packet: 'पैकेट',
+  packets: 'पैकेट',
+  pkt: 'पैकेट',
+  pkts: 'पैकेट',
+  bottle: 'बोतल',
+  bottles: 'बोतल',
+  btl: 'बोतल',
+  sachet: 'पाउच',
+  sachets: 'पाउच',
+  pouch: 'पाउच',
+  tin: 'टिन',
+  tins: 'टिन',
+  can: 'कैन',
+  cans: 'कैन',
+  bag: 'बोरी',
+  bags: 'बोरी',
+  jar: 'जार',
+  jars: 'जार',
+  carton: 'कार्टन',
+  cartons: 'कार्टन',
+  crate: 'क्रेट',
+  crates: 'क्रेट',
+  drum: 'ड्रम',
+  tub: 'टब',
+  dozen: 'दर्जन',
+  pcs: 'पीस',
+  pc: 'पीस',
+  piece: 'पीस',
+  pieces: 'पीस',
+  kg: 'किग्रा',
+  g: 'ग्राम',
+  gm: 'ग्राम',
+  ml: 'मिली',
+  l: 'ली',
+  ltr: 'ली',
+  liter: 'लीटर',
+  litre: 'लीटर',
+  unit: 'यूनिट',
+};
+
+/**
+ * Localizes a container preset name for display only (canonical English value stays in DB).
+ */
+export function localizePackContainerLabel(
+  label: string | null | undefined,
+  locale: Locale = 'en'
+): string {
+  const raw = (label || '').trim();
+  if (!raw || locale !== 'hi') return raw;
+  return PACK_CONTAINER_HI_MAP[raw.toLowerCase()] || raw;
+}
+
+/**
+ * Localizes pack container names and unit abbreviations inside a display string (e.g. "Box (100 pkt)" -> "बॉक्स (100 पैकेट)").
+ * Never modifies stored database values.
+ */
+export function localizePackagingText(
+  text: string | null | undefined,
+  locale: Locale = 'en'
+): string {
+  const raw = (text || '').trim();
+  if (!raw || locale !== 'hi') return raw;
+  return raw.replace(/\b(Boxes|Box|Packets|Packet|Pkts|Pkt|Bottles|Bottle|Btl|Sachets|Sachet|Pouch|Tins|Tin|Cans|Can|Bags|Bag|Jars|Jar|Cartons|Carton|Crates|Crate|Drum|Tub|Dozen|Pieces|Piece|Pcs|Pc|Liters|Litres|Liter|Litre|Ltr|Kg|Gm|Ml|Unit)\b/gi, (m) => {
+    return PACK_CONTAINER_HI_MAP[m.toLowerCase()] || m;
+  });
+}
+
 /**
  * Returns the exact deterministic conversion factor between two standard units
  * (1 `fromSymbol` = factor `toSymbol`), or null if they are not a standard pair.
@@ -147,8 +217,9 @@ export function formatPackagingOptionLabel(
 ): string {
   const cleanName = (packUnitName || '').trim();
   if (!cleanName) return cleanName;
+  const localizedName = localizePackagingText(cleanName, locale);
   const size = Number(packSizeInBaseUnits);
-  if (!Number.isFinite(size) || size <= 0) return cleanName;
+  if (!Number.isFinite(size) || size <= 0) return localizedName;
 
   const formattedBase = formatSmartQty(size, baseSymbol, locale, baseSymbolHi);
   const formattedEn = formatSmartQty(size, baseSymbol, 'en');
@@ -161,10 +232,10 @@ export function formatPackagingOptionLabel(
     lowerName.includes(formattedEn.toLowerCase()) ||
     /\(\s*[\d.,]+\s*[^)]+\)\s*$/i.test(cleanName)
   ) {
-    return cleanName;
+    return localizedName;
   }
 
-  return `${cleanName} (${formattedBase})`;
+  return `${localizedName} (${formattedBase})`;
 }
 
 /**
@@ -514,7 +585,7 @@ export function resolvePurchaseUnitSelection(
         factorToBase: factor,
         isDefault: Boolean(isDefMatch),
         isNested: false,
-        nestingFormula: `1 ${matchedUnit.symbol} = ${formatSmartQty(factor, baseUnit.symbol, locale, baseUnit.symbol_hi)}`,
+        nestingFormula: `1 ${sym} = ${formatSmartQty(factor, baseUnit.symbol, locale, baseUnit.symbol_hi)}`,
         brandName: null,
         defaultRate: null,
       };
@@ -538,7 +609,7 @@ export function resolvePurchaseUnitSelection(
         factorToBase: 12,
         isDefault: defKey === 'unit:dozen',
         isNested: false,
-        nestingFormula: `1 dozen = ${formatSmartQty(12, baseUnit.symbol, locale, baseUnit.symbol_hi)}`,
+        nestingFormula: `1 ${locale === 'hi' ? 'दर्जन' : 'dozen'} = ${formatSmartQty(12, baseUnit.symbol, locale, baseUnit.symbol_hi)}`,
         brandName: null,
         defaultRate: null,
       });
@@ -576,13 +647,13 @@ export function resolvePurchaseUnitSelection(
 
     const nestingFormula =
       meta?.isNested && meta.parentPack && meta.unitsPerParent
-        ? `${meta.unitsPerParent} × ${meta.parentPack.pack_unit_name} = ${formatSmartQty(
+        ? `${meta.unitsPerParent} × ${localizePackagingText(meta.parentPack.pack_unit_name, locale)} = ${formatSmartQty(
             factor,
             baseUnit.symbol,
             locale,
             baseUnit.symbol_hi
           )}`
-        : `1 ${pkg.pack_unit_name} = ${formatSmartQty(factor, baseUnit.symbol, locale, baseUnit.symbol_hi)}`;
+        : `1 ${localizePackagingText(pkg.pack_unit_name, locale)} = ${formatSmartQty(factor, baseUnit.symbol, locale, baseUnit.symbol_hi)}`;
 
     primaryOptions.push({
       key: `pkg:${pkg.id}`,

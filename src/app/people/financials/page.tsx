@@ -432,6 +432,7 @@ export default function StaffFinancialsPage() {
     const matchesSearch =
       !q ||
       r.employee_name.toLowerCase().includes(q) ||
+      ((r as any).employee_name_hi || '').toLowerCase().includes(q) ||
       (r.employee_code && r.employee_code.toLowerCase().includes(q)) ||
       (r.department_name && r.department_name.toLowerCase().includes(q)) ||
       (r.contractor_name && r.contractor_name.toLowerCase().includes(q));
@@ -858,7 +859,11 @@ export default function StaffFinancialsPage() {
                           >
                             <td className="p-3 font-semibold text-stone-900 whitespace-nowrap">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span>{r.employee_name}</span>
+                                <span>
+                                  {locale === 'hi' && (r as any).employee_name_hi
+                                    ? (r as any).employee_name_hi
+                                    : r.employee_name}
+                                </span>
                                 {r.contractor_name && (
                                   <Badge
                                     variant="outline"
@@ -1132,7 +1137,10 @@ export default function StaffFinancialsPage() {
                   aria-label={t('people.financials.fifoModal.employee')}
                   options={employeeOptions.map((emp) => ({
                     value: emp.id,
-                    label: emp.name,
+                    label:
+                      locale === 'hi' && (emp as any).name_hi
+                        ? (emp as any).name_hi
+                        : emp.name,
                     subLabel: [
                       emp.petpooja_emp_id ? `#${emp.petpooja_emp_id}` : '',
                       emp.employment_status !== 'Active'

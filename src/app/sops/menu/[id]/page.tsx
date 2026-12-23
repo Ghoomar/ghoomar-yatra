@@ -9,6 +9,8 @@ import { DatePicker } from '@/components/ui/DatePicker';
 import { Badge } from '@/components/ui/Badge';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
+import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { formatUnitLabel } from '@/lib/units/display-format';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canViewCosting } from '@/lib/rbac';
 import { formatINR, formatNullablePrice } from '@/lib/utils';
@@ -280,7 +282,7 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl font-bold text-stone-900 tracking-tight">
-              {menuItem.name}
+              {getLocalizedMasterName(menuItem, locale) || menuItem.name}
             </h1>
             <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
               menuItem.product_type === 'COMBO' ? 'bg-purple-50 text-purple-700 border-purple-200' :
@@ -288,24 +290,39 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
               menuItem.product_type === 'STANDALONE_PURCHASED' ? 'bg-cyan-50 text-cyan-700 border-cyan-200' :
               'bg-amber-50 text-amber-700 border-amber-200'
             }`}>
-              {menuItem.product_type || 'INDIVIDUAL_DISH'}
+              {menuItem.product_type === 'INDIVIDUAL_DISH'
+                ? (locale === 'hi' ? 'डिश' : 'Dish')
+                : menuItem.product_type === 'STANDALONE_PURCHASED'
+                ? (locale === 'hi' ? 'पैक्ड' : 'Packaged')
+                : menuItem.product_type === 'COMBO'
+                ? (locale === 'hi' ? 'कॉम्बो' : 'COMBO')
+                : menuItem.product_type === 'THALI'
+                ? (locale === 'hi' ? 'थाली' : 'THALI')
+                : (menuItem.product_type || (locale === 'hi' ? 'डिश' : 'INDIVIDUAL_DISH'))}
             </span>
             <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-semibold bg-stone-50 border border-stone-200">
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: parentColor }} />
-              <span>{menuItem.parent_category || 'Other'}</span>
+              <span>{(locale === 'hi' && menuItem.parent_category_hi) || menuItem.parent_category || (locale === 'hi' ? 'अन्य' : 'Other')}</span>
             </div>
             <Badge variant="outline" className="text-xs">
-              {menuItem.category}
+              {(locale === 'hi' && menuItem.category_hi) || menuItem.category}
             </Badge>
           </div>
-          {menuItem.name_hi && (
+          {locale === 'hi' && menuItem.name_hi && menuItem.name !== menuItem.name_hi ? (
+            <p className="text-sm text-stone-500 mt-0.5 font-sans">
+              {menuItem.name}
+            </p>
+          ) : locale !== 'hi' && menuItem.name_hi ? (
             <p className="text-base text-stone-600 mt-1 font-sans">
               {menuItem.name_hi}
             </p>
-          )}
+          ) : null}
           {servingConfiguration && (
             <div className="text-xs text-stone-500 mt-1.5">
-              Serving Configuration: <span className="font-semibold text-stone-700">{servingConfiguration.name} ({servingConfiguration.portion_size_quantity} {servingConfiguration.portion_size_unit})</span>
+              {locale === 'hi' ? 'सर्विंग साइज: ' : 'Serving Configuration: '}
+              <span className="font-semibold text-stone-700">
+                {getLocalizedMasterName(servingConfiguration, locale) || servingConfiguration.name} ({servingConfiguration.portion_size_quantity} {formatUnitLabel(servingConfiguration.portion_size_unit, locale)})
+              </span>
             </div>
           )}
         </div>

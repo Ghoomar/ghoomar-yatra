@@ -7,6 +7,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/lib/i18n/context';
+import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { formatUnitLabel } from '@/lib/units/display-format';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canViewCosting } from '@/lib/rbac';
 import { formatINR } from '@/lib/utils';
@@ -1079,16 +1081,20 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-stone-900 tracking-tight">
-              {recipe.name}
+              {getLocalizedMasterName(recipe, locale) || recipe.name}
             </h1>
             {getCategoryBadge(recipe.category)}
             {calculation && getStatusBadge(calculation.status)}
           </div>
-          {recipe.name_hi && (
+          {locale === 'hi' && recipe.name_hi && recipe.name !== recipe.name_hi ? (
+            <p className="text-sm text-stone-500 mt-0.5 font-sans">
+              {recipe.name}
+            </p>
+          ) : locale !== 'hi' && recipe.name_hi ? (
             <p className="text-base text-stone-600 mt-0.5 font-sans">
               {recipe.name_hi}
             </p>
-          )}
+          ) : null}
         </div>
 
         {/* Costing Highlights Banner */}
@@ -1108,7 +1114,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                 liveCostPerOutputUnit != null ? (
                   <span>
                     {formatINR(liveCostPerOutputUnit)}
-                    <span className="text-xs text-stone-500 font-normal ml-0.5">/{editForm.batch_yield_unit || 'unit'}</span>
+                    <span className="text-xs text-stone-500 font-normal ml-0.5">/{formatUnitLabel(editForm.batch_yield_unit || 'unit', locale)}</span>
                   </span>
                 ) : (
                   <span className="text-stone-400">—</span>
@@ -1116,7 +1122,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
               ) : calculation?.costPerOutputUnit != null ? (
                 <span>
                   {formatINR(calculation.costPerOutputUnit)}
-                  <span className="text-xs text-stone-500 font-normal ml-0.5">/{recipe.batch_yield_unit}</span>
+                  <span className="text-xs text-stone-500 font-normal ml-0.5">/{formatUnitLabel(recipe.batch_yield_unit, locale)}</span>
                 </span>
               ) : calculation?.costPerServing != null ? (
                 <span>

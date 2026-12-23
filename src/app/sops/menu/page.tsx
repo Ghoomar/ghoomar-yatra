@@ -9,6 +9,8 @@ import { DatePicker } from '@/components/ui/DatePicker';
 import { Badge } from '@/components/ui/Badge';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
+import { getLocalizedMasterName } from '@/lib/i18n/master-data';
+import { formatUnitLabel } from '@/lib/units/display-format';
 import { handleTabListKeyDown, handleInteractiveRowKeyDown } from '@/hooks/useListKeyboardNav';
 import { useAppRole } from '@/components/layout/AppShell';
 import { canViewCosting } from '@/lib/rbac';
@@ -472,11 +474,15 @@ function MenuMasterContent() {
 
   // Unique parent categories for filtering
   const parentCategories = useMemo(() => {
-    const set = new Set<string>();
-    items.forEach((i) => {
-      if (i.parent_category) set.add(i.parent_category);
+    const map = new Map<string, string | null>();
+    items.forEach((i: any) => {
+      if (i.parent_category && !map.has(i.parent_category)) {
+        map.set(i.parent_category, i.parent_category_hi || null);
+      }
     });
-    return Array.from(set).sort();
+    return Array.from(map.entries())
+      .map(([name, name_hi]) => ({ name, name_hi }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }, [items]);
 
   // Filtered menu items
@@ -530,19 +536,19 @@ function MenuMasterContent() {
       case 'COSTING_INCOMPLETE':
         return (
           <Badge variant="danger" className="text-[10px]">
-            Incomplete
+            {locale === 'hi' ? 'अधूरा' : 'Incomplete'}
           </Badge>
         );
       case 'UNCOSTED':
         return (
           <Badge variant="warning" className="text-[10px]">
-            Uncosted
+            {locale === 'hi' ? 'लागत नहीं' : 'Uncosted'}
           </Badge>
         );
       default:
         return (
           <Badge variant="outline" className="text-[10px]">
-            Ineligible
+            {locale === 'hi' ? 'लागू नहीं' : 'Ineligible'}
           </Badge>
         );
     }
@@ -571,13 +577,13 @@ function MenuMasterContent() {
           <Link href="/admin/menu-master">
             <Button variant="outline" size="sm" className="gap-1.5 text-xs text-stone-700">
               <UtensilsCrossed className="h-3.5 w-3.5 text-amber-600" />
-              <span>Menu Master</span>
+              <span>{locale === 'hi' ? 'मेन्यू मास्टर' : 'Menu Master'}</span>
             </Button>
           </Link>
           <Link href="/sops/recipes">
             <Button variant="outline" size="sm" className="gap-1.5 text-xs text-stone-700">
               <Layers className="h-3.5 w-3.5 text-amber-600" />
-              <span>Recipe Book</span>
+              <span>{locale === 'hi' ? 'रेसिपी बुक' : 'Recipe Book'}</span>
             </Button>
           </Link>
           <Button
@@ -666,7 +672,7 @@ function MenuMasterContent() {
                 max={customTo || undefined}
                 triggerClassName="px-1.5 py-0.5 border border-[#E7E2D8] rounded text-xs bg-white text-stone-800"
               />
-              <span className="text-stone-400 text-xs">to</span>
+              <span className="text-stone-400 text-xs">{locale === 'hi' ? 'से' : 'to'}</span>
               <DatePicker
                 value={customTo}
                 onChange={(val) => setCustomTo(val)}
@@ -749,7 +755,10 @@ function MenuMasterContent() {
                 onChange={setParentCatFilter}
                 options={[
                   { value: 'ALL', label: locale === 'hi' ? 'सभी मेन कैटेगरी' : 'All Parent Categories' },
-                  ...parentCategories.map((c) => ({ value: c, label: c })),
+                  ...parentCategories.map((c) => ({
+                    value: c.name,
+                    label: getLocalizedMasterName(c, locale) || c.name,
+                  })),
                 ]}
               />
 
@@ -765,7 +774,7 @@ function MenuMasterContent() {
                   { value: 'PLOWHORSE', label: 'Plowhorse' },
                   { value: 'PUZZLE', label: 'Puzzle' },
                   { value: 'DOG', label: 'Dog' },
-                  { value: 'UNCOSTED', label: 'Uncosted' },
+                  { value: 'UNCOSTED', label: locale === 'hi' ? 'लागत नहीं' : 'Uncosted' },
                 ]}
               />
             </div>
@@ -777,7 +786,7 @@ function MenuMasterContent() {
               {loading ? (
                 <div className="p-12 text-center text-stone-500 flex flex-col items-center gap-2">
                   <RefreshCw className="h-6 w-6 animate-spin text-amber-600" />
-                  <span>Loading catalog...</span>
+                  <span>{locale === 'hi' ? 'मेन्यू लोड हो रहा है...' : 'Loading catalog...'}</span>
                 </div>
               ) : sortedItems.length === 0 ? (
                 <div className="p-12 text-center text-stone-400">
@@ -853,7 +862,7 @@ function MenuMasterContent() {
                             <td className="py-3.5 px-4">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-medium text-stone-900 group-hover:text-amber-700 transition-colors">
-                                  {item.name}
+                                  {getLocalizedMasterName(item, locale) || item.name}
                                 </span>
                                 {item.product_type && (
                                   <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold border ${
@@ -862,15 +871,23 @@ function MenuMasterContent() {
                                     item.product_type === 'STANDALONE_PURCHASED' ? 'bg-cyan-50 text-cyan-700 border-cyan-200' :
                                     'bg-amber-50 text-amber-700 border-amber-200'
                                   }`}>
-                                    {item.product_type === 'INDIVIDUAL_DISH' ? 'Dish' :
-                                     item.product_type === 'STANDALONE_PURCHASED' ? 'Packaged' :
-                                     item.product_type}
+                                    {item.product_type === 'INDIVIDUAL_DISH'
+                                      ? (locale === 'hi' ? 'डिश' : 'Dish')
+                                      : item.product_type === 'STANDALONE_PURCHASED'
+                                      ? (locale === 'hi' ? 'पैक्ड' : 'Packaged')
+                                      : item.product_type === 'COMBO'
+                                      ? (locale === 'hi' ? 'कॉम्बो' : 'COMBO')
+                                      : item.product_type === 'THALI'
+                                      ? (locale === 'hi' ? 'थाली' : 'THALI')
+                                      : item.product_type}
                                   </span>
                                 )}
                               </div>
-                              {item.name_hi && (
+                              {locale === 'hi' && item.name_hi && item.name !== item.name_hi ? (
+                                <div className="text-[11px] text-stone-400 font-sans">{item.name}</div>
+                              ) : locale !== 'hi' && item.name_hi ? (
                                 <div className="text-xs text-stone-500 font-sans">{item.name_hi}</div>
-                              )}
+                              ) : null}
                             </td>
 
                             {/* 2. Category */}
@@ -881,10 +898,12 @@ function MenuMasterContent() {
                                   style={{ backgroundColor: parentColor }}
                                 />
                                 <span className="text-xs text-stone-700 font-medium">
-                                  {item.parent_category || 'Other'}
+                                  {(locale === 'hi' && item.parent_category_hi) || item.parent_category || (locale === 'hi' ? 'अन्य' : 'Other')}
                                 </span>
                               </div>
-                              <div className="text-[11px] text-stone-400 ml-4">{item.category}</div>
+                              <div className="text-[11px] text-stone-400 ml-4">
+                                {(locale === 'hi' && item.category_hi) || item.category}
+                              </div>
                             </td>
 
                             {/* 3. Selling Price */}
@@ -897,16 +916,18 @@ function MenuMasterContent() {
                               {v ? (
                                 <div>
                                   <span className="text-xs font-medium text-stone-800">
-                                    {v.variant_name}
+                                    {(locale === 'hi' && v.variant_name_hi) || v.variant_name}
                                   </span>
                                   {v.serving_quantity != null && (
                                     <div className="text-[10px] text-stone-500 font-mono">
-                                      {v.serving_quantity} {v.serving_unit}
+                                      {v.serving_quantity} {formatUnitLabel(v.serving_unit, locale)}
                                     </div>
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-xs text-stone-400 italic">No variant</span>
+                                <span className="text-xs text-stone-400 italic">
+                                  {locale === 'hi' ? 'रेसिपी जुड़ी नहीं' : 'No variant'}
+                                </span>
                               )}
                             </td>
 
