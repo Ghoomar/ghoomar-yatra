@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -51,10 +52,31 @@ import {
   MapPin,
 } from 'lucide-react';
 
+type AdminTab = 'menu_master' | 'masters' | 'cost_rules' | 'targets' | 'users' | 'audit';
+const ADMIN_TABS: AdminTab[] = ['menu_master', 'masters', 'cost_rules', 'targets', 'users', 'audit'];
+
 export default function AdminSettingsPage() {
+  return (
+    <Suspense fallback={null}>
+      <AdminSettingsPageContent />
+    </Suspense>
+  );
+}
+
+function AdminSettingsPageContent() {
   const { t, locale } = useI18n();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab') as AdminTab | null;
   const supabase = createClient();
-  const [activeTab, setActiveTab] = useState<'menu_master' | 'masters' | 'cost_rules' | 'targets' | 'users' | 'audit'>('menu_master');
+  const [activeTab, setActiveTab] = useState<AdminTab>(
+    tabParam && ADMIN_TABS.includes(tabParam) ? tabParam : 'menu_master'
+  );
+
+  useEffect(() => {
+    if (tabParam && ADMIN_TABS.includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
 
   const [departments, setDepartments] = useState<any[]>([]);
   const [teams, setTeams] = useState<any[]>([]);

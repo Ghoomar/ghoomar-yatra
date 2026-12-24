@@ -3,7 +3,8 @@
 import { formatSmartQty } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
@@ -57,10 +58,28 @@ interface TransferLine {
 }
 
 export default function StoreIssuesPage() {
+  return (
+    <Suspense fallback={null}>
+      <StoreIssuesPageContent />
+    </Suspense>
+  );
+}
+
+function StoreIssuesPageContent() {
   const { t, locale } = useI18n();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
   const supabase = createClient();
   const [businessDate, setBusinessDate] = useState(getTodayBusinessDate());
-  const [activeTab, setActiveTab] = useState<'issue' | 'transfer' | 'wastage'>('issue');
+  const [activeTab, setActiveTab] = useState<'issue' | 'transfer' | 'wastage'>(
+    tabParam === 'transfer' ? 'transfer' : tabParam === 'wastage' ? 'wastage' : 'issue'
+  );
+
+  useEffect(() => {
+    if (tabParam === 'issue' || tabParam === 'transfer' || tabParam === 'wastage') {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
 
   // Master Data
   const [items, setItems] = useState<any[]>([]);

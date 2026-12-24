@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { createClient } from '@/lib/supabase/client';
@@ -34,11 +35,39 @@ function shiftDate(dateStr: string, days: number): string {
 }
 
 export default function UtilitiesPage() {
+  return (
+    <Suspense fallback={null}>
+      <UtilitiesPageContent />
+    </Suspense>
+  );
+}
+
+function UtilitiesPageContent() {
   const supabase = React.useMemo(() => createClient(), []);
   const { t } = useI18n();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const subtabParam = searchParams.get('subtab');
   const todayStr = getTodayBusinessDate();
   const [businessDate, setBusinessDate] = useState(todayStr);
-  const [activeTab, setActiveTab] = useState<'electricity' | 'diesel' | 'lpg'>('electricity');
+  const [activeTab, setActiveTab] = useState<'electricity' | 'diesel' | 'lpg'>(
+    tabParam === 'diesel' ? 'diesel' : tabParam === 'lpg' ? 'lpg' : 'electricity'
+  );
+  const [electricitySubTab, setElectricitySubTab] = useState<'readings' | 'reconciliation'>(
+    subtabParam === 'bills' || subtabParam === 'reconciliation' ? 'reconciliation' : 'readings'
+  );
+
+  useEffect(() => {
+    if (tabParam === 'electricity' || tabParam === 'diesel' || tabParam === 'lpg') {
+      setActiveTab(tabParam);
+    }
+    if (subtabParam === 'bills' || subtabParam === 'reconciliation') {
+      setElectricitySubTab('reconciliation');
+    } else if (subtabParam === 'readings') {
+      setElectricitySubTab('readings');
+    }
+  }, [tabParam, subtabParam]);
 
   const [meters, setMeters] = useState<any[]>([]);
   const [readings, setReadings] = useState<any[]>([]);
@@ -343,6 +372,7 @@ export default function UtilitiesPage() {
             setSelectedMeterId={setSelectedMeterId}
             onRefresh={loadData}
             setMessage={setMessage}
+            initialSubTab={electricitySubTab}
           />
         )}
 

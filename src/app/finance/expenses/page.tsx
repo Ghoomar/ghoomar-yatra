@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
@@ -32,7 +33,18 @@ interface ExpenseItem {
 }
 
 export default function ExpensesPage() {
+  return (
+    <Suspense fallback={null}>
+      <ExpensesPageContent />
+    </Suspense>
+  );
+}
+
+function ExpensesPageContent() {
   const supabase = createClient();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const descriptionInputRef = useRef<HTMLInputElement>(null);
   const { t, locale } = useI18n();
   const [businessDate, setBusinessDate] = useState(getTodayBusinessDate());
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
@@ -50,6 +62,18 @@ export default function ExpensesPage() {
   const [paidTo, setPaidTo] = useState('');
   const [approvedById, setApprovedById] = useState('');
   const [notes, setNotes] = useState('');
+
+  const actionParam = searchParams.get('action');
+  useEffect(() => {
+    if (actionParam === 'new' && !loading) {
+      descriptionInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      descriptionInputRef.current?.focus();
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      router.replace(qs ? `/finance/expenses?${qs}` : '/finance/expenses', { scroll: false });
+    }
+  }, [actionParam, loading, router]);
 
   const loadData = async () => {
     setLoading(true);
@@ -257,6 +281,7 @@ export default function ExpensesPage() {
                   {t('finance.expenses.description')}
                 </label>
                 <input
+                  ref={descriptionInputRef}
                   type="text"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}

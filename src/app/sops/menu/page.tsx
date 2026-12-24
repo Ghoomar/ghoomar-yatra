@@ -322,7 +322,16 @@ function MenuMasterContent() {
   const hasCostAccess = canViewCosting(activeRole, permissions);
 
   // Active top tab: catalog vs matrix vs combos
-  const [activeTab, setActiveTab] = useState<'catalog' | 'matrix' | 'combos'>('catalog');
+  const tabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<'catalog' | 'matrix' | 'combos'>(
+    tabParam === 'matrix' ? 'matrix' : 'catalog'
+  );
+
+  useEffect(() => {
+    if (tabParam === 'matrix' || tabParam === 'catalog') {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
 
   // Channel toggle: DINE_IN vs TAKEAWAY
   const [channel, setChannel] = useState<MenuSalesChannel>('ALL');
@@ -574,7 +583,7 @@ function MenuMasterContent() {
 
         {/* Header Controls */}
         <div className="flex items-center gap-2 flex-wrap">
-          <Link href="/admin/menu-master">
+          <Link href="/admin?tab=menu_master">
             <Button variant="outline" size="sm" className="gap-1.5 text-xs text-stone-700">
               <UtensilsCrossed className="h-3.5 w-3.5 text-amber-600" />
               <span>{locale === 'hi' ? 'मेन्यू मास्टर' : 'Menu Master'}</span>

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -54,14 +55,34 @@ interface EmployeeOption {
 }
 
 export default function StaffFinancialsPage() {
+  return (
+    <Suspense fallback={null}>
+      <StaffFinancialsPageContent />
+    </Suspense>
+  );
+}
+
+function StaffFinancialsPageContent() {
   const { t, locale } = useI18n();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const viewParam = searchParams.get('view');
+  const actionParam = searchParams.get('action');
   const { role } = useAppRole();
   const isAdmin = role === 'Admin';
   const supabase = createClient();
 
   const defaultMonth = () => getTodayBusinessDate().slice(0, 7);
 
-  const [activeView, setActiveView] = useState<'monthly' | 'multiMonth'>('monthly');
+  const [activeView, setActiveView] = useState<'monthly' | 'multiMonth'>(
+    viewParam === 'multiMonth' ? 'multiMonth' : 'monthly'
+  );
+
+  useEffect(() => {
+    if (viewParam === 'monthly' || viewParam === 'multiMonth') {
+      setActiveView(viewParam);
+    }
+  }, [viewParam]);
   const [salaryMonth, setSalaryMonth] = useState(defaultMonth);
   const [refreshNonce, setRefreshNonce] = useState(0);
 
@@ -253,6 +274,17 @@ export default function StaffFinancialsPage() {
   useModalKeyboard(fifoModalOpen, () => {
     if (!savingPayout) setFifoModalOpen(false);
   });
+
+  useEffect(() => {
+    if (actionParam === 'pay' && !loading) {
+      void openFifoPayoutModal(null);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      router.replace(qs ? `/people/financials?${qs}` : '/people/financials', { scroll: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actionParam, loading, router]);
   useModalKeyboard(Boolean(editingPeriod), () => {
     if (!savingEdit) setEditingPeriod(null);
   });

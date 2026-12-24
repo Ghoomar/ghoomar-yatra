@@ -180,8 +180,21 @@ function PurchasesContent() {
       params.delete('action');
       const qs = params.toString();
       router.replace(qs ? `/finance/purchases?${qs}` : '/finance/purchases', { scroll: false });
+    } else if (urlAction === 'payment' && !loading && canEditPayments) {
+      setShowPaymentModal(true);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      router.replace(qs ? `/finance/purchases?${qs}` : '/finance/purchases', { scroll: false });
+    } else if (urlAction === 'new-vendor' && !loading && canEditVendors) {
+      setActiveView('vendors');
+      setVendorModalOpen(true);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      router.replace(qs ? `/finance/purchases?${qs}` : '/finance/purchases', { scroll: false });
     }
-  }, [urlAction, loading, canEditInvoices, router]);
+  }, [urlAction, loading, canEditInvoices, canEditPayments, canEditVendors, router]);
 
   // Purchase Requests & Approval State
   const [purchaseRequests, setPurchaseRequests] = useState<any[]>([]);

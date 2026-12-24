@@ -3,7 +3,8 @@
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
@@ -63,17 +64,29 @@ const DIESEL_ITEM_ID = 'd1e5e100-0001-4000-a000-000000000001';
 const LPG_ITEM_ID = '195c1900-0002-4000-a000-000000000002';
 
 export default function ReportsPage() {
+  return (
+    <Suspense fallback={null}>
+      <ReportsPageContent />
+    </Suspense>
+  );
+}
+
+function ReportsPageContent() {
   const { t, locale } = useI18n();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
   const supabase = createClient();
-  const [activeTab, setActiveTab] = useState<'sales' | 'inventory' | 'vendors' | 'month-end-summary'>('sales');
+  const [activeTab, setActiveTab] = useState<'sales' | 'inventory' | 'vendors' | 'month-end-summary'>(
+    tabParam === 'inventory' || tabParam === 'vendors' || tabParam === 'month-end-summary'
+      ? tabParam
+      : 'sales'
+  );
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get('tab');
     if (tabParam === 'sales' || tabParam === 'inventory' || tabParam === 'vendors' || tabParam === 'month-end-summary') {
       setActiveTab(tabParam);
     }
-  }, []);
+  }, [tabParam]);
 
   const selectTab = (tab: 'sales' | 'inventory' | 'vendors' | 'month-end-summary') => {
     setActiveTab(tab);

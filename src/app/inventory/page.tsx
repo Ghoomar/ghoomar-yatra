@@ -204,6 +204,18 @@ function InventoryContent() {
   const [unitModalOpen, setUnitModalOpen] = useState(false);
   const [selectedMovementItem, setSelectedMovementItem] = useState<any | null>(null);
 
+  const actionParam = searchParams.get('action');
+  useEffect(() => {
+    if (actionParam === 'new-item' && canAccessStock) {
+      setEditingItem(null);
+      setItemModalOpen(true);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      router.replace(qs ? `/inventory?${qs}` : '/inventory', { scroll: false });
+    }
+  }, [actionParam, canAccessStock, router]);
+
   const loadData = async () => {
     setLoading(true);
     try {

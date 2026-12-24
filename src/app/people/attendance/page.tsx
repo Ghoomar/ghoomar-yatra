@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
@@ -125,11 +126,31 @@ interface ShiftMonitoringEmployeeRow {
 }
 
 export default function BiometricAttendancePage() {
+  return (
+    <Suspense fallback={null}>
+      <BiometricAttendancePageContent />
+    </Suspense>
+  );
+}
+
+function BiometricAttendancePageContent() {
   const { t, locale } = useI18n();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const viewParam = searchParams.get('view');
+  const actionParam = searchParams.get('action');
   const { role } = useAppRole();
   const isAdmin = role === 'Admin';
 
-  const [activeView, setActiveView] = useState<'monthly' | 'daily' | 'monitoring'>('monthly');
+  const [activeView, setActiveView] = useState<'monthly' | 'daily' | 'monitoring'>(
+    viewParam === 'daily' ? 'daily' : viewParam === 'monitoring' ? 'monitoring' : 'monthly'
+  );
+
+  useEffect(() => {
+    if (viewParam === 'monthly' || viewParam === 'daily' || viewParam === 'monitoring') {
+      setActiveView(viewParam);
+    }
+  }, [viewParam]);
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     getTodayBusinessDate().slice(0, 7)
   );
@@ -179,6 +200,16 @@ export default function BiometricAttendancePage() {
   // Admin Override & Shift Config states
   const [overrideRow, setOverrideRow] = useState<AttendanceReviewRow | null>(null);
   const [shiftDrawerOpen, setShiftDrawerOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (actionParam === 'shifts') {
+      setShiftDrawerOpen(true);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      router.replace(qs ? `/people/attendance?${qs}` : '/people/attendance', { scroll: false });
+    }
+  }, [actionParam, router]);
 
   // Shift Monitoring states
   const [monFromDate, setMonFromDate] = useState<string>(() => {

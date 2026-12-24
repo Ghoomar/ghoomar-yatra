@@ -2,7 +2,8 @@
 
 import { formatSmartQty } from '@/lib/units/display-format';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -53,8 +54,26 @@ interface CountItemRow {
 import { MonthEndCount } from '@/components/inventory/MonthEndCount';
 
 export default function StockCountPage() {
+  return (
+    <Suspense fallback={null}>
+      <StockCountPageContent />
+    </Suspense>
+  );
+}
+
+function StockCountPageContent() {
   const { t } = useI18n();
-  const [weekly, setWeekly] = useState(false);
+  const searchParams = useSearchParams();
+  const modeParam = searchParams.get('mode');
+  const [weekly, setWeekly] = useState(modeParam === 'periodic');
+
+  useEffect(() => {
+    if (modeParam === 'periodic') {
+      setWeekly(true);
+    } else if (modeParam === 'closing' || modeParam === 'month-end') {
+      setWeekly(false);
+    }
+  }, [modeParam]);
   return weekly ? (
     <>
       <Button variant="outline" onClick={() => setWeekly(false)}>{t('inventory.closing.title')}</Button>

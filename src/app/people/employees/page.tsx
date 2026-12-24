@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -84,7 +85,17 @@ const ALL_STATUSES: EmploymentStatus[] = [
 ];
 
 export default function EmployeesPage() {
+  return (
+    <Suspense fallback={null}>
+      <EmployeesPageContent />
+    </Suspense>
+  );
+}
+
+function EmployeesPageContent() {
   const { t, locale } = useI18n();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [employees, setEmployees] = useState<EmployeeRow[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
   const [teams, setTeams] = useState<any[]>([]);
@@ -105,6 +116,18 @@ export default function EmployeesPage() {
   const [editingEmployee, setEditingEmployee] = useState<any | null>(null);
   const [orgHierarchyModalOpen, setOrgHierarchyModalOpen] = useState(false);
   const [drawerEmpId, setDrawerEmpId] = useState<string | null>(null);
+
+  const actionParam = searchParams.get('action');
+  useEffect(() => {
+    if (actionParam === 'new' && !loading) {
+      setEditingEmployee(null);
+      setEmployeeModalOpen(true);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      router.replace(qs ? `/people/employees?${qs}` : '/people/employees', { scroll: false });
+    }
+  }, [actionParam, loading, router]);
 
   const loadData = useCallback(async () => {
     setLoading(true);

@@ -53,6 +53,7 @@ interface ElectricityTabProps {
   setSelectedMeterId: (id: string) => void;
   onRefresh: () => void;
   setMessage: SetUtilityMessage;
+  initialSubTab?: 'readings' | 'reconciliation';
 }
 
 function pad2(n: number): string {
@@ -73,12 +74,19 @@ export function ElectricityTab({
   setSelectedMeterId,
   onRefresh,
   setMessage,
+  initialSubTab,
 }: ElectricityTabProps) {
   const supabase = useMemo(() => createClient(), []);
   const { t, locale } = useI18n();
 
   // Top sub-tab mode: 'readings' (meter readings log) or 'reconciliation' (monthly bill reconciliation)
-  const [subTab, setSubTab] = useState<'readings' | 'reconciliation'>('readings');
+  const [subTab, setSubTab] = useState<'readings' | 'reconciliation'>(initialSubTab || 'readings');
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   // Form & Input States for Readings
   const [newReading, setNewReading] = useState<string>('');

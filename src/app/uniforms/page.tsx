@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -21,7 +22,17 @@ function getEmployeeRoleName(emp: any, locale: 'en' | 'hi'): string {
 }
 
 export default function UniformsPage() {
+  return (
+    <Suspense fallback={null}>
+      <UniformsPageContent />
+    </Suspense>
+  );
+}
+
+function UniformsPageContent() {
   const { t, locale } = useI18n();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const supabase = createClient();
   const [businessDate] = useState(getTodayBusinessDate());
   const [uniforms, setUniforms] = useState<any[]>([]);
@@ -31,6 +42,17 @@ export default function UniformsPage() {
   const [saving, setSaving] = useState(false);
   const [showIssueModal, setShowIssueModal] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const actionParam = searchParams.get('action');
+  useEffect(() => {
+    if (actionParam === 'issue' && !loading) {
+      setShowIssueModal(true);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('action');
+      const qs = params.toString();
+      router.replace(qs ? `/uniforms?${qs}` : '/uniforms', { scroll: false });
+    }
+  }, [actionParam, loading, router]);
 
   useModalKeyboard(showIssueModal, () => {
     if (!saving) setShowIssueModal(false);
