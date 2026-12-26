@@ -11,10 +11,22 @@ export interface DateSummaryMetrics {
   changedEmployeeCount?: number;
 }
 
+export type SalesOverlapReportType =
+  | 'ORDERS_MASTER'
+  | 'ITEM_ORDER_DETAILS'
+  | 'KOT_ITEMWISE'
+  | 'EXECUTIVE_SUMMARY'
+  | 'ATTENDANCE_MASTER';
+
 export interface DateOverlapDiffEntry {
   date: string;
+  reportType?: SalesOverlapReportType;
   storedSummary: DateSummaryMetrics;
   incomingSummary: DateSummaryMetrics;
+  addedCount?: number;
+  changedCount?: number;
+  removedCount?: number;
+  isPartialSubset?: boolean;
   reason: 'record_count_changed' | 'net_sales_changed' | 'records_differ' | 'status_changed';
   expectedRevision?: number;
 }
@@ -86,9 +98,112 @@ export function parseTargetDatesField(raw: FormDataEntryValue | null): Set<strin
   return valid.length > 0 ? new Set(valid) : null;
 }
 
+function normStr(val: unknown): string {
+  return String(val ?? '').trim().toLowerCase();
+}
+
+function normPunchMinute(val: unknown): string {
+  if (val === null || val === undefined || val === '') return '';
+  const str = String(val).trim();
+  const ms = Date.parse(str);
+  if (Number.isFinite(ms)) {
+    return new Date(ms).toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM UTC
+  }
+  return str.slice(0, 16);
+}
+
+function computeMultisetDiff<T>(
+  incoming: T[],
+  stored: T[],
+  fullKeyFn: (row: T) => string,
+  pairKeyFn: (row: T) => string
+): { addedCount: number; changedCount: number; removedCount: number } {
+  const storedPool = new Map<string, T[]>();
+  for (const row of stored) {
+    const k = fullKeyFn(row);
+    const arr = storedPool.get(k);
+    if (arr) arr.push(row);
+    else storedPool.set(k, [row]);
+  }
+
+  const unmatchedIncoming: T[] = [];
+  for (const row of incoming) {
+    const k = fullKeyFn(row);
+    const arr = storedPool.get(k);
+    if (arr && arr.length > 0) {
+      arr.pop();
+    } else {
+      unmatchedIncoming.push(row);
+    }
+  }
+
+  const unmatchedStored: T[] = [];
+  for (const arr of storedPool.values()) {
+    for (const row of arr) unmatchedStored.push(row);
+  }
+
+  // Pair strictly when a stable pairing key has exactly 1 unmatched incoming and 1 unmatched stored row
+  // so addedCount, changedCount, and removedCount stay mutually exclusive with zero double-counting.
+  const incByPair = new Map<string, T[]>();
+  for (const row of unmatchedIncoming) {
+    const pk = pairKeyFn(row);
+    const arr = incByPair.get(pk);
+    if (arr) arr.push(row);
+    else incByPair.set(pk, [row]);
+  }
+
+  const stoByPair = new Map<string, T[]>();
+  for (const row of unmatchedStored) {
+    const pk = pairKeyFn(row);
+    const arr = stoByPair.get(pk);
+    if (arr) arr.push(row);
+    else stoByPair.set(pk, [row]);
+  }
+
+  let changedCount = 0;
+  let addedCount = 0;
+  let removedCount = 0;
+
+  const allPairKeys = new Set<string>([...incByPair.keys(), ...stoByPair.keys()]);
+  for (const pk of allPairKeys) {
+    const incArr = incByPair.get(pk) || [];
+    const stoArr = stoByPair.get(pk) || [];
+    if (pk && incArr.length === 1 && stoArr.length === 1) {
+      changedCount += 1;
+    } else {
+      addedCount += incArr.length;
+      removedCount += stoArr.length;
+    }
+  }
+
+  return { addedCount, changedCount, removedCount };
+}
+
+function classifyDiffReason(
+  storedCount: number,
+  incomingCount: number,
+  storedNet: number,
+  incomingNet: number,
+  addedCount: number,
+  changedCount: number,
+  removedCount: number,
+  fallbackKind: 'net_sales_changed' | 'records_differ'
+): DateOverlapDiffEntry['reason'] {
+  if (incomingCount !== storedCount || (addedCount !== removedCount)) {
+    return 'record_count_changed';
+  }
+  if (!closeMoney(storedNet, incomingNet) && fallbackKind === 'net_sales_changed') {
+    return 'net_sales_changed';
+  }
+  if (changedCount > 0 || addedCount > 0 || removedCount > 0) {
+    return fallbackKind;
+  }
+  return fallbackKind;
+}
+
 /**
- * Classifies overlapping ORDERS_MASTER dates into silent preserved dates (identical or harmless
- * spillover subset already present in DB) vs. genuinely differing dates needing explicit confirmation.
+ * Classifies overlapping ORDERS_MASTER dates strictly row-by-row by normalized invoice_no
+ * (no early recordCount + totalNetSales skip). Partial-day subsets are flagged (removedCount > 0).
  */
 export function classifyOrdersOverlap(
   incomingGroups: IncomingDateGroup[],
@@ -104,72 +219,110 @@ export function classifyOrdersOverlap(
     if (!batch) continue;
 
     const storedRows = storedOrdersByDate.get(g.businessDate) || [];
+    const incomingRows = Array.isArray(g.data) ? g.data : [];
     const batchCount = batch.record_count != null ? Number(batch.record_count) : null;
     const storedCount = storedRows.length > 0 ? storedRows.length : (batchCount ?? 0);
     const storedNet =
-      batch.total_net_sales != null
-        ? Number(batch.total_net_sales)
-        : round2(storedRows.reduce((s, r) => s + (Number(r.net_sales) || 0), 0));
+      storedRows.length > 0
+        ? round2(storedRows.reduce((s, r) => s + (Number(r.net_sales) || 0), 0))
+        : Number(batch.total_net_sales ?? 0);
     const expectedRevision =
       revisionByDate?.get(g.businessDate) ?? (batch.revision != null ? Number(batch.revision) : undefined);
 
-    // 1. Exact match against recorded import batch (preserves manually edited bills like #8228)
-    if (
-      batchCount !== null &&
-      g.recordCount === batchCount &&
-      closeMoney(g.totalNetSales, storedNet)
-    ) {
-      preservedDates.push(g.businessDate);
+    // Fallback only if neither stored nor incoming row payloads exist
+    if (storedRows.length === 0 && incomingRows.length === 0) {
+      if (batchCount !== null && g.recordCount === batchCount && closeMoney(g.totalNetSales, storedNet)) {
+        preservedDates.push(g.businessDate);
+      } else {
+        diffDates.push({
+          date: g.businessDate,
+          reportType: 'ORDERS_MASTER',
+          storedSummary: { recordCount: storedCount, netSales: round2(storedNet) },
+          incomingSummary: { recordCount: g.recordCount, netSales: round2(g.totalNetSales) },
+          addedCount: Math.max(0, g.recordCount - storedCount),
+          changedCount: 0,
+          removedCount: Math.max(0, storedCount - g.recordCount),
+          isPartialSubset: g.recordCount < storedCount,
+          reason: g.recordCount !== storedCount ? 'record_count_changed' : 'net_sales_changed',
+          expectedRevision,
+        });
+      }
       continue;
     }
 
-    // 2. Harmless spillover / strict matching subset already stored in DB
-    if (g.recordCount > 0 && g.recordCount < storedCount && storedRows.length > 0) {
-      const storedByInv = new Map<string, any>();
-      for (const r of storedRows) {
-        const inv = String(r.invoice_no || '').trim();
-        if (inv) storedByInv.set(inv, r);
-      }
+    const storedByInv = new Map<string, any>();
+    for (const r of storedRows) {
+      const inv = String(r.invoice_no || '').trim();
+      if (inv) storedByInv.set(inv, r);
+    }
 
-      const allMatchSubset = g.data.every((inc: any) => {
-        const inv = String(inc.invoice_no || '').trim();
-        if (!inv) return false;
-        const st = storedByInv.get(inv);
-        if (!st) return false;
-        if (inc.status && st.status && String(inc.status) !== String(st.status)) return false;
-        return true;
-      });
+    const incomingByInv = new Map<string, any>();
+    for (const r of incomingRows) {
+      const inv = String(r.invoice_no || '').trim();
+      if (inv) incomingByInv.set(inv, r);
+    }
 
-      if (allMatchSubset) {
-        preservedDates.push(g.businessDate);
+    let addedCount = 0;
+    let changedCount = 0;
+    let removedCount = 0;
+
+    for (const [inv, inc] of incomingByInv.entries()) {
+      const st = storedByInv.get(inv);
+      if (!st) {
+        addedCount += 1;
         continue;
       }
+
+      const incStatus = String(inc.status || 'Success').trim();
+      const stStatus = String(st.status || 'Success').trim();
+      const incNet = round2(Number(inc.net_sales) || 0);
+      const stNet = round2(Number(st.net_sales) || 0);
+      const incGrand = round2(Number(inc.grand_total) || 0);
+      const stGrand = round2(Number(st.grand_total) || 0);
+      const incOrderType = normStr(inc.order_type);
+      const stOrderType = normStr(st.order_type);
+      const incPayment = normStr(inc.payment_type ?? inc.payment_mode);
+      const stPayment = normStr(st.payment_type ?? st.payment_mode);
+
+      const isChanged =
+        incStatus !== stStatus ||
+        !closeMoney(incNet, stNet) ||
+        !closeMoney(incGrand, stGrand) ||
+        incOrderType !== stOrderType ||
+        incPayment !== stPayment;
+
+      if (isChanged) changedCount += 1;
     }
 
-    // 3. Row count & net sales match stored orders rows directly
-    if (
-      storedRows.length > 0 &&
-      g.recordCount === storedRows.length &&
-      closeMoney(
-        g.totalNetSales,
-        storedRows.reduce((s, r) => s + (Number(r.net_sales) || 0), 0)
-      )
-    ) {
+    for (const inv of storedByInv.keys()) {
+      if (!incomingByInv.has(inv)) removedCount += 1;
+    }
+
+    if (addedCount === 0 && changedCount === 0 && removedCount === 0) {
       preservedDates.push(g.businessDate);
       continue;
     }
 
+    const isPartialSubset = addedCount === 0 && changedCount === 0 && removedCount > 0;
     diffDates.push({
       date: g.businessDate,
-      storedSummary: {
-        recordCount: storedCount,
-        netSales: round2(storedNet),
-      },
-      incomingSummary: {
-        recordCount: g.recordCount,
-        netSales: round2(g.totalNetSales),
-      },
-      reason: g.recordCount !== storedCount ? 'record_count_changed' : 'net_sales_changed',
+      reportType: 'ORDERS_MASTER',
+      storedSummary: { recordCount: storedCount, netSales: round2(storedNet) },
+      incomingSummary: { recordCount: incomingRows.length || g.recordCount, netSales: round2(g.totalNetSales) },
+      addedCount,
+      changedCount,
+      removedCount,
+      isPartialSubset,
+      reason: classifyDiffReason(
+        storedCount,
+        incomingRows.length || g.recordCount,
+        storedNet,
+        g.totalNetSales,
+        addedCount,
+        changedCount,
+        removedCount,
+        'net_sales_changed'
+      ),
       expectedRevision,
     });
   }
@@ -178,7 +331,8 @@ export function classifyOrdersOverlap(
 }
 
 /**
- * Classifies overlapping ITEM_ORDER_DETAILS dates into preserved vs. differing.
+ * Classifies overlapping ITEM_ORDER_DETAILS dates strictly by row multiset comparison
+ * (no early recordCount + totalNetSales skip). Partial-day subsets are flagged (removedCount > 0).
  */
 export function classifyItemOrderDetailsOverlap(
   incomingGroups: IncomingDateGroup[],
@@ -193,50 +347,82 @@ export function classifyItemOrderDetailsOverlap(
     if (!batch) continue;
 
     const storedRows = storedItemsByDate.get(g.businessDate) || [];
+    const incomingRows = Array.isArray(g.data) ? g.data : [];
     const batchCount = batch.record_count != null ? Number(batch.record_count) : null;
     const storedCount = storedRows.length > 0 ? storedRows.length : (batchCount ?? 0);
     const storedNet =
-      batch.total_net_sales != null
-        ? Number(batch.total_net_sales)
-        : round2(
+      storedRows.length > 0
+        ? round2(
             storedRows.reduce(
               (s, r) => s + (!r.status || r.status === 'Success' ? Number(r.net_sales) || 0 : 0),
               0
             )
-          );
+          )
+        : Number(batch.total_net_sales ?? 0);
 
-    if (
-      batchCount !== null &&
-      g.recordCount === batchCount &&
-      closeMoney(g.totalNetSales, storedNet)
-    ) {
+    if (storedRows.length === 0 && incomingRows.length === 0) {
+      if (batchCount !== null && g.recordCount === batchCount && closeMoney(g.totalNetSales, storedNet)) {
+        preservedDates.push(g.businessDate);
+      } else {
+        diffDates.push({
+          date: g.businessDate,
+          reportType: 'ITEM_ORDER_DETAILS',
+          storedSummary: { recordCount: storedCount, netSales: round2(storedNet) },
+          incomingSummary: { recordCount: g.recordCount, netSales: round2(g.totalNetSales) },
+          addedCount: Math.max(0, g.recordCount - storedCount),
+          changedCount: 0,
+          removedCount: Math.max(0, storedCount - g.recordCount),
+          isPartialSubset: g.recordCount < storedCount,
+          reason: g.recordCount !== storedCount ? 'record_count_changed' : 'net_sales_changed',
+        });
+      }
+      continue;
+    }
+
+    const fullKey = (r: any) =>
+      [
+        String(r.invoice_no || '').trim(),
+        normStr(r.item_name),
+        round2(Number(r.quantity) || 0).toFixed(2),
+        String(r.status || 'Success').trim(),
+        round2(Number(r.subtotal ?? r.sub_total ?? 0)).toFixed(2),
+        round2(Number(r.final_total ?? 0)).toFixed(2),
+      ].join('__');
+
+    const pairKey = (r: any) => `${String(r.invoice_no || '').trim()}__${normStr(r.item_name)}`;
+
+    const { addedCount, changedCount, removedCount } = computeMultisetDiff(
+      incomingRows,
+      storedRows,
+      fullKey,
+      pairKey
+    );
+
+    if (addedCount === 0 && changedCount === 0 && removedCount === 0) {
       preservedDates.push(g.businessDate);
       continue;
     }
 
-    if (g.recordCount > 0 && g.recordCount <= storedCount && storedRows.length > 0) {
-      const toKey = (r: any) =>
-        `${String(r.invoice_no || '').trim()}__${String(r.item_name || '').trim().toLowerCase()}__${round2(
-          Number(r.quantity) || 0
-        )}__${String(r.status || 'Success').trim()}`;
-
-      if (isMultisetSubset(g.data.map(toKey), storedRows.map(toKey))) {
-        preservedDates.push(g.businessDate);
-        continue;
-      }
-    }
-
+    const isPartialSubset = addedCount === 0 && changedCount === 0 && removedCount > 0;
     diffDates.push({
       date: g.businessDate,
-      storedSummary: {
-        recordCount: storedCount,
-        netSales: round2(storedNet),
-      },
-      incomingSummary: {
-        recordCount: g.recordCount,
-        netSales: round2(g.totalNetSales),
-      },
-      reason: g.recordCount !== storedCount ? 'record_count_changed' : 'net_sales_changed',
+      reportType: 'ITEM_ORDER_DETAILS',
+      storedSummary: { recordCount: storedCount, netSales: round2(storedNet) },
+      incomingSummary: { recordCount: incomingRows.length || g.recordCount, netSales: round2(g.totalNetSales) },
+      addedCount,
+      changedCount,
+      removedCount,
+      isPartialSubset,
+      reason: classifyDiffReason(
+        storedCount,
+        incomingRows.length || g.recordCount,
+        storedNet,
+        g.totalNetSales,
+        addedCount,
+        changedCount,
+        removedCount,
+        'net_sales_changed'
+      ),
     });
   }
 
@@ -244,7 +430,8 @@ export function classifyItemOrderDetailsOverlap(
 }
 
 /**
- * Classifies overlapping KOT_ITEMWISE dates into preserved vs. differing.
+ * Classifies overlapping KOT_ITEMWISE dates strictly by row multiset comparison including
+ * price, punch_time (minute precision), and prep_time_mins. Partial-day subsets are flagged.
  */
 export function classifyKotOverlap(
   incomingGroups: IncomingDateGroup[],
@@ -259,44 +446,80 @@ export function classifyKotOverlap(
     if (!batch) continue;
 
     const storedRows = storedKotByDate.get(g.businessDate) || [];
+    const incomingRows = Array.isArray(g.data) ? g.data : [];
     const batchCount = batch.record_count != null ? Number(batch.record_count) : null;
     const storedCount = storedRows.length > 0 ? storedRows.length : (batchCount ?? 0);
     const storedNet =
-      batch.total_net_sales != null
-        ? Number(batch.total_net_sales)
-        : round2(storedRows.reduce((s, r) => s + Number(r.qty || 1) * Number(r.price || 0), 0));
+      storedRows.length > 0
+        ? round2(storedRows.reduce((s, r) => s + Number(r.qty || 1) * Number(r.price || 0), 0))
+        : Number(batch.total_net_sales ?? 0);
 
-    if (storedRows.length > 0 && g.recordCount > 0 && g.recordCount <= storedCount) {
-      const toKey = (r: any) =>
-        `${String(r.kot_id || '').trim()}__${String(r.item_name || '').trim().toLowerCase()}__${round2(
-          Number(r.qty || 1)
-        )}__${r.item_status === 'Cancelled' ? 'Cancelled' : 'Success'}`;
-
-      if (isMultisetSubset(g.data.map(toKey), storedRows.map(toKey))) {
+    if (storedRows.length === 0 && incomingRows.length === 0) {
+      if (batchCount !== null && g.recordCount === batchCount && closeMoney(g.totalNetSales, storedNet)) {
         preservedDates.push(g.businessDate);
-        continue;
+      } else {
+        diffDates.push({
+          date: g.businessDate,
+          reportType: 'KOT_ITEMWISE',
+          storedSummary: { recordCount: storedCount, netSales: round2(storedNet) },
+          incomingSummary: { recordCount: g.recordCount, netSales: round2(g.totalNetSales) },
+          addedCount: Math.max(0, g.recordCount - storedCount),
+          changedCount: 0,
+          removedCount: Math.max(0, storedCount - g.recordCount),
+          isPartialSubset: g.recordCount < storedCount,
+          reason: g.recordCount !== storedCount ? 'record_count_changed' : 'records_differ',
+        });
       }
-    } else if (
-      storedRows.length === 0 &&
-      batchCount !== null &&
-      g.recordCount === batchCount &&
-      closeMoney(g.totalNetSales, storedNet)
-    ) {
+      continue;
+    }
+
+    const fullKey = (r: any) =>
+      [
+        String(r.kot_id || '').trim(),
+        normStr(r.item_name),
+        round2(Number(r.qty ?? 1)).toFixed(2),
+        r.item_status === 'Cancelled' ? 'Cancelled' : 'Success',
+        round2(Number(r.price ?? 0)).toFixed(2),
+        normPunchMinute(r.punch_time),
+        r.prep_time_mins === null || r.prep_time_mins === undefined || r.prep_time_mins === ''
+          ? ''
+          : round2(Number(r.prep_time_mins)).toFixed(2),
+      ].join('__');
+
+    const pairKey = (r: any) => `${String(r.kot_id || '').trim()}__${normStr(r.item_name)}`;
+
+    const { addedCount, changedCount, removedCount } = computeMultisetDiff(
+      incomingRows,
+      storedRows,
+      fullKey,
+      pairKey
+    );
+
+    if (addedCount === 0 && changedCount === 0 && removedCount === 0) {
       preservedDates.push(g.businessDate);
       continue;
     }
 
+    const isPartialSubset = addedCount === 0 && changedCount === 0 && removedCount > 0;
     diffDates.push({
       date: g.businessDate,
-      storedSummary: {
-        recordCount: storedCount,
-        netSales: round2(storedNet),
-      },
-      incomingSummary: {
-        recordCount: g.recordCount,
-        netSales: round2(g.totalNetSales),
-      },
-      reason: g.recordCount !== storedCount ? 'record_count_changed' : 'records_differ',
+      reportType: 'KOT_ITEMWISE',
+      storedSummary: { recordCount: storedCount, netSales: round2(storedNet) },
+      incomingSummary: { recordCount: incomingRows.length || g.recordCount, netSales: round2(g.totalNetSales) },
+      addedCount,
+      changedCount,
+      removedCount,
+      isPartialSubset,
+      reason: classifyDiffReason(
+        storedCount,
+        incomingRows.length || g.recordCount,
+        storedNet,
+        g.totalNetSales,
+        addedCount,
+        changedCount,
+        removedCount,
+        'records_differ'
+      ),
     });
   }
 

@@ -1285,74 +1285,145 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                       </div>
 
                       {/* Inline Smart Diff Notice & 1-Click Update Bar */}
-                      {item.status === 'diff_detected' && item.diffDates && item.diffDates.length > 0 && (
-                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                          <div className="text-amber-950 font-medium space-y-0.5 min-w-0">
-                            {item.diffDates.slice(0, 4).map((d) => {
-                              const dateLabel = formatShortCalendarDate(d.date, shortLocale);
-                              let line: string;
-                              if (
-                                d.storedSummary.netSales !== undefined &&
-                                d.incomingSummary.netSales !== undefined
-                              ) {
-                                line = t('finance.sales.import.queue.diffDateSalesLine', {
-                                  date: dateLabel,
-                                  stored: d.storedSummary.recordCount,
-                                  incoming: d.incomingSummary.recordCount,
-                                  storedNet: Math.round(d.storedSummary.netSales).toLocaleString('en-IN'),
-                                  incomingNet: Math.round(d.incomingSummary.netSales).toLocaleString('en-IN'),
-                                });
-                              } else if (d.incomingSummary.changedEmployeeCount !== undefined) {
-                                line = t('finance.sales.import.queue.diffDateAttendanceLine', {
-                                  date: dateLabel,
-                                  changed: d.incomingSummary.changedEmployeeCount,
-                                  stored: d.storedSummary.recordCount,
-                                  incoming: d.incomingSummary.recordCount,
-                                });
-                              } else {
-                                line = t('finance.sales.import.queue.diffDateSalesCountLine', {
-                                  date: dateLabel,
-                                  stored: d.storedSummary.recordCount,
-                                  incoming: d.incomingSummary.recordCount,
-                                });
-                              }
-                              return (
-                                <div key={d.date} className="truncate" title={line}>
-                                  {line}
-                                </div>
-                              );
-                            })}
-                          </div>
+                      {item.status === 'diff_detected' && item.diffDates && item.diffDates.length > 0 && (() => {
+                        const allPureAdditions = item.diffDates.every(
+                          (d) =>
+                            (d.addedCount ?? 0) > 0 &&
+                            (d.changedCount ?? 0) === 0 &&
+                            (d.removedCount ?? 0) === 0
+                        );
+                        return (
+                          <div
+                            className={`rounded-xl border p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                              allPureAdditions
+                                ? 'border-sky-200 bg-sky-50/70'
+                                : 'border-amber-200 bg-amber-50/70'
+                            }`}
+                          >
+                            <div
+                              className={`font-medium space-y-0.5 min-w-0 ${
+                                allPureAdditions ? 'text-sky-950' : 'text-amber-950'
+                              }`}
+                            >
+                              {item.diffDates.slice(0, 4).map((d) => {
+                                const dateLabel = formatShortCalendarDate(d.date, shortLocale);
+                                const added = d.addedCount ?? 0;
+                                const changed = d.changedCount ?? 0;
+                                const removed = d.removedCount ?? 0;
+                                const hasRowCounts =
+                                  d.addedCount !== undefined ||
+                                  d.changedCount !== undefined ||
+                                  d.removedCount !== undefined;
 
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={isProcessingQueue}
-                              onClick={() => handleOverwriteDiffDates(item)}
-                              className="h-7 px-2.5 text-[11px] bg-amber-600 hover:bg-amber-700 text-white font-semibold"
-                            >
-                              {item.diffDates.length === 1
-                                ? t('finance.sales.import.queue.updateDiffSingle', {
-                                    date: formatShortCalendarDate(item.diffDates[0].date, shortLocale),
-                                  })
-                                : t('finance.sales.import.queue.updateDiffPlural', {
-                                    count: item.diffDates.length,
-                                  })}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={isProcessingQueue}
-                              onClick={() => handleKeepSavedDiff(item)}
-                              className="h-7 px-2 text-[11px] text-stone-600 bg-white"
-                            >
-                              {t('finance.sales.import.queue.keepSaved')}
-                            </Button>
+                                let line: string;
+                                if (hasRowCounts && added > 0 && changed === 0 && removed === 0) {
+                                  const rt = d.reportType || item.detectedType;
+                                  if (rt === 'ORDERS_MASTER') {
+                                    line = t(
+                                      added === 1
+                                        ? 'finance.sales.import.queue.diffMissingBillOne'
+                                        : 'finance.sales.import.queue.diffMissingBillMany',
+                                      { date: dateLabel, count: added }
+                                    );
+                                  } else if (rt === 'ITEM_ORDER_DETAILS') {
+                                    line = t(
+                                      added === 1
+                                        ? 'finance.sales.import.queue.diffMissingItemOne'
+                                        : 'finance.sales.import.queue.diffMissingItemMany',
+                                      { date: dateLabel, count: added }
+                                    );
+                                  } else {
+                                    line = t(
+                                      added === 1
+                                        ? 'finance.sales.import.queue.diffMissingKotOne'
+                                        : 'finance.sales.import.queue.diffMissingKotMany',
+                                      { date: dateLabel, count: added }
+                                    );
+                                  }
+                                } else if (hasRowCounts && (added > 0 || changed > 0 || removed > 0)) {
+                                  const parts: string[] = [];
+                                  if (added > 0) {
+                                    parts.push(t('finance.sales.import.queue.diffPartAdded', { count: added }));
+                                  }
+                                  if (changed > 0) {
+                                    parts.push(t('finance.sales.import.queue.diffPartEdited', { count: changed }));
+                                  }
+                                  if (removed > 0) {
+                                    parts.push(
+                                      t('finance.sales.import.queue.diffPartMissingFromFile', { count: removed })
+                                    );
+                                  }
+                                  line = t('finance.sales.import.queue.diffDateWarningLine', {
+                                    date: dateLabel,
+                                    parts: parts.join(', '),
+                                  });
+                                } else if (d.incomingSummary.changedEmployeeCount !== undefined) {
+                                  line = t('finance.sales.import.queue.diffDateAttendanceLine', {
+                                    date: dateLabel,
+                                    changed: d.incomingSummary.changedEmployeeCount,
+                                    stored: d.storedSummary.recordCount,
+                                    incoming: d.incomingSummary.recordCount,
+                                  });
+                                } else if (
+                                  d.storedSummary.netSales !== undefined &&
+                                  d.incomingSummary.netSales !== undefined
+                                ) {
+                                  line = t('finance.sales.import.queue.diffDateSalesLine', {
+                                    date: dateLabel,
+                                    stored: d.storedSummary.recordCount,
+                                    incoming: d.incomingSummary.recordCount,
+                                    storedNet: Math.round(d.storedSummary.netSales).toLocaleString('en-IN'),
+                                    incomingNet: Math.round(d.incomingSummary.netSales).toLocaleString('en-IN'),
+                                  });
+                                } else {
+                                  line = t('finance.sales.import.queue.diffDateSalesCountLine', {
+                                    date: dateLabel,
+                                    stored: d.storedSummary.recordCount,
+                                    incoming: d.incomingSummary.recordCount,
+                                  });
+                                }
+                                return (
+                                  <div key={d.date} className="break-words sm:truncate" title={line}>
+                                    {line}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={isProcessingQueue}
+                                onClick={() => handleOverwriteDiffDates(item)}
+                                className={`h-7 px-2.5 text-[11px] text-white font-semibold ${
+                                  allPureAdditions
+                                    ? 'bg-sky-600 hover:bg-sky-700'
+                                    : 'bg-amber-600 hover:bg-amber-700'
+                                }`}
+                              >
+                                {item.diffDates.length === 1
+                                  ? t('finance.sales.import.queue.updateDiffSingle', {
+                                      date: formatShortCalendarDate(item.diffDates[0].date, shortLocale),
+                                    })
+                                  : t('finance.sales.import.queue.updateDiffPlural', {
+                                      count: item.diffDates.length,
+                                    })}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={isProcessingQueue}
+                                onClick={() => handleKeepSavedDiff(item)}
+                                className="h-7 px-2 text-[11px] text-stone-600 bg-white"
+                              >
+                                {t('finance.sales.import.queue.keepSaved')}
+                              </Button>
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {/* Inline Conflict Resolution Action Bar */}
                       {item.status === 'conflict' && item.conflict && (

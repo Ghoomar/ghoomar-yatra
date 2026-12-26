@@ -253,7 +253,7 @@ export async function POST(request: NextRequest) {
             fetchAllPaginated<any>((from, to) =>
               admin
                 .from('sales_orders')
-                .select('business_date, invoice_no, net_sales, grand_total, status, order_timestamp')
+                .select('business_date, invoice_no, net_sales, grand_total, status, order_type, payment_type, order_timestamp')
                 .in('business_date', existingDates)
                 .order('id', { ascending: true })
                 .range(from, to)
@@ -472,7 +472,7 @@ export async function POST(request: NextRequest) {
           const storedItems = await fetchAllPaginated<any>((from, to) =>
             db
               .from('sales_order_items')
-              .select('business_date, invoice_no, item_name, quantity, net_sales, status')
+              .select('business_date, invoice_no, item_name, quantity, subtotal, net_sales, final_total, status')
               .in('business_date', existingDates)
               .order('id', { ascending: true })
               .range(from, to)
@@ -492,7 +492,7 @@ export async function POST(request: NextRequest) {
           const storedKot = await fetchAllPaginated<any>((from, to) =>
             db
               .from('sales_kot_items')
-              .select('business_date, kot_id, item_name, qty, price, item_status')
+              .select('business_date, kot_id, item_name, qty, price, item_status, punch_time, prep_time_mins')
               .in('business_date', existingDates)
               .order('id', { ascending: true })
               .range(from, to)
@@ -556,32 +556,6 @@ export async function POST(request: NextRequest) {
         let sumGrossSales = 0;
 
         for (const g of targetGroups) {
-          const existingBatch = existingByDate.get(g.businessDate);
-          if (existingBatch && conflictMode === 'overwrite') {
-            await db.from('sales_order_items').delete().eq('batch_id', existingBatch.id);
-            await db.from('sales_import_batches').delete().eq('id', existingBatch.id);
-          }
-
-          const { data: newBatch, error: batchErr } = await db
-            .from('sales_import_batches')
-            .insert({
-              report_type: reportType,
-              business_date: g.businessDate,
-              file_name: file.name,
-              file_checksum: fileChecksum,
-              record_count: g.recordCount,
-              total_net_sales: g.totalNetSales,
-              total_gross_sales: g.totalGrossSales,
-              raw_metadata: { ...metadata, businessDates: [g.businessDate], splitFromMultiDay: isMultiDay },
-              imported_by: callerAuth?.user?.id || user?.id || null,
-            })
-            .select()
-            .single();
-
-          if (batchErr) {
-            return NextResponse.json({ error: `Failed to create batch: ${batchErr.message}` }, { status: 500 });
-          }
-
           const itemsPayload = g.data.map((item: any) => {
             const resolution = resolveItemCategory(item.item_name, lookup);
             if (!resolution.isMatched || resolution.category === 'Uncategorized') {
@@ -593,7 +567,6 @@ export async function POST(request: NextRequest) {
               }
             }
             return {
-              batch_id: newBatch.id,
               business_date: g.businessDate,
               order_timestamp: item.order_timestamp,
               hour_of_day: item.hour_of_day,
@@ -624,20 +597,7 @@ export async function POST(request: NextRequest) {
             };
           });
 
-          try {
-            for (let i = 0; i < itemsPayload.length; i += 100) {
-              const chunk = itemsPayload.slice(i, i + 100);
-              const { error: insErr } = await db.from('sales_order_items').insert(chunk);
-              if (insErr) {
-                throw new Error(`Failed to insert detailed order items: ${insErr.message}`);
-              }
-            }
-          } catch (err) {
-            await db.from('sales_import_batches').delete().eq('id', newBatch.id);
-            throw err;
-          }
-
-          // Derive and synchronize sales_hourly_items for g.businessDate
+          // Derive and synchronize sales_hourly_items for g.businessDate inside the same atomic transaction
           const hourlyAggregationMap = new Map<
             string,
             {
@@ -693,10 +653,7 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          await db.from('sales_hourly_items').delete().eq('business_date', g.businessDate);
-
           const derivedHourlyPayload = Array.from(hourlyAggregationMap.values()).map((row) => ({
-            batch_id: newBatch.id,
             business_date: g.businessDate,
             hour_of_day: row.hour_of_day,
             hour_label: row.hour_label,
@@ -712,13 +669,30 @@ export async function POST(request: NextRequest) {
             net_sales: Math.round(row.net_sales * 100) / 100,
           }));
 
-          for (let i = 0; i < derivedHourlyPayload.length; i += 100) {
-            const chunk = derivedHourlyPayload.slice(i, i + 100);
-            const { error: hInsErr } = await db.from('sales_hourly_items').insert(chunk);
-            if (hInsErr) {
-              console.error('Failed to insert derived hourly items:', hInsErr);
-            }
+          const { data: rpcRes, error: rpcErr } = await db.rpc('fn_import_item_order_details_atomic', {
+            p_batch: {
+              business_date: g.businessDate,
+              file_name: file.name,
+              file_checksum: fileChecksum,
+              record_count: g.recordCount,
+              total_net_sales: g.totalNetSales,
+              total_gross_sales: g.totalGrossSales,
+              raw_metadata: { ...metadata, businessDates: [g.businessDate], splitFromMultiDay: isMultiDay },
+              imported_by: callerAuth?.user?.id || user?.id || null,
+            },
+            p_items: itemsPayload,
+            p_hourly_items: derivedHourlyPayload,
+            p_overwrite: conflictMode === 'overwrite',
+          });
+
+          if (rpcErr || !rpcRes?.success || !rpcRes?.batch) {
+            return NextResponse.json(
+              { error: `Failed to import item order details for ${g.businessDate}: ${rpcErr?.message || 'unexpected response'}` },
+              { status: 500 }
+            );
           }
+
+          const newBatch = rpcRes.batch;
 
           try {
             await reapplyManualBillEditsForDate(g.businessDate);
@@ -852,38 +826,8 @@ export async function POST(request: NextRequest) {
       let sumGrossSales = 0;
 
       for (const g of targetGroups) {
-        const existingBatch = existingByDate.get(g.businessDate);
-        if (existingBatch && conflictMode === 'overwrite') {
-          await db.from('sales_kot_items').delete().eq('batch_id', existingBatch.id);
-          await db.from('sales_import_batches').delete().eq('id', existingBatch.id);
-        }
-        if (conflictMode === 'overwrite') {
-          await db.from('sales_kot_items').delete().eq('business_date', g.businessDate);
-        }
-
-        const { data: newBatch, error: batchErr } = await db
-          .from('sales_import_batches')
-          .insert({
-            report_type: reportType,
-            business_date: g.businessDate,
-            file_name: file.name,
-            file_checksum: fileChecksum,
-            record_count: g.recordCount,
-            total_net_sales: g.totalNetSales,
-            total_gross_sales: g.totalGrossSales,
-            raw_metadata: { ...metadata, businessDates: [g.businessDate], splitFromMultiDay: isMultiDay },
-            imported_by: callerAuth?.user?.id || user?.id || null,
-          })
-          .select()
-          .single();
-
-        if (batchErr) {
-          return NextResponse.json({ error: `Failed to create batch: ${batchErr.message}` }, { status: 500 });
-        }
-
         const kotOrderMap = kotOrderMapByDate.get(g.businessDate) || new Map<string, string>();
         const kotPayload = g.data.map((item: any) => ({
-          batch_id: newBatch.id,
           business_date: g.businessDate,
           kot_id: String(item.kot_id).trim(),
           order_type: item.order_type || null,
@@ -903,20 +847,29 @@ export async function POST(request: NextRequest) {
           sales_order_id: kotOrderMap.get(String(item.kot_id).trim()) || null,
         }));
 
-        try {
-          for (let i = 0; i < kotPayload.length; i += 200) {
-            const chunk = kotPayload.slice(i, i + 200);
-            const { error: kotErr } = await db.from('sales_kot_items').insert(chunk);
-            if (kotErr) {
-              throw new Error(`Failed to insert KOT items: ${kotErr.message}`);
-            }
-          }
-        } catch (err) {
-          await db.from('sales_import_batches').delete().eq('id', newBatch.id);
-          throw err;
+        const { data: rpcRes, error: rpcErr } = await db.rpc('fn_import_kot_itemwise_atomic', {
+          p_batch: {
+            business_date: g.businessDate,
+            file_name: file.name,
+            file_checksum: fileChecksum,
+            record_count: g.recordCount,
+            total_net_sales: g.totalNetSales,
+            total_gross_sales: g.totalGrossSales,
+            raw_metadata: { ...metadata, businessDates: [g.businessDate], splitFromMultiDay: isMultiDay },
+            imported_by: callerAuth?.user?.id || user?.id || null,
+          },
+          p_items: kotPayload,
+          p_overwrite: conflictMode === 'overwrite',
+        });
+
+        if (rpcErr || !rpcRes?.success || !rpcRes?.batch) {
+          return NextResponse.json(
+            { error: `Failed to import KOT items for ${g.businessDate}: ${rpcErr?.message || 'unexpected response'}` },
+            { status: 500 }
+          );
         }
 
-        createdBatches.push(newBatch);
+        createdBatches.push(rpcRes.batch);
         totalImportedRecords += g.recordCount;
         sumNetSales += g.totalNetSales;
         sumGrossSales += g.totalGrossSales;

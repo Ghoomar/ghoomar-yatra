@@ -639,7 +639,11 @@ test('(j) smart automatic import overlap & diff classification helpers', () => {
         businessDate: '2026-12-14',
         recordCount: 3,
         totalNetSales: 1500,
-        data: [],
+        data: [
+          { invoice_no: '101', net_sales: 500, status: 'Success' },
+          { invoice_no: '102', net_sales: 500, status: 'Success' },
+          { invoice_no: '103', net_sales: 500, status: 'Success' },
+        ],
       },
       {
         // Harmless spillover subset (e.g. 00:15 AM invoice already saved in 2026-12-15)
@@ -667,12 +671,15 @@ test('(j) smart automatic import overlap & diff classification helpers', () => {
     storedOrders,
     ordersRev
   );
-  assert.deepEqual(ordersRes.preservedDates, ['2026-12-14', '2026-12-15']);
-  assert.equal(ordersRes.diffDates.length, 1);
-  assert.equal(ordersRes.diffDates[0].date, '2026-12-16');
-  assert.equal(ordersRes.diffDates[0].storedSummary.recordCount, 40);
-  assert.equal(ordersRes.diffDates[0].incomingSummary.recordCount, 95);
-  assert.equal(ordersRes.diffDates[0].expectedRevision, 4);
+  assert.deepEqual(ordersRes.preservedDates, ['2026-12-14']);
+  assert.equal(ordersRes.diffDates.length, 2);
+  assert.equal(ordersRes.diffDates[0].date, '2026-12-15');
+  assert.equal(ordersRes.diffDates[0].isPartialSubset, true);
+  assert.equal(ordersRes.diffDates[0].removedCount, 2);
+  assert.equal(ordersRes.diffDates[1].date, '2026-12-16');
+  assert.equal(ordersRes.diffDates[1].storedSummary.recordCount, 40);
+  assert.equal(ordersRes.diffDates[1].incomingSummary.recordCount, 95);
+  assert.equal(ordersRes.diffDates[1].expectedRevision, 4);
 
   // 3. ITEM_ORDER_DETAILS overlap
   const itemRes = classifyItemOrderDetailsOverlap(
@@ -705,9 +712,12 @@ test('(j) smart automatic import overlap & diff classification helpers', () => {
       ['2026-12-16', []],
     ])
   );
-  assert.deepEqual(itemRes.preservedDates, ['2026-12-15']);
-  assert.equal(itemRes.diffDates.length, 1);
-  assert.equal(itemRes.diffDates[0].date, '2026-12-16');
+  assert.deepEqual(itemRes.preservedDates, []);
+  assert.equal(itemRes.diffDates.length, 2);
+  assert.equal(itemRes.diffDates[0].date, '2026-12-15');
+  assert.equal(itemRes.diffDates[0].isPartialSubset, true);
+  assert.equal(itemRes.diffDates[0].removedCount, 1);
+  assert.equal(itemRes.diffDates[1].date, '2026-12-16');
 
   // 4. KOT_ITEMWISE overlap
   const kotRes = classifyKotOverlap(
@@ -749,9 +759,12 @@ test('(j) smart automatic import overlap & diff classification helpers', () => {
       ],
     ])
   );
-  assert.deepEqual(kotRes.preservedDates, ['2026-12-15']);
-  assert.equal(kotRes.diffDates.length, 1);
-  assert.equal(kotRes.diffDates[0].date, '2026-12-16');
+  assert.deepEqual(kotRes.preservedDates, []);
+  assert.equal(kotRes.diffDates.length, 2);
+  assert.equal(kotRes.diffDates[0].date, '2026-12-15');
+  assert.equal(kotRes.diffDates[0].isPartialSubset, true);
+  assert.equal(kotRes.diffDates[0].removedCount, 1);
+  assert.equal(kotRes.diffDates[1].date, '2026-12-16');
 
   // 5. EXECUTIVE_SUMMARY overlap
   const execSame = classifyExecutiveSummaryOverlap(
