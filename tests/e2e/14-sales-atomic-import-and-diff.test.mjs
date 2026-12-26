@@ -7,6 +7,8 @@ import {
   classifyOrdersOverlap,
   classifyItemOrderDetailsOverlap,
   classifyKotOverlap,
+  MAX_DIFF_SAMPLE_ROWS,
+  sortPendingImportsByDependency,
 } from '../../src/lib/sales/smart-import-diff.ts';
 
 const ROOT = process.cwd();
@@ -98,6 +100,86 @@ test('ORDERS_MASTER row-level diff detects ₹0 missing bill, edits, balanced sw
   );
   assert.deepEqual(identical.preservedDates, ['2026-12-13']);
   assert.equal(identical.diffDates.length, 0);
+
+  // 6. Sample row diff arrays & exact 25-row cap
+  const manyIncoming = [
+    ...stored,
+    ...Array.from({ length: 30 }, (_, i) => ({
+      invoice_no: `2${String(i).padStart(2, '0')}`,
+      status: 'Success',
+      net_sales: 100,
+      grand_total: 105,
+      order_type: 'Dine In',
+      payment_type: 'UPI',
+      order_timestamp: '2026-12-13T14:30:00Z',
+    })),
+  ];
+  const capped = classifyOrdersOverlap(
+    [{ businessDate: '2026-12-13', recordCount: manyIncoming.length, totalNetSales: 3800, data: manyIncoming }],
+    existingBatches,
+    new Map([['2026-12-13', stored]])
+  );
+  assert.equal(capped.diffDates[0].sampleRows.length, MAX_DIFF_SAMPLE_ROWS);
+  assert.equal(capped.diffDates[0].remainingDiffRows, 5);
+  assert.equal(capped.diffDates[0].sampleRows[0].kind, 'added');
+  assert.equal(capped.diffDates[0].sampleRows[0].ref, '#200');
+  assert.equal(capped.diffDates[0].sampleRows[0].time, '20:00');
+  assert.equal(capped.diffDates[0].netDelta, 3000);
+});
+
+test('sortPendingImportsByDependency enforces ORDERS -> ITEM -> KOT -> MULTIDAY -> EXECUTIVE order', () => {
+  const input = [
+    { id: 'exec', detectedType: 'EXECUTIVE_SUMMARY', category: 'sales' },
+    { id: 'audit', detectedType: 'DISCOUNTED_ORDERS', category: 'multiday' },
+    { id: 'kot', detectedType: 'KOT_ITEMWISE', category: 'sales' },
+    { id: 'item', detectedType: 'ITEM_ORDER_DETAILS', category: 'sales' },
+    { id: 'orders', detectedType: 'ORDERS_MASTER', category: 'sales' },
+  ];
+  const sorted = sortPendingImportsByDependency(input).map((x) => x.id);
+  assert.deepEqual(sorted, ['orders', 'item', 'kot', 'audit', 'exec']);
+});
+
+test('sampleRows includes edited changeSummary for ORDERS_MASTER, ITEM_ORDER_DETAILS, and KOT_ITEMWISE', () => {
+  const oRes = classifyOrdersOverlap(
+    [{
+      businessDate: '2026-12-13',
+      recordCount: 1,
+      totalNetSales: 500,
+      data: [{ invoice_no: '101', status: 'Cancelled', net_sales: 500, grand_total: 525, order_type: 'Dine In', payment_type: 'Cash' }],
+    }],
+    new Map([['2026-12-13', { record_count: 1, total_net_sales: 500 }]]),
+    new Map([['2026-12-13', [{ invoice_no: '101', status: 'Success', net_sales: 500, grand_total: 525, order_type: 'Dine In', payment_type: 'Cash' }]]])
+  );
+  assert.equal(oRes.diffDates[0].sampleRows[0].kind, 'edited');
+  assert.match(oRes.diffDates[0].sampleRows[0].changeSummary, /Success → Cancelled/);
+
+  const iRes = classifyItemOrderDetailsOverlap(
+    [{
+      businessDate: '2026-12-13',
+      recordCount: 1,
+      totalNetSales: 140,
+      data: [{ invoice_no: '101', item_name: 'Lassi', quantity: 1, status: 'Success', subtotal: 140, net_sales: 140, final_total: 140 }],
+    }],
+    new Map([['2026-12-13', { record_count: 1, total_net_sales: 120 }]]),
+    new Map([['2026-12-13', [{ invoice_no: '101', item_name: 'Lassi', quantity: 1, status: 'Success', subtotal: 120, net_sales: 120, final_total: 120 }]]])
+  );
+  assert.equal(iRes.diffDates[0].sampleRows[0].kind, 'edited');
+  assert.match(iRes.diffDates[0].sampleRows[0].changeSummary, /₹120 → ₹140/);
+
+  const kRes = classifyKotOverlap(
+    [{
+      businessDate: '2026-12-13',
+      recordCount: 1,
+      totalNetSales: 114,
+      data: [{ kot_id: 'K-9', item_name: 'Chai', qty: 2, item_status: 'Success', price: 57, punch_time: '2026-12-13T12:00:00Z', prep_time_mins: 5 }],
+    }],
+    new Map([['2026-12-13', { record_count: 0, total_net_sales: 0 }]]),
+    new Map([['2026-12-13', []]])
+  );
+  assert.equal(kRes.diffDates[0].sampleRows[0].kind, 'added');
+  assert.equal(kRes.diffDates[0].sampleRows[0].ref, 'KOT K-9');
+  assert.equal(kRes.diffDates[0].sampleRows[0].amount, 114);
+  assert.equal(kRes.diffDates[0].netDelta, 114);
 });
 
 test('ITEM_ORDER_DETAILS row-level diff catches ₹0 missing items, balanced swaps, edits, and identical days', () => {

@@ -472,7 +472,7 @@ export async function POST(request: NextRequest) {
           const storedItems = await fetchAllPaginated<any>((from, to) =>
             db
               .from('sales_order_items')
-              .select('business_date, invoice_no, item_name, quantity, subtotal, net_sales, final_total, status')
+              .select('business_date, order_timestamp, invoice_no, item_name, quantity, subtotal, net_sales, final_total, status')
               .in('business_date', existingDates)
               .order('id', { ascending: true })
               .range(from, to)

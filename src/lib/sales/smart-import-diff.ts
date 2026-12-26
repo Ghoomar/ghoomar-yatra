@@ -18,6 +18,18 @@ export type SalesOverlapReportType =
   | 'EXECUTIVE_SUMMARY'
   | 'ATTENDANCE_MASTER';
 
+export const MAX_DIFF_SAMPLE_ROWS = 25;
+
+export interface DiffSampleRow {
+  kind: 'added' | 'edited' | 'removed';
+  ref: string;
+  time?: string;
+  label: string;
+  qty?: number;
+  amount?: number;
+  changeSummary?: string;
+}
+
 export interface DateOverlapDiffEntry {
   date: string;
   reportType?: SalesOverlapReportType;
@@ -26,9 +38,44 @@ export interface DateOverlapDiffEntry {
   addedCount?: number;
   changedCount?: number;
   removedCount?: number;
+  netDelta?: number;
+  sampleRows?: DiffSampleRow[];
+  remainingDiffRows?: number;
   isPartialSubset?: boolean;
   reason: 'record_count_changed' | 'net_sales_changed' | 'records_differ' | 'status_changed';
   expectedRevision?: number;
+}
+
+export function getImportDependencyRank(
+  reportType: string | null | undefined,
+  category?: string
+): number {
+  const rt = String(reportType || '').toUpperCase();
+  if (rt === 'ORDERS_MASTER') return 1;
+  if (rt === 'ITEM_ORDER_DETAILS') return 2;
+  if (rt === 'KOT_ITEMWISE') return 3;
+  if (
+    category === 'multiday' ||
+    rt === 'COMPLIMENTARY_ORDERS' ||
+    rt === 'DISCOUNTED_ORDERS' ||
+    rt === 'DUE_PAYMENTS' ||
+    rt === 'ORDER_PRINT_COUNTS' ||
+    rt === 'ORDER_AUDIT_ITEMWISE'
+  ) {
+    return 4;
+  }
+  if (rt === 'EXECUTIVE_SUMMARY') return 5;
+  return 6;
+}
+
+export function sortPendingImportsByDependency<
+  T extends { detectedType?: string | null; reportType?: string | null; category?: string }
+>(items: T[]): T[] {
+  return [...items].sort(
+    (a, b) =>
+      getImportDependencyRank(a.reportType || a.detectedType, a.category) -
+      getImportDependencyRank(b.reportType || b.detectedType, b.category)
+  );
 }
 
 export interface OverlapClassificationResult {
@@ -112,12 +159,49 @@ function normPunchMinute(val: unknown): string {
   return str.slice(0, 16);
 }
 
+function formatIstHhMm(val: unknown): string | undefined {
+  if (val === null || val === undefined || val === '') return undefined;
+  const str = String(val).trim();
+  const ms = Date.parse(str);
+  if (!Number.isFinite(ms)) return undefined;
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(ms));
+  } catch {
+    return str.slice(11, 16) || undefined;
+  }
+}
+
+function capSampleRows(rows: DiffSampleRow[]): {
+  sampleRows: DiffSampleRow[];
+  remainingDiffRows: number;
+} {
+  if (rows.length <= MAX_DIFF_SAMPLE_ROWS) {
+    return { sampleRows: rows, remainingDiffRows: 0 };
+  }
+  return {
+    sampleRows: rows.slice(0, MAX_DIFF_SAMPLE_ROWS),
+    remainingDiffRows: rows.length - MAX_DIFF_SAMPLE_ROWS,
+  };
+}
+
 function computeMultisetDiff<T>(
   incoming: T[],
   stored: T[],
   fullKeyFn: (row: T) => string,
   pairKeyFn: (row: T) => string
-): { addedCount: number; changedCount: number; removedCount: number } {
+): {
+  addedCount: number;
+  changedCount: number;
+  removedCount: number;
+  addedRows: T[];
+  editedPairs: Array<{ stored: T; incoming: T }>;
+  removedRows: T[];
+} {
   const storedPool = new Map<string, T[]>();
   for (const row of stored) {
     const k = fullKeyFn(row);
@@ -142,8 +226,6 @@ function computeMultisetDiff<T>(
     for (const row of arr) unmatchedStored.push(row);
   }
 
-  // Pair strictly when a stable pairing key has exactly 1 unmatched incoming and 1 unmatched stored row
-  // so addedCount, changedCount, and removedCount stay mutually exclusive with zero double-counting.
   const incByPair = new Map<string, T[]>();
   for (const row of unmatchedIncoming) {
     const pk = pairKeyFn(row);
@@ -160,23 +242,30 @@ function computeMultisetDiff<T>(
     else stoByPair.set(pk, [row]);
   }
 
-  let changedCount = 0;
-  let addedCount = 0;
-  let removedCount = 0;
+  const addedRows: T[] = [];
+  const editedPairs: Array<{ stored: T; incoming: T }> = [];
+  const removedRows: T[] = [];
 
   const allPairKeys = new Set<string>([...incByPair.keys(), ...stoByPair.keys()]);
   for (const pk of allPairKeys) {
     const incArr = incByPair.get(pk) || [];
     const stoArr = stoByPair.get(pk) || [];
     if (pk && incArr.length === 1 && stoArr.length === 1) {
-      changedCount += 1;
+      editedPairs.push({ stored: stoArr[0], incoming: incArr[0] });
     } else {
-      addedCount += incArr.length;
-      removedCount += stoArr.length;
+      addedRows.push(...incArr);
+      removedRows.push(...stoArr);
     }
   }
 
-  return { addedCount, changedCount, removedCount };
+  return {
+    addedCount: addedRows.length,
+    changedCount: editedPairs.length,
+    removedCount: removedRows.length,
+    addedRows,
+    editedPairs,
+    removedRows,
+  };
 }
 
 function classifyDiffReason(
@@ -265,11 +354,25 @@ export function classifyOrdersOverlap(
     let addedCount = 0;
     let changedCount = 0;
     let removedCount = 0;
+    const allSamples: DiffSampleRow[] = [];
+
+    const orderLabel = (r: any) =>
+      [r.order_type, r.payment_type ?? r.payment_mode]
+        .map((x) => String(x || '').trim())
+        .filter(Boolean)
+        .join(' · ') || 'Order';
 
     for (const [inv, inc] of incomingByInv.entries()) {
       const st = storedByInv.get(inv);
       if (!st) {
         addedCount += 1;
+        allSamples.push({
+          kind: 'added',
+          ref: `#${inv}`,
+          time: formatIstHhMm(inc.order_timestamp),
+          label: orderLabel(inc),
+          amount: round2(Number(inc.net_sales ?? inc.grand_total) || 0),
+        });
         continue;
       }
 
@@ -284,18 +387,41 @@ export function classifyOrdersOverlap(
       const incPayment = normStr(inc.payment_type ?? inc.payment_mode);
       const stPayment = normStr(st.payment_type ?? st.payment_mode);
 
-      const isChanged =
-        incStatus !== stStatus ||
-        !closeMoney(incNet, stNet) ||
-        !closeMoney(incGrand, stGrand) ||
-        incOrderType !== stOrderType ||
-        incPayment !== stPayment;
+      const changes: string[] = [];
+      if (incStatus !== stStatus) changes.push(`${stStatus} → ${incStatus}`);
+      if (!closeMoney(incNet, stNet)) changes.push(`₹${stNet} → ₹${incNet}`);
+      else if (!closeMoney(incGrand, stGrand)) changes.push(`Total ₹${stGrand} → ₹${incGrand}`);
+      if (incOrderType !== stOrderType) {
+        changes.push(`${String(st.order_type || '—')} → ${String(inc.order_type || '—')}`);
+      }
+      if (incPayment !== stPayment) {
+        changes.push(`${String(st.payment_type ?? st.payment_mode ?? '—')} → ${String(inc.payment_type ?? inc.payment_mode ?? '—')}`);
+      }
 
-      if (isChanged) changedCount += 1;
+      if (changes.length > 0) {
+        changedCount += 1;
+        allSamples.push({
+          kind: 'edited',
+          ref: `#${inv}`,
+          time: formatIstHhMm(inc.order_timestamp ?? st.order_timestamp),
+          label: orderLabel(inc),
+          amount: incNet,
+          changeSummary: changes.join(' · '),
+        });
+      }
     }
 
-    for (const inv of storedByInv.keys()) {
-      if (!incomingByInv.has(inv)) removedCount += 1;
+    for (const [inv, st] of storedByInv.entries()) {
+      if (!incomingByInv.has(inv)) {
+        removedCount += 1;
+        allSamples.push({
+          kind: 'removed',
+          ref: `#${inv}`,
+          time: formatIstHhMm(st.order_timestamp),
+          label: orderLabel(st),
+          amount: round2(Number(st.net_sales ?? st.grand_total) || 0),
+        });
+      }
     }
 
     if (addedCount === 0 && changedCount === 0 && removedCount === 0) {
@@ -303,6 +429,7 @@ export function classifyOrdersOverlap(
       continue;
     }
 
+    const { sampleRows, remainingDiffRows } = capSampleRows(allSamples);
     const isPartialSubset = addedCount === 0 && changedCount === 0 && removedCount > 0;
     diffDates.push({
       date: g.businessDate,
@@ -312,6 +439,9 @@ export function classifyOrdersOverlap(
       addedCount,
       changedCount,
       removedCount,
+      netDelta: round2(g.totalNetSales - storedNet),
+      sampleRows,
+      remainingDiffRows,
       isPartialSubset,
       reason: classifyDiffReason(
         storedCount,
@@ -391,18 +521,64 @@ export function classifyItemOrderDetailsOverlap(
 
     const pairKey = (r: any) => `${String(r.invoice_no || '').trim()}__${normStr(r.item_name)}`;
 
-    const { addedCount, changedCount, removedCount } = computeMultisetDiff(
-      incomingRows,
-      storedRows,
-      fullKey,
-      pairKey
-    );
+    const {
+      addedCount,
+      changedCount,
+      removedCount,
+      addedRows,
+      editedPairs,
+      removedRows,
+    } = computeMultisetDiff(incomingRows, storedRows, fullKey, pairKey);
 
     if (addedCount === 0 && changedCount === 0 && removedCount === 0) {
       preservedDates.push(g.businessDate);
       continue;
     }
 
+    const allSamples: DiffSampleRow[] = [];
+    for (const r of addedRows) {
+      allSamples.push({
+        kind: 'added',
+        ref: `#${String(r.invoice_no || '').trim()}`,
+        time: formatIstHhMm(r.order_timestamp),
+        label: String(r.item_name || '').trim() || 'Item',
+        qty: round2(Number(r.quantity) || 0),
+        amount: round2(Number(r.final_total ?? r.net_sales ?? r.subtotal) || 0),
+      });
+    }
+    for (const { stored: st, incoming: inc } of editedPairs) {
+      const changes: string[] = [];
+      const stSt = String(st.status || 'Success').trim();
+      const incSt = String(inc.status || 'Success').trim();
+      if (stSt !== incSt) changes.push(`${stSt} → ${incSt}`);
+      const stQty = round2(Number(st.quantity) || 0);
+      const incQty = round2(Number(inc.quantity) || 0);
+      if (stQty !== incQty) changes.push(`Qty ${stQty} → ${incQty}`);
+      const stAmt = round2(Number(st.final_total ?? st.subtotal) || 0);
+      const incAmt = round2(Number(inc.final_total ?? inc.subtotal) || 0);
+      if (stAmt !== incAmt) changes.push(`₹${stAmt} → ₹${incAmt}`);
+      allSamples.push({
+        kind: 'edited',
+        ref: `#${String(inc.invoice_no || '').trim()}`,
+        time: formatIstHhMm(inc.order_timestamp ?? st.order_timestamp),
+        label: String(inc.item_name || '').trim() || 'Item',
+        qty: incQty,
+        amount: incAmt,
+        changeSummary: changes.join(' · ') || undefined,
+      });
+    }
+    for (const r of removedRows) {
+      allSamples.push({
+        kind: 'removed',
+        ref: `#${String(r.invoice_no || '').trim()}`,
+        time: formatIstHhMm(r.order_timestamp),
+        label: String(r.item_name || '').trim() || 'Item',
+        qty: round2(Number(r.quantity) || 0),
+        amount: round2(Number(r.final_total ?? r.net_sales ?? r.subtotal) || 0),
+      });
+    }
+
+    const { sampleRows, remainingDiffRows } = capSampleRows(allSamples);
     const isPartialSubset = addedCount === 0 && changedCount === 0 && removedCount > 0;
     diffDates.push({
       date: g.businessDate,
@@ -412,6 +588,9 @@ export function classifyItemOrderDetailsOverlap(
       addedCount,
       changedCount,
       removedCount,
+      netDelta: round2(g.totalNetSales - storedNet),
+      sampleRows,
+      remainingDiffRows,
       isPartialSubset,
       reason: classifyDiffReason(
         storedCount,
@@ -488,18 +667,70 @@ export function classifyKotOverlap(
 
     const pairKey = (r: any) => `${String(r.kot_id || '').trim()}__${normStr(r.item_name)}`;
 
-    const { addedCount, changedCount, removedCount } = computeMultisetDiff(
-      incomingRows,
-      storedRows,
-      fullKey,
-      pairKey
-    );
+    const {
+      addedCount,
+      changedCount,
+      removedCount,
+      addedRows,
+      editedPairs,
+      removedRows,
+    } = computeMultisetDiff(incomingRows, storedRows, fullKey, pairKey);
 
     if (addedCount === 0 && changedCount === 0 && removedCount === 0) {
       preservedDates.push(g.businessDate);
       continue;
     }
 
+    const allSamples: DiffSampleRow[] = [];
+    for (const r of addedRows) {
+      allSamples.push({
+        kind: 'added',
+        ref: `KOT ${String(r.kot_id || '').trim()}`,
+        time: formatIstHhMm(r.punch_time),
+        label: String(r.item_name || '').trim() || 'Item',
+        qty: round2(Number(r.qty ?? 1)),
+        amount: round2(Number(r.qty ?? 1) * Number(r.price ?? 0)),
+      });
+    }
+    for (const { stored: st, incoming: inc } of editedPairs) {
+      const changes: string[] = [];
+      const stSt = st.item_status === 'Cancelled' ? 'Cancelled' : 'Success';
+      const incSt = inc.item_status === 'Cancelled' ? 'Cancelled' : 'Success';
+      if (stSt !== incSt) changes.push(`${stSt} → ${incSt}`);
+      const stQty = round2(Number(st.qty ?? 1));
+      const incQty = round2(Number(inc.qty ?? 1));
+      if (stQty !== incQty) changes.push(`Qty ${stQty} → ${incQty}`);
+      const stPrice = round2(Number(st.price ?? 0));
+      const incPrice = round2(Number(inc.price ?? 0));
+      if (stPrice !== incPrice) changes.push(`₹${stPrice} → ₹${incPrice}`);
+      const stT = formatIstHhMm(st.punch_time);
+      const incT = formatIstHhMm(inc.punch_time);
+      if (stT && incT && stT !== incT) changes.push(`${stT} → ${incT}`);
+      const stPrep = st.prep_time_mins == null || st.prep_time_mins === '' ? null : round2(Number(st.prep_time_mins));
+      const incPrep = inc.prep_time_mins == null || inc.prep_time_mins === '' ? null : round2(Number(inc.prep_time_mins));
+      if (stPrep !== incPrep) changes.push(`Prep ${stPrep ?? '—'}m → ${incPrep ?? '—'}m`);
+      allSamples.push({
+        kind: 'edited',
+        ref: `KOT ${String(inc.kot_id || '').trim()}`,
+        time: incT ?? stT,
+        label: String(inc.item_name || '').trim() || 'Item',
+        qty: incQty,
+        amount: round2(incQty * incPrice),
+        changeSummary: changes.join(' · ') || undefined,
+      });
+    }
+    for (const r of removedRows) {
+      allSamples.push({
+        kind: 'removed',
+        ref: `KOT ${String(r.kot_id || '').trim()}`,
+        time: formatIstHhMm(r.punch_time),
+        label: String(r.item_name || '').trim() || 'Item',
+        qty: round2(Number(r.qty ?? 1)),
+        amount: round2(Number(r.qty ?? 1) * Number(r.price ?? 0)),
+      });
+    }
+
+    const { sampleRows, remainingDiffRows } = capSampleRows(allSamples);
     const isPartialSubset = addedCount === 0 && changedCount === 0 && removedCount > 0;
     diffDates.push({
       date: g.businessDate,
@@ -509,6 +740,9 @@ export function classifyKotOverlap(
       addedCount,
       changedCount,
       removedCount,
+      netDelta: round2(g.totalNetSales - storedNet),
+      sampleRows,
+      remainingDiffRows,
       isPartialSubset,
       reason: classifyDiffReason(
         storedCount,

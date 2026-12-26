@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -40,6 +40,7 @@ import type { MultidayDiffPreview } from '@/lib/sales/multiday-diff';
 import {
   shouldAutoApplyMultidayPreview,
   buildMultidayAutoApplyPayload,
+  sortPendingImportsByDependency,
   type DateOverlapDiffEntry,
   type ImportConflictMode,
 } from '@/lib/sales/smart-import-diff';
@@ -114,6 +115,9 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
   const [isProcessingQueue, setIsProcessingQueue] = useState(false);
   const [activeDiffItemId, setActiveDiffItemId] = useState<string | null>(null);
   const [applyingDiff, setApplyingDiff] = useState(false);
+  const [expandedDiffKeys, setExpandedDiffKeys] = useState<Set<string>>(() => new Set());
+  const [confirmBulkRemoval, setConfirmBulkRemoval] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number } | null>(null);
   const [bannerMessage, setBannerMessage] = useState<{
     type: 'success' | 'error' | 'warning';
     text: string;
@@ -821,6 +825,148 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
     [processSingleItem, refreshAfterSuccess]
   );
 
+  const toggleDiffExpand = useCallback((key: string) => {
+    setExpandedDiffKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
+  const pendingDecisionItems = useMemo(
+    () => queue.filter((q) => q.status === 'diff_detected' || q.status === 'diff_ready'),
+    [queue]
+  );
+
+  const filesWithRemovalsCount = useMemo(
+    () =>
+      pendingDecisionItems.filter(
+        (item) =>
+          item.status === 'diff_detected' &&
+          Array.isArray(item.diffDates) &&
+          item.diffDates.some((d) => (d.removedCount ?? 0) > 0)
+      ).length,
+    [pendingDecisionItems]
+  );
+
+  const executeUpdateAllPending = useCallback(async () => {
+    const ordered = sortPendingImportsByDependency(pendingDecisionItems);
+    if (ordered.length === 0) return;
+    setConfirmBulkRemoval(false);
+    setIsProcessingQueue(true);
+    setBulkProgress({ current: 0, total: ordered.length });
+    let anySucceeded = false;
+
+    try {
+      for (let i = 0; i < ordered.length; i++) {
+        const item = ordered[i];
+        setBulkProgress({ current: i + 1, total: ordered.length });
+
+        if (item.status === 'diff_detected') {
+          const targets = (item.diffDates || []).map((d) => d.date);
+          if (targets.length === 0) continue;
+          try {
+            const ok = await processSingleItem(item, 'overwrite', targets);
+            if (ok) anySucceeded = true;
+          } catch (err: any) {
+            updateItem(item.id, {
+              status: 'error',
+              statusBadgeText: t('finance.sales.import.queue.statuses.error'),
+              detailText: err?.message || t('finance.sales.multidayImport.applyFailed'),
+            });
+          }
+        } else if (item.status === 'diff_ready' && item.diffPreview) {
+          const preview = item.diffPreview;
+          updateItem(item.id, {
+            status: 'importing',
+            statusBadgeText: t('finance.sales.import.queue.statuses.importing'),
+          });
+          try {
+            const res = await fetch('/api/finance/sales/multiday-import/apply', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({
+                reportType: preview.reportType,
+                fileName: preview.fileName,
+                fileChecksum: preview.fileChecksum,
+                dateFrom: preview.dateFrom,
+                dateTo: preview.dateTo,
+                totalParsed: preview.summary.totalParsed,
+                unchangedCount: preview.summary.unchangedCount,
+                selectedNewKeys: (preview.newRecords || []).map((r) => r.key || r.naturalKey),
+                selectedChangedKeys: (preview.changedRecords || []).map((r) => r.key || r.naturalKey),
+                newRecords: preview.newRecords || [],
+                changedRecords: preview.changedRecords || [],
+                confirmCoverageOnly: false,
+              }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+              throw new Error(data.error || t('finance.sales.multidayImport.applyFailed'));
+            }
+            const inserted = data.insertedCount ?? preview.summary.newCount;
+            const updated = data.updatedCount ?? preview.summary.changedCount;
+            const unchanged = data.unchangedCount ?? preview.summary.unchangedCount;
+            updateItem(item.id, {
+              status: 'applied',
+              diffPreview: undefined,
+              statusBadgeText: t('finance.sales.import.queue.statuses.applied', { inserted, updated }),
+              detailText: t('finance.sales.multidayImport.applySuccess', {
+                reportType: t(`finance.sales.multidayImport.types.${preview.reportType}`),
+                from: preview.dateFrom,
+                to: preview.dateTo,
+                inserted,
+                updated,
+                unchanged,
+              }),
+            });
+            anySucceeded = true;
+          } catch (err: any) {
+            updateItem(item.id, {
+              status: 'error',
+              statusBadgeText: t('finance.sales.import.queue.statuses.error'),
+              detailText: err?.message || t('finance.sales.multidayImport.applyFailed'),
+            });
+          }
+        }
+      }
+      if (anySucceeded) {
+        setActiveDiffItemId(null);
+        refreshAfterSuccess();
+      }
+    } finally {
+      setBulkProgress(null);
+      setIsProcessingQueue(false);
+    }
+  }, [pendingDecisionItems, processSingleItem, refreshAfterSuccess, t, updateItem]);
+
+  const handleUpdateAllClick = useCallback(() => {
+    if (filesWithRemovalsCount > 0 && !confirmBulkRemoval) {
+      setConfirmBulkRemoval(true);
+      return;
+    }
+    void executeUpdateAllPending();
+  }, [confirmBulkRemoval, executeUpdateAllPending, filesWithRemovalsCount]);
+
+  const handleKeepOldAllPending = useCallback(() => {
+    setConfirmBulkRemoval(false);
+    for (const item of pendingDecisionItems) {
+      if (item.status === 'diff_detected') {
+        handleKeepSavedDiff(item);
+      } else if (item.status === 'diff_ready') {
+        updateItem(item.id, {
+          status: 'skipped',
+          diffPreview: undefined,
+          statusBadgeText: t('finance.sales.import.queue.statuses.skippedAll'),
+          detailText: t('finance.sales.import.queue.keepSaved'),
+        });
+      }
+    }
+    setActiveDiffItemId(null);
+  }, [handleKeepSavedDiff, pendingDecisionItems, t, updateItem]);
+
   const activeDiffItem = queue.find((q) => q.id === activeDiffItemId && q.diffPreview);
 
   const handleApplyDiff = useCallback(
@@ -1126,6 +1272,102 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                 </div>
               </div>
 
+              {/* Bulk Decision Bar when >= 2 files await confirmation */}
+              {pendingDecisionItems.length >= 2 && (
+                <div
+                  className={`px-3 sm:px-4 py-2.5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                    filesWithRemovalsCount > 0
+                      ? 'bg-amber-50/90 border-amber-200 text-amber-950'
+                      : 'bg-sky-50/80 border-sky-200 text-sky-950'
+                  }`}
+                >
+                  <div className="min-w-0 font-medium space-y-0.5">
+                    {bulkProgress ? (
+                      <div className="flex items-center gap-2 font-semibold">
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
+                        <span>
+                          {t('finance.sales.import.queue.bulkProgress', {
+                            current: bulkProgress.current,
+                            total: bulkProgress.total,
+                          })}
+                        </span>
+                      </div>
+                    ) : filesWithRemovalsCount > 0 ? (
+                      <div className="flex items-center gap-1.5 font-semibold text-amber-900">
+                        <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                        <span>
+                          {filesWithRemovalsCount === 1
+                            ? t('finance.sales.import.queue.bulkRemovalWarningOne')
+                            : t('finance.sales.import.queue.bulkRemovalWarningMany', {
+                                count: filesWithRemovalsCount,
+                              })}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="font-semibold">
+                        {t('finance.sales.import.queue.updateAll', {
+                          count: pendingDecisionItems.length,
+                        })}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {confirmBulkRemoval && !bulkProgress ? (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isProcessingQueue}
+                          onClick={executeUpdateAllPending}
+                          className="h-7 px-2.5 text-[11px] bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                        >
+                          {t('finance.sales.import.queue.confirmUpdateAll')}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isProcessingQueue}
+                          onClick={() => setConfirmBulkRemoval(false)}
+                          className="h-7 px-2 text-[11px] bg-white text-stone-600"
+                        >
+                          {t('finance.sales.import.queue.cancelBulk')}
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isProcessingQueue}
+                          onClick={handleUpdateAllClick}
+                          className={`h-7 px-2.5 text-[11px] text-white font-semibold ${
+                            filesWithRemovalsCount > 0
+                              ? 'bg-amber-600 hover:bg-amber-700'
+                              : 'bg-sky-600 hover:bg-sky-700'
+                          }`}
+                        >
+                          {t('finance.sales.import.queue.updateAll', {
+                            count: pendingDecisionItems.length,
+                          })}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isProcessingQueue}
+                          onClick={handleKeepOldAllPending}
+                          className="h-7 px-2 text-[11px] bg-white text-stone-600"
+                        >
+                          {t('finance.sales.import.queue.keepOldAll')}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="divide-y divide-stone-100">
                 {queue.map((item) => {
                   const isBusyItem = item.status === 'importing';
@@ -1301,7 +1543,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                             }`}
                           >
                             <div
-                              className={`font-medium space-y-0.5 min-w-0 ${
+                              className={`font-medium space-y-1.5 min-w-0 flex-1 ${
                                 allPureAdditions ? 'text-sky-950' : 'text-amber-950'
                               }`}
                             >
@@ -1314,6 +1556,18 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                                   d.addedCount !== undefined ||
                                   d.changedCount !== undefined ||
                                   d.removedCount !== undefined;
+                                const totalRowChanges = added + changed + removed;
+                                const sampleRows = Array.isArray(d.sampleRows) ? d.sampleRows : [];
+                                const expandKey = `${item.id}:${d.date}`;
+                                const isExpanded = expandedDiffKeys.has(expandKey);
+                                const deltaRounded =
+                                  typeof d.netDelta === 'number' && Math.abs(d.netDelta) >= 0.5
+                                    ? Math.round(d.netDelta)
+                                    : 0;
+                                const deltaSuffix =
+                                  deltaRounded !== 0
+                                    ? ` (${deltaRounded > 0 ? '+' : '-'}₹${Math.abs(deltaRounded).toLocaleString('en-IN')})`
+                                    : '';
 
                                 let line: string;
                                 if (hasRowCounts && added > 0 && changed === 0 && removed === 0) {
@@ -1340,6 +1594,7 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                                       { date: dateLabel, count: added }
                                     );
                                   }
+                                  line += deltaSuffix;
                                 } else if (hasRowCounts && (added > 0 || changed > 0 || removed > 0)) {
                                   const parts: string[] = [];
                                   if (added > 0) {
@@ -1353,10 +1608,11 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                                       t('finance.sales.import.queue.diffPartMissingFromFile', { count: removed })
                                     );
                                   }
-                                  line = t('finance.sales.import.queue.diffDateWarningLine', {
-                                    date: dateLabel,
-                                    parts: parts.join(', '),
-                                  });
+                                  line =
+                                    t('finance.sales.import.queue.diffDateWarningLine', {
+                                      date: dateLabel,
+                                      parts: parts.join(', '),
+                                    }) + deltaSuffix;
                                 } else if (d.incomingSummary.changedEmployeeCount !== undefined) {
                                   line = t('finance.sales.import.queue.diffDateAttendanceLine', {
                                     date: dateLabel,
@@ -1382,9 +1638,103 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                                     incoming: d.incomingSummary.recordCount,
                                   });
                                 }
+
                                 return (
-                                  <div key={d.date} className="break-words sm:truncate" title={line}>
-                                    {line}
+                                  <div key={d.date} className="space-y-1.5 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                      <span className="break-words">{line}</span>
+                                      {sampleRows.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleDiffExpand(expandKey)}
+                                          aria-expanded={isExpanded}
+                                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer shrink-0 ${
+                                            allPureAdditions
+                                              ? 'border-sky-300 bg-white text-sky-800 hover:bg-sky-100'
+                                              : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
+                                          }`}
+                                        >
+                                          <span>
+                                            {isExpanded
+                                              ? t('finance.sales.import.queue.hideChanges')
+                                              : totalRowChanges === 1
+                                              ? t('finance.sales.import.queue.viewOneChange')
+                                              : t('finance.sales.import.queue.viewChanges', {
+                                                  count: totalRowChanges || sampleRows.length,
+                                                })}
+                                          </span>
+                                          <ChevronDown
+                                            className={`h-3 w-3 transition-transform ${
+                                              isExpanded ? 'rotate-180' : ''
+                                            }`}
+                                          />
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    {isExpanded && sampleRows.length > 0 && (
+                                      <div className="max-h-56 overflow-y-auto rounded-lg border border-stone-200 bg-white divide-y divide-stone-100 text-[11px]">
+                                        {sampleRows.map((sr, sIdx) => (
+                                          <div
+                                            key={`${d.date}-${sIdx}-${sr.ref}`}
+                                            className="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5"
+                                          >
+                                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                              <span
+                                                className={`shrink-0 px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                                  sr.kind === 'added'
+                                                    ? 'bg-emerald-100 text-emerald-800'
+                                                    : sr.kind === 'edited'
+                                                    ? 'bg-amber-100 text-amber-900'
+                                                    : 'bg-rose-100 text-rose-800'
+                                                }`}
+                                              >
+                                                {sr.kind === 'added'
+                                                  ? t('finance.sales.import.queue.pillNew')
+                                                  : sr.kind === 'edited'
+                                                  ? t('finance.sales.import.queue.pillEdited')
+                                                  : t('finance.sales.import.queue.pillRemoved')}
+                                              </span>
+                                              <span className="font-mono font-semibold text-stone-700 shrink-0">
+                                                {sr.ref}
+                                              </span>
+                                              {sr.time && (
+                                                <span className="font-mono text-[10px] text-stone-400 shrink-0">
+                                                  {sr.time}
+                                                </span>
+                                              )}
+                                              <span className="text-stone-800 font-medium break-words">
+                                                {sr.label}
+                                              </span>
+                                              {sr.qty !== undefined && (
+                                                <span className="font-mono text-stone-500 shrink-0">
+                                                  ×{sr.qty}
+                                                </span>
+                                              )}
+                                            </div>
+                                            <div className="flex items-center gap-2 shrink-0 ml-auto font-mono">
+                                              {sr.changeSummary && (
+                                                <span className="text-[10px] text-amber-800 font-sans">
+                                                  {sr.changeSummary}
+                                                </span>
+                                              )}
+                                              {sr.amount !== undefined && (
+                                                <span className="font-semibold text-stone-900">
+                                                  ₹{Math.round(sr.amount).toLocaleString('en-IN')}
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
+                                        ))}
+                                        {(d.remainingDiffRows ?? 0) > 0 && (
+                                          <div className="px-2.5 py-1.5 text-center text-[10px] text-stone-500 bg-stone-50">
+                                            {t('finance.sales.import.queue.moreChanges', {
+                                              count: d.remainingDiffRows ?? 0,
+                                            })}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })}
