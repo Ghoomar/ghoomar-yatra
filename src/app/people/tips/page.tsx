@@ -32,11 +32,20 @@ export default function TipsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const { data: tipData } = await supabase
-        .from('tips')
-        .select('*, employee:employees(name, name_hi), department:departments(name, name_hi)')
-        .eq('business_date', businessDate)
-        .order('created_at', { ascending: false });
+      const [{ data: tipData }, { data: waiterTipData }] = await Promise.all([
+        supabase
+          .from('tips')
+          .select('*, employee:employees(name, name_hi), department:departments(name, name_hi)')
+          .eq('business_date', businessDate)
+          .order('created_at', { ascending: false }),
+        // Strictly filter is_tip_income = true so BorrowedChange is NEVER counted as waiter tip income!
+        supabase
+          .from('daily_waiter_tips')
+          .select('id, amount, entry_kind, bill_no, notes, is_tip_income, created_at, employee:employees(name, name_hi)')
+          .eq('business_date', businessDate)
+          .eq('is_tip_income', true)
+          .order('created_at', { ascending: false }),
+      ]);
 
       const { data: empData } = await supabase
         .from('employees')
@@ -49,7 +58,14 @@ export default function TipsPage() {
         .eq('is_active', true)
         .order('name');
 
-      setTips(tipData || []);
+      const mergedTips = [
+        ...(tipData || []),
+        ...(waiterTipData || []).map((wt: any) => ({
+          ...wt,
+          source: wt.entry_kind + (wt.bill_no ? ` #${wt.bill_no}` : ''),
+        })),
+      ];
+      setTips(mergedTips);
       setEmployees(empData || []);
       setDepartments(deptData || []);
     } catch (err: any) {

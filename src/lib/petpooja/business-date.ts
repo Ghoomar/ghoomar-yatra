@@ -259,3 +259,43 @@ export function normalizeTimestampToIsoUtc(raw: unknown): string {
 }
 
 export const getPetpoojaBusinessDate = resolveBusinessDateFromIstTimestamp;
+
+/**
+ * Parses an HH:MM rollover string into minutes since midnight (default 02:30 = 150).
+ */
+function parseRolloverMinutes(rolloverTimeHHMM: string = '02:30'): number {
+  const m = String(rolloverTimeHHMM || '02:30').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return ROLLOVER_MINUTES;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return ROLLOVER_MINUTES;
+  return h * 60 + min;
+}
+
+/**
+ * Returns the active restaurant business date in IST using the configurable rollover time
+ * (default 02:30 AM IST — e.g. 2026-12-31 01:30 AM IST resolves to 2026-12-30).
+ */
+export function getCurrentBusinessDateIST(
+  rolloverTimeHHMM: string = '02:30',
+  now: Date = new Date()
+): string {
+  const rolloverMins = parseRolloverMinutes(rolloverTimeHHMM);
+  const istNow = new Date(now.getTime() + IST_OFFSET_MS);
+  const istDate = istNow.toISOString().slice(0, 10);
+  const minsOfDay = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+  return minsOfDay < rolloverMins ? subtractCalendarDays(istDate, 1) : istDate;
+}
+
+/**
+ * True when current IST clock time is between 00:00 and the rollover boundary (e.g., 02:30 AM).
+ */
+export function isLateNightRolloverWindowIST(
+  rolloverTimeHHMM: string = '02:30',
+  now: Date = new Date()
+): boolean {
+  const rolloverMins = parseRolloverMinutes(rolloverTimeHHMM);
+  const istNow = new Date(now.getTime() + IST_OFFSET_MS);
+  const minsOfDay = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+  return minsOfDay < rolloverMins;
+}

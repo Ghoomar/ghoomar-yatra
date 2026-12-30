@@ -139,13 +139,15 @@ export default function ProfitabilityPage() {
         operationalConsumption: operational,
       });
 
-      // 3. Fetch direct expenses
+      // 3. Fetch direct expenses (strictly exclude rejected expenses from approved P&L)
       const { data: exps } = await supabase
         .from('expenses')
-        .select('amount')
+        .select('amount, approval_status')
         .eq('business_date', businessDate);
 
-      const expTotal = (exps || []).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const expTotal = (exps || [])
+        .filter((e: any) => e.approval_status !== 'rejected')
+        .reduce((s, e) => s + (Number(e.amount) || 0), 0);
       setVariableExpenses(expTotal);
 
       // 4. Fetch Active Non-Exempt Employees for Salary Pool

@@ -26,6 +26,8 @@ interface ExpenseItem {
   payment_method_name?: string;
   paid_to?: string;
   approved_by?: string;
+  approval_status?: 'auto_approved' | 'pending_approval' | 'approved' | 'rejected';
+  cash_drawer_entry_id?: string | null;
   approved_by_id?: string | null;
   approver?: { full_name: string; role?: { name: string; name_hi?: string | null } } | null;
   notes?: string;
@@ -50,7 +52,8 @@ function ExpensesPageContent() {
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<any[]>([]);
-  const [approvers, setApprovers] = useState<any[]>([]);
+  const [isGmOrAdmin, setIsGmOrAdmin] = useState(false);
+  const [selfExpenseLimit, setSelfExpenseLimit] = useState(1000);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -60,7 +63,6 @@ function ExpensesPageContent() {
   const [amount, setAmount] = useState<number>(0);
   const [paymentMethodId, setPaymentMethodId] = useState('');
   const [paidTo, setPaidTo] = useState('');
-  const [approvedById, setApprovedById] = useState('');
   const [notes, setNotes] = useState('');
 
   const actionParam = searchParams.get('action');
@@ -78,15 +80,25 @@ function ExpensesPageContent() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [{ data: catData }, { data: pmData }, { data: profData }] = await Promise.all([
+      const [{ data: catData }, { data: pmData }, { data: limitRow }, meRes] = await Promise.all([
         supabase.from('expense_categories').select('id, name, name_hi, display_order').order('display_order'),
         supabase.from('payment_methods').select('*').order('name'),
-        supabase
-          .from('profiles')
-          .select('id, full_name, email, role:roles(name, name_hi)')
-          .eq('is_active', true)
-          .order('full_name'),
+        supabase.from('system_settings').select('value').eq('key', 'cashier_self_expense_limit').maybeSingle(),
+        supabase.auth.getUser(),
       ]);
+
+      if (limitRow?.value != null) {
+        setSelfExpenseLimit(Number(limitRow.value) || 1000);
+      }
+      if (meRes.data?.user) {
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('role:roles(name)')
+          .eq('id', meRes.data.user.id)
+          .maybeSingle();
+        const roleObj = Array.isArray(prof?.role) ? prof?.role[0] : (prof?.role as any);
+        setIsGmOrAdmin(['Admin', 'General Manager', 'Owner'].includes(roleObj?.name || ''));
+      }
 
       const { data: expData } = await supabase
         .from('expenses')
@@ -101,10 +113,6 @@ function ExpensesPageContent() {
 
       setCategories(catData || []);
       setPaymentMethods(pmData || []);
-      setApprovers(profData || []);
-      if (profData && profData.length > 0 && !approvedById) {
-        setApprovedById(profData[0].id);
-      }
       setExpenses(
         (expData || []).map((e: any) => ({
           ...e,
@@ -135,40 +143,60 @@ function ExpensesPageContent() {
     setMessage(null);
 
     try {
-      const selectedApprover = approvers.find((a) => a.id === approvedById);
-      const approverName = selectedApprover?.full_name || 'Management';
+      const selectedPm = paymentMethods.find((pm) => pm.id === paymentMethodId);
+      const isCash = !selectedPm || String(selectedPm.name || '').toLowerCase() === 'cash';
 
-      const { data: expRecord, error } = await supabase
-        .from('expenses')
-        .insert({
-          business_date: businessDate,
-          expense_date: businessDate,
-          category_id: categoryId,
-          description,
-          amount,
-          payment_method_id: paymentMethodId || null,
-          paid_to: paidTo,
-          approved_by_id: approvedById || null,
-          approved_by: approverName,
-          notes,
-        })
-        .select()
-        .single();
+      if (isCash) {
+        // Sync Cash expenses through the single-ledger Cash Desk RPC (real self-limit + approval status)
+        const res = await fetch('/api/operations/cash-desk/entries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            business_date: businessDate,
+            entry_type: 'expense',
+            amount,
+            description,
+            recipient_name: paidTo || null,
+            expense_category_id: categoryId,
+            notes: notes || null,
+          }),
+        });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.error || t('finance.expenses.expenseLogFailed'));
+      } else {
+        const approvalStatus = amount > selfExpenseLimit ? 'pending_approval' : 'auto_approved';
+        const { data: expRecord, error } = await supabase
+          .from('expenses')
+          .insert({
+            business_date: businessDate,
+            expense_date: businessDate,
+            category_id: categoryId,
+            description,
+            amount,
+            payment_method_id: paymentMethodId || null,
+            paid_to: paidTo,
+            approved_by: approvalStatus === 'auto_approved' ? 'Self (Within Limit)' : null,
+            approval_status: approvalStatus,
+            notes,
+          })
+          .select()
+          .single();
 
-      if (error) throw error;
+        if (error) throw error;
 
-      await logAuditAction({
-        action: 'CREATE',
-        entityType: 'expenses',
-        entityId: expRecord?.id,
-        newValues: {
-          business_date: businessDate,
-          amount,
-          description,
-          approved_by: approverName,
-          approved_by_id: approvedById,
-        },
-      });
+        await logAuditAction({
+          action: 'CREATE',
+          entityType: 'expenses',
+          entityId: expRecord?.id,
+          newValues: {
+            business_date: businessDate,
+            amount,
+            description,
+            approval_status: approvalStatus,
+          },
+        });
+      }
 
       setMessage({
         type: 'success',
@@ -187,7 +215,29 @@ function ExpensesPageContent() {
     }
   };
 
-  const totalDayExpenses = expenses.reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+  const handleApprovalDecision = async (exp: ExpenseItem, decision: 'approved' | 'rejected') => {
+    try {
+      const res = await fetch('/api/operations/cash-desk/approvals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          expense_id: exp.id,
+          drawer_entry_id: exp.cash_drawer_entry_id || undefined,
+          decision,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error || 'Approval failed');
+      await loadData();
+    } catch (err: any) {
+      setMessage({ type: 'error', text: err?.message || 'Approval failed' });
+    }
+  };
+
+  const totalDayExpenses = expenses
+    .filter((e) => e.approval_status !== 'rejected')
+    .reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
 
   return (
     <div className="space-y-6">
@@ -338,22 +388,10 @@ function ExpensesPageContent() {
                 </div>
               </div>
 
-              <div>
-                <label className="block font-medium text-stone-700 mb-1">
-                  {t('finance.expenses.approvedBy')}
-                </label>
-                <SearchableSelect
-                  value={approvedById}
-                  onChange={(val) => setApprovedById(String(val || ''))}
-                  required
-                  placeholder={t('finance.expenses.selectApprover')}
-                  aria-label={t('finance.expenses.approvedBy')}
-                  options={approvers.map((a) => ({
-                    value: a.id,
-                    label: a.full_name,
-                    subLabel: getLocalizedMasterName(a.role, locale) || (locale === 'hi' ? 'स्टाफ' : 'Staff'),
-                  }))}
-                />
+              <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-[11px] text-amber-900">
+                {amount > selfExpenseLimit
+                  ? t('operations.cashDesk.drawer.overLimitNotice', { limit: formatINR(selfExpenseLimit) })
+                  : t('finance.expenses.approvalSub')}
               </div>
 
               <Button type="submit" variant="amber" disabled={saving} className="w-full mt-2">
@@ -395,12 +433,37 @@ function ExpensesPageContent() {
                         <td className="py-2.5 px-2 text-stone-900 font-medium">{e.description}</td>
                         <td className="py-2.5 px-2 text-stone-600">{e.paid_to || '—'}</td>
                         <td className="py-2.5 px-2 text-stone-600">
-                          <div className="font-medium text-stone-900">
-                            {e.approver?.full_name || e.approved_by || '—'}
-                          </div>
-                          {e.approver?.role?.name && (
-                            <div className="text-[10px] text-stone-400">
-                              {getLocalizedMasterName(e.approver.role, locale) || e.approver.role.name}
+                          {e.approval_status === 'pending_approval' ? (
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge variant="warning" className="text-[10px]">
+                                {t('operations.cashDesk.drawer.pendingApproval')}
+                              </Badge>
+                              {isGmOrAdmin && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApprovalDecision(e, 'approved')}
+                                    className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold cursor-pointer"
+                                  >
+                                    {t('operations.cashDesk.drawer.approve')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApprovalDecision(e, 'rejected')}
+                                    className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold cursor-pointer"
+                                  >
+                                    {t('operations.cashDesk.drawer.reject')}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          ) : e.approval_status === 'rejected' ? (
+                            <Badge variant="danger" className="text-[10px]">
+                              {t('operations.cashDesk.drawer.rejected')}
+                            </Badge>
+                          ) : (
+                            <div className="font-medium text-stone-900">
+                              {e.approver?.full_name || e.approved_by || 'Self (Within Limit)'}
                             </div>
                           )}
                         </td>
