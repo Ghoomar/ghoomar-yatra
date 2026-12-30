@@ -22,6 +22,7 @@ export default function ProfitabilityPage() {
   const [businessDate, setBusinessDate] = useState(getTodayBusinessDate());
   const [loading, setLoading] = useState(true);
   const [paymentCommissions, setPaymentCommissions] = useState(0);
+  const [paytmGatewayFees, setPaytmGatewayFees] = useState<number | null>(null);
 
   // Financial Figures
   const [salesReport, setSalesReport] = useState<any>(null);
@@ -219,16 +220,19 @@ export default function ProfitabilityPage() {
         setPlanningBreakEven(Number(bepTarget.target_value) || 3000000);
       }
 
-      // 6. Fetch Payment Methods & Sales Orders for Dynamic Commission Calculation (Lancho & Card MDR)
+      // 6. Fetch Payment Methods, Sales Orders & Actual Paytm Gateway Fees (Lancho + Paytm MDR/GST)
       const [
         { data: pMethods },
         { data: dayOrders },
+        { data: paytmTxns },
       ] = await Promise.all([
         supabase.from('payment_methods').select('name, commission_percent').eq('is_active', true),
         supabase.from('sales_orders').select('order_type, area, payment_type, net_sales, status').eq('business_date', businessDate),
+        supabase.from('paytm_transactions').select('commission, gst_on_fee').eq('business_date', businessDate),
       ]);
 
-      let totalComm = 0;
+      let lanchoComm = 0;
+      let estCardComm = 0;
       const lanchoMethod = (pMethods || []).find((p) => p.name.toLowerCase() === 'lancho');
       const lanchoRate = lanchoMethod && lanchoMethod.commission_percent != null && !isNaN(Number(lanchoMethod.commission_percent))
         ? Number(lanchoMethod.commission_percent)
@@ -244,9 +248,9 @@ export default function ProfitabilityPage() {
           if (o.status !== 'Success') return;
           const net = Number(o.net_sales) || 0;
           if (isLanchoOrder(o)) {
-            totalComm += net * (lanchoRate / 100);
+            lanchoComm += net * (lanchoRate / 100);
           } else if ((o.payment_type || '').toLowerCase().includes('card')) {
-            totalComm += net * (cardRate / 100);
+            estCardComm += net * (cardRate / 100);
           }
         });
       } else if (execSummary?.payment_mode_breakdown) {
@@ -255,13 +259,25 @@ export default function ProfitabilityPage() {
           const mLower = mode.toLowerCase();
           const amt = Number(amount) || 0;
           if (mLower.includes('lancho')) {
-            totalComm += amt * (lanchoRate / 100);
+            lanchoComm += amt * (lanchoRate / 100);
           } else if (mLower.includes('card')) {
-            totalComm += amt * (cardRate / 100);
+            estCardComm += amt * (cardRate / 100);
           }
         });
       }
 
+      // Use actual Paytm MDR + GST fees when imported for this business date (never double-count card MDR estimate)
+      const hasActualPaytm = Array.isArray(paytmTxns) && paytmTxns.length > 0;
+      const actualPaytmFee = hasActualPaytm
+        ? paytmTxns.reduce(
+            (sum, row) => sum + (Number(row.commission) || 0) + (Number(row.gst_on_fee) || 0),
+            0
+          )
+        : 0;
+      const roundedPaytmFee = hasActualPaytm ? Math.round(actualPaytmFee * 100) / 100 : null;
+      setPaytmGatewayFees(roundedPaytmFee);
+
+      const totalComm = lanchoComm + (hasActualPaytm ? actualPaytmFee : estCardComm);
       setPaymentCommissions(Math.round(totalComm * 100) / 100);
     } catch (err: any) {
       console.error(err);
@@ -537,10 +553,29 @@ export default function ProfitabilityPage() {
                 <span>• {t('finance.profitability.investorShare', { percent: (investorRate * 100).toFixed(0) })}</span>
                 <span>{formatINR(pnl.revenue * investorRate)}</span>
               </div>
-              {paymentCommissions > 0 && (
+              {paytmGatewayFees !== null && Math.abs(paytmGatewayFees) > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 flex-wrap">
+                    <span>• {t('finance.profitability.paytmGatewayFees')}</span>
+                    <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      {t('finance.profitability.actualBill')}
+                    </span>
+                  </span>
+                  <span className="font-mono text-stone-700">{formatINR(paytmGatewayFees)}</span>
+                </div>
+              )}
+              {paymentCommissions > 0 && paytmGatewayFees === null && (
                 <div className="flex items-center justify-between">
                   <span>• {t('finance.profitability.channelCommissions')}</span>
                   <span className="font-mono text-stone-700">{formatINR(paymentCommissions)}</span>
+                </div>
+              )}
+              {paytmGatewayFees !== null && paymentCommissions - paytmGatewayFees > 0.01 && (
+                <div className="flex items-center justify-between">
+                  <span>• {t('finance.profitability.channelCommissions')}</span>
+                  <span className="font-mono text-stone-700">
+                    {formatINR(Math.round((paymentCommissions - paytmGatewayFees) * 100) / 100)}
+                  </span>
                 </div>
               )}
               <div className="flex items-center justify-between">

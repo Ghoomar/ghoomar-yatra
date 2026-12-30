@@ -719,6 +719,13 @@ function parseExecutiveSummaryReport(sheetRows: any[][], fileName: string, fileC
   let netSales = 0;
   let cancelledCount = 0;
   let cancelledAmount = 0;
+  let complimentaryCount = 0;
+  let complimentaryAmount = 0;
+  let salesReturnCount = 0;
+  let salesReturnAmount = 0;
+  let avgPerCustomer: number | null = null;
+  let avgPerBill: number | null = null;
+  let ttaAvgMins: number | null = null;
 
   const orderTypeBreakdown: Record<string, { count: number; total: number; netSales: number }> = {};
   const paymentModeBreakdown: Record<string, number> = {};
@@ -818,10 +825,19 @@ function parseExecutiveSummaryReport(sheetRows: any[][], fileName: string, fileC
       continue;
     }
     // Stop billing or payment mode parsing when reaching subsequent sections
+    if (col0.includes('complimentary')) {
+      currentSection = 'COMPLIMENTARY';
+      continue;
+    }
+    if (col0.includes('sales return')) {
+      currentSection = 'SALES_RETURN';
+      continue;
+    }
+    if (col0.includes('performance indicator')) {
+      currentSection = 'PERFORMANCE_INDICATOR';
+      continue;
+    }
     if (
-      col0.includes('performance indicator') ||
-      col0.includes('complimentary') ||
-      col0.includes('sales return') ||
       col0.includes('virtual wallet') ||
       col0.includes('expense') ||
       col0.includes('withdrawal') ||
@@ -843,8 +859,9 @@ function parseExecutiveSummaryReport(sheetRows: any[][], fileName: string, fileC
       if (col0.includes('delivery charge')) deliveryCharges = val;
       if (col0.includes('container charge')) containerCharges = val;
       if (col0.includes('service charge')) serviceCharges = val;
-      if (col0 === 'cgst' || col0.includes('cgst')) cgst = val;
-      if (col0 === 'sgst' || col0.includes('sgst')) sgst = val;
+      // Sum ALL CGST and SGST slab rows (never overwrite first slab with second!)
+      if (col0 === 'cgst' || col0.includes('cgst')) cgst = Math.round((cgst + val) * 100) / 100;
+      if (col0 === 'sgst' || col0.includes('sgst')) sgst = Math.round((sgst + val) * 100) / 100;
       if (col0.includes('round off')) roundOff = val;
       if (col0.includes('waived off')) waivedOff = val;
       if (col0 === 'grand total' || col0.startsWith('grand total')) grandTotal = val;
@@ -852,8 +869,22 @@ function parseExecutiveSummaryReport(sheetRows: any[][], fileName: string, fileC
     } else if (currentSection === 'BILLING_CANCEL') {
       if (col0 === 'count' || col0.startsWith('count')) cancelledCount = parseInt(String(col1).replace(/,/g, ''), 10) || 0;
       if (col0 === 'amount' || col0.includes('amount')) cancelledAmount = cleanNumericValue(col1);
+    } else if (currentSection === 'COMPLIMENTARY') {
+      if (col0 === 'count' || col0.startsWith('count')) complimentaryCount = parseInt(String(col1).replace(/,/g, ''), 10) || 0;
+      if (col0 === 'amount' || col0.includes('amount')) complimentaryAmount = cleanNumericValue(col1);
+    } else if (currentSection === 'SALES_RETURN') {
+      if (col0 === 'count' || col0.startsWith('count')) salesReturnCount = parseInt(String(col1).replace(/,/g, ''), 10) || 0;
+      if (col0 === 'amount' || col0.includes('amount')) salesReturnAmount = cleanNumericValue(col1);
+    } else if (currentSection === 'PERFORMANCE_INDICATOR') {
+      if (col0.includes('average per customer')) avgPerCustomer = cleanNumericValue(col1);
+      if (col0.includes('average per bill')) avgPerBill = cleanNumericValue(col1);
+      if (col0.includes('table turn around') || col0.includes('turn around')) {
+        const cleaned = String(col1).replace(/minutes?|mins?/gi, '').trim();
+        const num = cleanNumericValue(cleaned);
+        ttaAvgMins = num > 0 || /0/.test(cleaned) ? num : null;
+      }
     } else if (currentSection === 'ORDER_TYPE') {
-      if (['order', 'no record found'].includes(col0)) continue;
+      if (['', 'order', 'no record found', 'count'].includes(col0)) continue;
       const oType = row[0];
       const count = parseInt(String(row[1] || '0').replace(/,/g, ''), 10) || 0;
       const total = cleanNumericValue(row[2]);
@@ -862,11 +893,11 @@ function parseExecutiveSummaryReport(sheetRows: any[][], fileName: string, fileC
         orderTypeBreakdown[oType] = { count, total, netSales: oNet };
       }
     } else if (currentSection === 'PAYMENT_MODE') {
-      if (['payment type', 'no record found'].includes(col0)) continue;
+      if (['', 'payment type', 'no record found', 'total'].includes(col0) || col0.startsWith('total (')) continue;
       const pMode = row[0];
       const pTotal = cleanNumericValue(row[1]);
       if (pMode) {
-        paymentModeBreakdown[pMode] = pTotal;
+        paymentModeBreakdown[pMode] = Math.round(((paymentModeBreakdown[pMode] || 0) + pTotal) * 100) / 100;
       }
     }
   }
@@ -875,6 +906,37 @@ function parseExecutiveSummaryReport(sheetRows: any[][], fileName: string, fileC
   if (netSales === 0 && subTotal > 0) {
     netSales = Math.round((subTotal - discount) * 100) / 100;
   }
+
+  // Derive standardized payment split columns from dynamic paymentModeBreakdown
+  let paymentCash = 0;
+  let paymentUpi = 0;
+  let paymentCard = 0;
+  let paymentDue = 0;
+  let paymentLancho = 0;
+  let paymentNotPaid = 0;
+  let paymentOther = 0;
+
+  for (const [rawMode, rawAmt] of Object.entries(paymentModeBreakdown)) {
+    const modeLower = rawMode.trim().toLowerCase();
+    const amt = Number(rawAmt) || 0;
+    if (modeLower === 'cash') {
+      paymentCash = Math.round((paymentCash + amt) * 100) / 100;
+    } else if (modeLower.includes('lancho')) {
+      paymentLancho = Math.round((paymentLancho + amt) * 100) / 100;
+    } else if (modeLower.includes('not paid') || modeLower === 'unpaid') {
+      paymentNotPaid = Math.round((paymentNotPaid + amt) * 100) / 100;
+    } else if (modeLower.includes('due')) {
+      paymentDue = Math.round((paymentDue + amt) * 100) / 100;
+    } else if (modeLower.includes('upi')) {
+      paymentUpi = Math.round((paymentUpi + amt) * 100) / 100;
+    } else if (modeLower.includes('card')) {
+      paymentCard = Math.round((paymentCard + amt) * 100) / 100;
+    } else {
+      paymentOther = Math.round((paymentOther + amt) * 100) / 100;
+    }
+  }
+
+  const totalGst = Math.round((cgst + sgst) * 100) / 100;
 
   const summaryData = {
     business_date: businessDate,
@@ -887,13 +949,31 @@ function parseExecutiveSummaryReport(sheetRows: any[][], fileName: string, fileC
     service_charges: serviceCharges,
     cgst,
     sgst,
-    total_tax: Math.round((cgst + sgst) * 100) / 100,
+    total_cgst: cgst,
+    total_sgst: sgst,
+    total_gst: totalGst,
+    total_tax: totalGst,
     round_off: roundOff,
     waived_off: waivedOff,
     grand_total: grandTotal,
     net_sales: netSales,
     cancelled_bills_count: cancelledCount,
     cancelled_amount: cancelledAmount,
+    complimentary_count: complimentaryCount,
+    complimentary_amount: complimentaryAmount,
+    sales_return_count: salesReturnCount,
+    sales_return_amount: salesReturnAmount,
+    avg_per_customer: avgPerCustomer,
+    avg_per_bill: avgPerBill,
+    tta_avg_mins: ttaAvgMins,
+    payment_cash: paymentCash,
+    payment_upi: paymentUpi,
+    payment_card: paymentCard,
+    payment_due: paymentDue,
+    payment_lancho: paymentLancho,
+    payment_not_paid: paymentNotPaid,
+    payment_other: paymentOther,
+    payment_breakdown: paymentModeBreakdown,
     order_type_breakdown: orderTypeBreakdown,
     payment_mode_breakdown: paymentModeBreakdown,
   };

@@ -124,6 +124,7 @@
         "preservedNote": "{count} saved day(s) kept",
         "multidayAutoAppliedDetail": "{newCount} new rows · {unchangedCount} kept as-is",
         "multidayUpToDateDetail": "{unchangedCount} saved rows kept · Already uploaded",
+        "paytmSummary": "{imported} txns · {matched} matched · {advances} advances · {unresolved} to review · {skipped} skipped",
         "diffDateSalesLine": "{date} is different ({stored} → {incoming} rows · ₹{storedNet} → ₹{incomingNet})",
         "diffDateSalesCountLine": "{date} is different ({stored} → {incoming} rows)",
         "diffMissingBillOne": "{date} · +{count} missing bill found",
@@ -163,6 +164,7 @@
           "DUE_PAYMENTS": "Due Payments (Audit)",
           "ORDER_PRINT_COUNTS": "Print Counts (Audit)",
           "ORDER_AUDIT_ITEMWISE": "Item Audit (Audit)",
+          "PAYTM_TRANSACTIONS": "Paytm Transactions",
           "UNKNOWN": "Auto-detect on upload"
         }
       },
@@ -327,7 +329,101 @@
       "forecast": "7-Day Forecast",
       "history": "Expected vs Actual",
       "insights": "Leakage & Audits",
+      "paytm": "Paytm & Settlements",
       "import": "Import Reports"
+    },
+    "paytm": {
+      "loading": "Loading Paytm data...",
+      "empty": "No Paytm transactions for these dates. Upload a Paytm CSV in Import Reports.",
+      "loadError": "Could not load Paytm settlements.",
+      "filters": {
+        "allStatuses": "All Statuses",
+        "allModes": "All Modes"
+      },
+      "kpis": {
+        "netTxnValue": "Net Paytm Value",
+        "txnCount": "{count} txns",
+        "refunds": "Refunds {amount}",
+        "expectedNetPayable": "Expected Bank Payout",
+        "feesBreakdown": "Fees {fee} ({percent}%)",
+        "unresolvedCount": "{count} to review",
+        "bankSettled": "Settled in Bank (UTR)",
+        "utrBatchCount": "{count} UTR batches",
+        "pendingSettlement": "{count} pending ({amount})"
+      },
+      "modes": {
+        "title": "Payment Mode Breakdown",
+        "subtitle": "Granular modes, card schemes, MDR and GST fees",
+        "colMode": "Mode / Scheme",
+        "colCount": "Txns",
+        "colGross": "Gross",
+        "colMdr": "MDR",
+        "colGst": "GST",
+        "colFeePct": "Fee %",
+        "colNet": "Expected Net"
+      },
+      "utr": {
+        "title": "Bank UTR Batches",
+        "subtitle": "Actual bank payouts by UTR date",
+        "empty": "No bank UTR payouts in these dates.",
+        "colDate": "Payout Date",
+        "colUtr": "UTR / Payout ID",
+        "colEntries": "Txns",
+        "colAmount": "Settled"
+      },
+      "advances": {
+        "title": "Unassigned Advance QR Payments ({count})",
+        "subtitle": "Received on Advance QR. Ready to link once Bookings module is active.",
+        "badgeUnassigned": "Unassigned",
+        "colDate": "Received",
+        "colPayer": "Payer UPI",
+        "colRef": "Paytm Ref",
+        "colAmount": "Amount"
+      },
+      "txns": {
+        "title": "Transactions ({count})",
+        "colDateTime": "Date & Time",
+        "colTerminal": "Terminal",
+        "colMode": "Mode & Details",
+        "colAmount": "Amount",
+        "colFee": "MDR+GST",
+        "colSettlement": "Bank",
+        "colAllocation": "Status",
+        "colAction": "Action",
+        "allocateBtn": "Split / Link",
+        "truncatedNotice": "Showing first 200 of {total} transactions. Narrow dates to see more."
+      },
+      "statuses": {
+        "settled": "Settled",
+        "unsettled": "Pending",
+        "unresolved": "To Review",
+        "partially_allocated": "Partial",
+        "resolved": "Matched"
+      },
+      "allocationTypes": {
+        "bill_payment": "Bill Payment",
+        "digital_tip": "Digital Tip",
+        "booking_advance": "Booking Advance",
+        "due_collection": "Due Collection",
+        "same_day_reversal": "Same-Day Reversal",
+        "prior_day_refund": "Prior-Day Refund",
+        "advance_refund": "Advance Refund",
+        "non_operating": "Non-Operating"
+      },
+      "drawer": {
+        "title": "Split / Link Payment",
+        "txnAmount": "Payment",
+        "allocated": "Linked",
+        "remaining": "Left",
+        "addSplitRow": "Add Split Line",
+        "removeRow": "Remove line",
+        "invoicePlaceholder": "Bill # (optional)",
+        "notesPlaceholder": "Short note (optional)",
+        "overAllocatedError": "Total cannot be more than the payment amount.",
+        "saveAction": "Save Split",
+        "saving": "Saving...",
+        "saveFailed": "Could not save split."
+      }
     },
     "loadingForecast": "Loading sales forecast...",
     "dualTrackEngine": "Sales Forecast",
@@ -1045,6 +1141,7 @@
     "rentShare": "Property Rent ({percent}%)",
     "investorShare": "Investor Share ({percent}%)",
     "channelCommissions": "Payment & Lancho Fees",
+    "paytmGatewayFees": "Paytm MDR & GST Fees",
     "ebitda": "Daily Profit",
     "pacing": "Monthly Break-Even",
     "pacingTarget": "Monthly Target: {target}",

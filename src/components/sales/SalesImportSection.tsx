@@ -23,6 +23,7 @@ import {
   Plus,
   FileDiff,
   Fingerprint,
+  CreditCard,
 } from 'lucide-react';
 import { MonthlyReportCalendar } from '@/components/sales/MonthlyReportCalendar';
 import { MultidayDiffReviewCard } from '@/components/sales/MultidayImportPanel';
@@ -197,6 +198,8 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
           return t('finance.sales.import.queue.detectedTypes.ORDER_PRINT_COUNTS');
         case 'ORDER_AUDIT_ITEMWISE':
           return t('finance.sales.import.queue.detectedTypes.ORDER_AUDIT_ITEMWISE');
+        case 'PAYTM_TRANSACTIONS':
+          return t('finance.sales.import.queue.detectedTypes.PAYTM_TRANSACTIONS');
         default:
           return t('finance.sales.import.queue.detectedTypes.UNKNOWN');
       }
@@ -328,6 +331,56 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
       updateItem(item.id, { status: 'importing', detailText: undefined, conflict: undefined });
 
       try {
+        // 0. Paytm Settlement / Transaction CSV -> /api/finance/paytm/import
+        if (resolvedCategory === 'paytm') {
+          const formData = new FormData();
+          formData.append('file', item.file);
+          const res = await fetch('/api/finance/paytm/import', {
+            method: 'POST',
+            body: formData,
+            credentials: 'include',
+          });
+          const data = await res.json();
+          if (!res.ok || data.error) {
+            throw new Error(data.error || t('finance.sales.import.failedImport'));
+          }
+          const dates: string[] = Array.isArray(data.businessDates) ? data.businessDates : [];
+          const rangeText = formatDateRangeShort(dates, shortLocale);
+          const importedCount = Number(data.insertedCount ?? data.totalValid ?? 0);
+          const updatedCount = Number(data.updatedCount ?? 0);
+          const autoBillMatches = Number(data.autoBillMatches ?? 0);
+          const autoAdvancesCreated = Number(data.autoAdvancesCreated ?? 0);
+          const unresolvedCount = Number(data.unresolvedCount ?? 0);
+          const skippedCount = Number(data.skippedCount ?? 0);
+          const badgeText =
+            dates.length > 1
+              ? t('finance.sales.import.queue.statuses.importedMulti', {
+                  days: dates.length,
+                  range: rangeText,
+                })
+              : dates.length === 1
+              ? t('finance.sales.import.queue.statuses.importedSingle', {
+                  date: rangeText,
+                })
+              : t('finance.sales.import.queue.statuses.applied', {
+                  inserted: importedCount,
+                  updated: updatedCount,
+                });
+          updateItem(item.id, {
+            status: 'imported',
+            importedDates: dates,
+            statusBadgeText: badgeText,
+            detailText: t('finance.sales.import.queue.paytmSummary', {
+              imported: importedCount + updatedCount,
+              matched: autoBillMatches,
+              advances: autoAdvancesCreated,
+              unresolved: unresolvedCount,
+              skipped: skippedCount,
+            }),
+          });
+          return true;
+        }
+
         // 1. Multi-Day Audit Reports -> Preview Diff (auto-apply when zero changed rows)
         if (resolvedCategory === 'multiday') {
           const formData = new FormData();
@@ -1377,14 +1430,18 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                         <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                           <div
                             className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
-                              item.category === 'attendance'
+                              item.category === 'paytm'
+                                ? 'bg-sky-50 text-sky-700'
+                                : item.category === 'attendance'
                                 ? 'bg-indigo-50 text-indigo-700'
                                 : item.category === 'multiday'
                                 ? 'bg-purple-50 text-purple-700'
                                 : 'bg-amber-50 text-amber-700'
                             }`}
                           >
-                            {item.category === 'attendance' ? (
+                            {item.category === 'paytm' ? (
+                              <CreditCard className="h-4 w-4" />
+                            ) : item.category === 'attendance' ? (
                               <Fingerprint className="h-4 w-4" />
                             ) : item.category === 'multiday' ? (
                               <FileDiff className="h-4 w-4" />
@@ -1407,7 +1464,9 @@ export function SalesImportSection({ onImportSuccess }: SalesImportSectionProps)
                               <Badge
                                 variant="outline"
                                 className={`text-[10px] font-semibold ${
-                                  item.category === 'attendance'
+                                  item.category === 'paytm'
+                                    ? 'bg-sky-50 text-sky-800 border-sky-200'
+                                    : item.category === 'attendance'
                                     ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
                                     : item.category === 'multiday'
                                     ? 'bg-purple-50 text-purple-800 border-purple-200'

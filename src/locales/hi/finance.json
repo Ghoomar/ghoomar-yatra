@@ -124,6 +124,7 @@
         "preservedNote": "{count} सेव दिन सुरक्षित",
         "multidayAutoAppliedDetail": "{newCount} नई लाइनें · {unchangedCount} पहले से सुरक्षित",
         "multidayUpToDateDetail": "{unchangedCount} पुरानी लाइनें सुरक्षित · पहले से अपलोड",
+        "paytmSummary": "{imported} लेनदेन · {matched} मिल गए · {advances} एडवांस · {unresolved} जांचने बाकी · {skipped} छोड़े",
         "diffDateSalesLine": "{date} में फर्क है ({stored} → {incoming} रिकॉर्ड · ₹{storedNet} → ₹{incomingNet})",
         "diffDateSalesCountLine": "{date} में फर्क है ({stored} → {incoming} रिकॉर्ड)",
         "diffMissingBillOne": "{date} · +{count} छूटा बिल मिला",
@@ -163,6 +164,7 @@
           "DUE_PAYMENTS": "उधारी पेमेंट (ऑडिट)",
           "ORDER_PRINT_COUNTS": "प्रिंट काउंट (ऑडिट)",
           "ORDER_AUDIT_ITEMWISE": "आइटम ऑडिट (ऑडिट)",
+          "PAYTM_TRANSACTIONS": "Paytm लेनदेन",
           "UNKNOWN": "अपलोड पर खुद पहचानेंगे"
         }
       },
@@ -327,7 +329,101 @@
       "forecast": "7 दिन का अनुमान",
       "history": "अनुमान बनाम असली",
       "insights": "गड़बड़ी व ऑडिट",
+      "paytm": "Paytm और सेटलमेंट",
       "import": "रिपोर्ट अपलोड"
+    },
+    "paytm": {
+      "loading": "Paytm डेटा लोड हो रहा है...",
+      "empty": "इन तारीखों में कोई Paytm लेनदेन नहीं है। रिपोर्ट अपलोड से Paytm CSV डालें।",
+      "loadError": "Paytm डेटा लोड नहीं हो सका।",
+      "filters": {
+        "allStatuses": "सभी स्थिति",
+        "allModes": "सभी तरीके"
+      },
+      "kpis": {
+        "netTxnValue": "कुल Paytm रकम",
+        "txnCount": "{count} लेनदेन",
+        "refunds": "रिफंड {amount}",
+        "expectedNetPayable": "बैंक में आने वाली रकम",
+        "feesBreakdown": "फीस {fee} ({percent}%)",
+        "unresolvedCount": "{count} जांचने बाकी",
+        "bankSettled": "बैंक में आए (UTR)",
+        "utrBatchCount": "{count} UTR बैच",
+        "pendingSettlement": "{count} बाकी ({amount})"
+      },
+      "modes": {
+        "title": "पेमेंट तरीके का हिसाब",
+        "subtitle": "मोड, कार्ड नेटवर्क, MDR और GST फीस",
+        "colMode": "तरीका / नेटवर्क",
+        "colCount": "गिनती",
+        "colGross": "कुल",
+        "colMdr": "MDR",
+        "colGst": "GST",
+        "colFeePct": "फीस %",
+        "colNet": "नेट रकम"
+      },
+      "utr": {
+        "title": "बैंक UTR बैच",
+        "subtitle": "तारीख के हिसाब से असली बैंक पेआउट",
+        "empty": "इन तारीखों में कोई बैंक UTR नहीं है।",
+        "colDate": "पेआउट तारीख",
+        "colUtr": "UTR / पेआउट ID",
+        "colEntries": "लेनदेन",
+        "colAmount": "आए रुपये"
+      },
+      "advances": {
+        "title": "बिना बुकिंग वाले एडवांस QR पेमेंट ({count})",
+        "subtitle": "Advance QR पर आए। बुकिंग मॉड्यूल आने पर लिंक होंगे।",
+        "badgeUnassigned": "लिंक बाकी",
+        "colDate": "आया दिन",
+        "colPayer": "भेजने वाला UPI",
+        "colRef": "Paytm नंबर",
+        "colAmount": "रकम"
+      },
+      "txns": {
+        "title": "लेनदेन लिस्ट ({count})",
+        "colDateTime": "तारीख और समय",
+        "colTerminal": "मशीन / QR",
+        "colMode": "तरीका और जानकारी",
+        "colAmount": "रकम",
+        "colFee": "MDR+GST",
+        "colSettlement": "बैंक",
+        "colAllocation": "स्थिति",
+        "colAction": "काम",
+        "allocateBtn": "बांटें / लिंक करें",
+        "truncatedNotice": "{total} में से पहले 200 लेनदेन दिख रहे हैं। और देखने के लिए तारीख छोटी करें।"
+      },
+      "statuses": {
+        "settled": "आ गए",
+        "unsettled": "बाकी",
+        "unresolved": "जांच बाकी",
+        "partially_allocated": "आधा लिंक",
+        "resolved": "मिल गया"
+      },
+      "allocationTypes": {
+        "bill_payment": "बिल पेमेंट",
+        "digital_tip": "डिजिटल टिप",
+        "booking_advance": "बुकिंग एडवांस",
+        "due_collection": "उधारी वसूली",
+        "same_day_reversal": "उसी दिन वापसी",
+        "prior_day_refund": "पुराने दिन का रिफंड",
+        "advance_refund": "एडवांस रिफंड",
+        "non_operating": "अन्य गैर-बिक्री"
+      },
+      "drawer": {
+        "title": "पेमेंट बांटें / लिंक करें",
+        "txnAmount": "कुल पेमेंट",
+        "allocated": "लिंक हुआ",
+        "remaining": "बाकी",
+        "addSplitRow": "एक और लाइन जोड़ें",
+        "removeRow": "लाइन हटाएं",
+        "invoicePlaceholder": "बिल # (ज़रूरी नहीं)",
+        "notesPlaceholder": "छोटा नोट (ज़रूरी नहीं)",
+        "overAllocatedError": "कुल रकम पेमेंट से ज्यादा नहीं हो सकती।",
+        "saveAction": "सेव करें",
+        "saving": "सेव हो रहा है...",
+        "saveFailed": "बंटवारा सेव नहीं हो सका।"
+      }
     },
     "loadingForecast": "सेल अनुमान लोड हो रहा है...",
     "dualTrackEngine": "सेल अनुमान",
@@ -1045,6 +1141,7 @@
     "rentShare": "प्रॉपर्टी किराया ({percent}%)",
     "investorShare": "इन्वेस्टर शेयर ({percent}%)",
     "channelCommissions": "कार्ड / Lancho कमीशन",
+    "paytmGatewayFees": "Paytm MDR और GST फीस",
     "ebitda": "आज का मुनाफा",
     "pacing": "महीने का ब्रेक-ईवन",
     "pacingTarget": "महीने का टारगेट: {target}",

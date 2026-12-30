@@ -14,14 +14,16 @@ import {
   History,
   UploadCloud,
   ShieldAlert,
+  CreditCard,
 } from 'lucide-react';
 import { SalesImportSection } from '@/components/sales/SalesImportSection';
 import { SalesForecastView } from '@/components/sales/SalesForecastView';
 import { ForecastHistoryView } from '@/components/sales/ForecastHistoryView';
 import { CrossReportInsightsPanel } from '@/components/sales/CrossReportInsightsPanel';
+import { PaytmSettlementsPanel } from '@/components/sales/PaytmSettlementsPanel';
 import { handleTabListKeyDown } from '@/hooks/useListKeyboardNav';
 
-type SalesTab = 'forecast' | 'history' | 'insights' | 'import';
+type SalesTab = 'forecast' | 'history' | 'insights' | 'paytm' | 'import';
 
 function shiftIsoDate(iso: string, deltaDays: number): string {
   const [y, m, d] = iso.split('-').map(Number);
@@ -40,6 +42,8 @@ function SalesPageContent() {
       ? 'history'
       : rawTab === 'insights'
       ? 'insights'
+      : rawTab === 'paytm'
+      ? 'paytm'
       : rawTab === 'import'
       ? 'import'
       : 'forecast';
@@ -87,7 +91,7 @@ function SalesPageContent() {
         onKeyDown={(e) =>
           handleTabListKeyDown(
             e,
-            ['forecast', 'history', 'insights', 'import'] as const,
+            ['forecast', 'history', 'insights', 'paytm', 'import'] as const,
             activeTab,
             setTab
           )
@@ -137,6 +141,21 @@ function SalesPageContent() {
         >
           <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
           <span>{t('finance.sales.tabs.insights')}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'paytm'}
+          onClick={() => setTab('paytm')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'paytm'
+              ? 'border-amber-600 text-amber-800 bg-amber-50/50'
+              : 'border-transparent text-stone-500 hover:text-stone-800 hover:border-stone-300'
+          }`}
+        >
+          <CreditCard className="h-3.5 w-3.5 text-amber-600" />
+          <span>{t('finance.sales.tabs.paytm')}</span>
         </button>
 
         <button
@@ -219,6 +238,7 @@ function SalesPageContent() {
           <CrossReportInsightsPanel startDate={insightsStartDate} endDate={insightsEndDate} />
         </div>
       )}
+      {activeTab === 'paytm' && <PaytmSettlementsPanel />}
       {activeTab === 'import' && <SalesImportSection />}
     </div>
   );

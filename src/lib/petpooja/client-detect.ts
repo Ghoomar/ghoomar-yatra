@@ -6,6 +6,7 @@ export type DetectedPetpoojaReportType =
   | MultidayReportType
   | 'ATTENDANCE_MASTER'
   | 'DAILY_PUNCH_REPORT'
+  | 'PAYTM_TRANSACTIONS'
   | 'UNKNOWN';
 
 export type DetectedUploadRouteCategory =
@@ -13,6 +14,7 @@ export type DetectedUploadRouteCategory =
   | 'attendance'
   | 'multiday'
   | 'menu'
+  | 'paytm'
   | 'unknown';
 
 export interface ClientFileDetection {
@@ -24,6 +26,8 @@ export function getUploadCategoryForReportType(
   reportType: DetectedPetpoojaReportType
 ): DetectedUploadRouteCategory {
   switch (reportType) {
+    case 'PAYTM_TRANSACTIONS':
+      return 'paytm';
     case 'ATTENDANCE_MASTER':
     case 'DAILY_PUNCH_REPORT':
       return 'attendance';
@@ -76,6 +80,26 @@ export function detectPetpoojaBufferType(buffer: ArrayBuffer | Uint8Array): Clie
 
     if (sheetRows.length === 0) {
       return { reportType: 'UNKNOWN', category: 'unknown' };
+    }
+
+    // 0. Check Paytm Transactions CSV minimal header signature FIRST (case-insensitive trimmed)
+    for (let i = 0; i < Math.min(5, sheetRows.length); i++) {
+      const normalizedHeaders = new Set(
+        sheetRows[i].map((c) =>
+          String(c || '')
+            .replace(/^["'\s]+|["'\s]+$/g, '')
+            .toLowerCase()
+        )
+      );
+      if (
+        normalizedHeaders.has('transaction_id') &&
+        normalizedHeaders.has('transaction_date') &&
+        normalizedHeaders.has('pos_id') &&
+        normalizedHeaders.has('payment_mode') &&
+        normalizedHeaders.has('amount')
+      ) {
+        return { reportType: 'PAYTM_TRANSACTIONS', category: 'paytm' };
+      }
     }
 
     // 1. Check banner/title rows first
