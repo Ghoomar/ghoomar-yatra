@@ -153,6 +153,20 @@ export function MenuMasterView() {
       setParentsList(pList);
       setCategoriesList(cList);
       setItemsList(hJson.allItems && hJson.allItems.length > 0 ? hJson.allItems : iList);
+
+      // Start categories collapsed by default for fast scannability
+      setCollapsedParents((prev) => {
+        if (Object.keys(prev).length > 0) return prev;
+        const init: Record<string, boolean> = {};
+        for (const p of pList) init[p.id] = true;
+        return init;
+      });
+      setCollapsedCats((prev) => {
+        if (Object.keys(prev).length > 0) return prev;
+        const init: Record<string, boolean> = {};
+        for (const c of cList) init[c.id] = true;
+        return init;
+      });
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -460,8 +474,33 @@ export function MenuMasterView() {
               {/* TAB 1: HIERARCHY TREE VIEW */}
               {viewTab === 'tree' && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between text-xs text-stone-500 pb-1">
-                    <span>Click on any parent or category to expand / collapse</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 pb-1">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCollapsedParents({});
+                          setCollapsedCats({});
+                        }}
+                        className="px-2 py-0.5 rounded border border-stone-200 bg-white text-[11px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                      >
+                        {locale === 'hi' ? 'सब खोलें' : 'Expand All'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pInit: Record<string, boolean> = {};
+                          for (const p of parentsList) pInit[p.id] = true;
+                          const cInit: Record<string, boolean> = {};
+                          for (const c of categoriesList) cInit[c.id] = true;
+                          setCollapsedParents(pInit);
+                          setCollapsedCats(cInit);
+                        }}
+                        className="px-2 py-0.5 rounded border border-stone-200 bg-white text-[11px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                      >
+                        {locale === 'hi' ? 'सब बंद करें' : 'Collapse All'}
+                      </button>
+                    </div>
                     <span>{stats.totalParents} Parents • {stats.totalCategories} Categories • {stats.totalItems} Items</span>
                   </div>
 

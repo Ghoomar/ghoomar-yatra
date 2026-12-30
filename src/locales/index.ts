@@ -14,6 +14,7 @@ import enDashboard from './en/dashboard.json';
 import enSops from './en/sops.json';
 import enMarketing from './en/marketing.json';
 import enAccount from './en/account.json';
+import enAdminSettings from './en/adminSettings.json';
 
 import hiCommon from './hi/common.json';
 import hiNavigation from './hi/navigation.json';
@@ -31,6 +32,7 @@ import hiDashboard from './hi/dashboard.json';
 import hiSops from './hi/sops.json';
 import hiMarketing from './hi/marketing.json';
 import hiAccount from './hi/account.json';
+import hiAdminSettings from './hi/adminSettings.json';
 
 export type Locale = 'en' | 'hi';
 
@@ -58,6 +60,7 @@ export const enTranslations = {
   sops: enSops,
   marketing: enMarketing,
   account: enAccount,
+  adminSettings: enAdminSettings,
 };
 
 export const hiTranslations = {
@@ -77,6 +80,7 @@ export const hiTranslations = {
   sops: hiSops,
   marketing: hiMarketing,
   account: hiAccount,
+  adminSettings: hiAdminSettings,
 };
 
 export const translations: Record<Locale, typeof enTranslations> = {

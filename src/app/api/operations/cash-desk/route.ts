@@ -167,7 +167,8 @@ export async function GET(request: NextRequest) {
         .from('expense_categories')
         .select('id, name, name_hi, display_order')
         .eq('is_active', true)
-        .order('display_order'),
+        .order('display_order', { ascending: true })
+        .order('name', { ascending: true }),
       db
         .from('attendance')
         .select('employee_id, status')

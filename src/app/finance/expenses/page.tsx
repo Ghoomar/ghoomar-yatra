@@ -81,7 +81,12 @@ function ExpensesPageContent() {
     setLoading(true);
     try {
       const [{ data: catData }, { data: pmData }, { data: limitRow }, meRes] = await Promise.all([
-        supabase.from('expense_categories').select('id, name, name_hi, display_order').order('display_order'),
+        supabase
+          .from('expense_categories')
+          .select('id, name, name_hi, display_order')
+          .eq('is_active', true)
+          .order('display_order', { ascending: true })
+          .order('name', { ascending: true }),
         supabase.from('payment_methods').select('*').order('name'),
         supabase.from('system_settings').select('value').eq('key', 'cashier_self_expense_limit').maybeSingle(),
         supabase.auth.getUser(),
