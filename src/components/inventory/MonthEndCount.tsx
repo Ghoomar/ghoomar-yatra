@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -11,8 +12,11 @@ import {
   Download,
   Edit2,
   Loader2,
+  Plus,
   Search,
   ShoppingBag,
+  Tag,
+  Undo2,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -27,6 +31,7 @@ import { type ExplicitConversion } from '@/lib/sops/costing/units';
 import { formatSmartQty, formatSmartRate, convertForDisplay } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 import { countUnits, type CountSku, type CountPack, type CountUnit } from '@/lib/inventory/count-units';
+import { isGenericOrEmptyBrand, normalizeInlineBrandName } from '@/lib/inventory/inline-brand';
 import type { HistoricalLineAnomalyMeta } from '@/lib/purchases/price-anomaly';
 import { useAppRole } from '@/components/layout/AppShell';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
@@ -47,8 +52,13 @@ type ReviewMissing = {
   category?: string; category_hi?: string; unit_symbol?: string;
   expected: number; wac_cost?: number; value?: number;
 };
+type ZeroCostCountedItem = {
+  id: string; name?: string; name_hi?: string; sku?: string;
+  unit_symbol?: string; physical: number;
+};
 type Review = {
   stamp: string; variances: number; value: number; missing: ReviewMissing[];
+  closing_value?: number; zero_cost_counted?: ZeroCostCountedItem[];
   counted_count?: number; total_count?: number; uncounted_zero_count?: number;
 };
 type ClosedCount = {
@@ -100,7 +110,7 @@ async function loadCatalogue(): Promise<Catalogue> {
   const db = createClient();
   const [items, units, locations, packs, conversions, aliases] = await Promise.all([
     db.from('inventory_items')
-      .select('id,name,name_hi,item_code,unit_id,group_id,brand_name,variant_name,secondary_unit_id,conversion_factor')
+      .select('id,name,name_hi,item_code,unit_id,group_id,brand_name,variant_name,secondary_unit_id,conversion_factor,current_weighted_average_cost,fallback_wac')
       .eq('is_active', true)
       .order('name'),
     db.from('units').select('id,symbol,symbol_hi'),
@@ -148,7 +158,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [date, setDate] = useState(getTodayBusinessDate);
   const [location, setLocation] = useState('');
   const [itemClass, setClass] = useState('CONSUMABLES');
-  const [picker, setPicker] = useState<'all' | 'remaining' | 'remaining_nonzero' | null>(null);
+  const [picker, setPicker] = useState<'all' | 'remaining' | 'remaining_nonzero' | 'generic' | null>(null);
   const [item, setItem] = useState<CountSku | null>(null);
   const [editing, setEditing] = useState(false);
   const [quantity, setQuantity] = useState('');
@@ -179,6 +189,29 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [adminEditError, setAdminEditError] = useState('');
   const [adminEditSuccess, setAdminEditSuccess] = useState('');
   const [exportingExcel, setExportingExcel] = useState(false);
+
+  // Inline Brand Cleanup & Sibling Creation State
+  const [brandPanelMode, setBrandPanelMode] = useState<'rebrand' | 'sibling' | null>(null);
+  const [brandInput, setBrandInput] = useState('');
+  const [brandExactSelected, setBrandExactSelected] = useState(false);
+  const [brandBusy, setBrandBusy] = useState(false);
+  const [brandError, setBrandError] = useState('');
+  const [existingSiblingConflict, setExistingSiblingConflict] = useState<{
+    existingItemId: string;
+    existingItemCode: string;
+    existingBrandName: string;
+  } | null>(null);
+  const [siblingWac, setSiblingWac] = useState('');
+  const [siblingQty, setSiblingQty] = useState('');
+  const [siblingUnitId, setSiblingUnitId] = useState('');
+  const [brandToast, setBrandToast] = useState<{
+    message: string;
+    undo?: { itemId: string; oldBrand: string };
+  } | null>(null);
+  const [genericOnlyFilter, setGenericOnlyFilter] = useState(false);
+  const [zeroCostRates, setZeroCostRates] = useState<Record<string, string>>({});
+  const [zeroCostSavingId, setZeroCostSavingId] = useState<string | null>(null);
+  const [zeroCostError, setZeroCostError] = useState('');
 
   useModalKeyboard(Boolean(adminEditingRow), () => {
     if (!adminEditSaving) setAdminEditingRow(null);
@@ -298,10 +331,37 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
       if (!draft || !(i.id in draft.scope)) return false;
       if (picker === 'remaining') return !(i.id in draft.totals);
       if (picker === 'remaining_nonzero') return !(i.id in draft.totals) && nonzeroMissingIds.has(i.id);
+      if (picker === 'generic' || (picker === 'all' && genericOnlyFilter)) {
+        return isGenericOrEmptyBrand(i.brand_name);
+      }
       return true;
     })
     .map(i => ({ id: i.id, name: i.name, name_hi: i.name_hi, group_code: i.item_code,
-      base_unit_id: i.unit_id, inventory_class: '', variants:[i] })), [catalogue, draft, picker, nonzeroMissingIds]);
+      base_unit_id: i.unit_id, inventory_class: '', variants:[i] })), [catalogue, draft, picker, nonzeroMissingIds, genericOnlyFilter]);
+
+  const genericItemsInScope = useMemo(() => {
+    if (!draft || !catalogue) return [];
+    return catalogue.items.filter(i => (i.id in draft.scope) && isGenericOrEmptyBrand(i.brand_name));
+  }, [catalogue, draft]);
+
+  const existingBrands = useMemo(() => {
+    if (!catalogue) return [];
+    const seen = new Map<string, string>();
+    for (const row of catalogue.items) {
+      const b = String(row.brand_name || '').trim();
+      if (!b || isGenericOrEmptyBrand(b)) continue;
+      const key = b.toLowerCase();
+      if (!seen.has(key)) seen.set(key, b);
+    }
+    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+  }, [catalogue]);
+
+  const brandSuggestions = useMemo(() => {
+    const q = brandInput.trim().toLowerCase();
+    const list = existingBrands.filter(b => b.toLowerCase() !== 'loose');
+    if (!q) return list.slice(0, 8);
+    return list.filter(b => b.toLowerCase().includes(q)).slice(0, 8);
+  }, [existingBrands, brandInput]);
 
   const aliases = useMemo(() => Object.fromEntries((catalogue?.items || []).map(i => [i.id, [
     ...(catalogue?.aliases[i.id] || []), ...(catalogue?.aliases[i.group_id || ''] || []),
@@ -352,8 +412,14 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const locationName = (id: string | null) => id ? getLocalizedMasterName(catalogue?.locations.find(l => l.id === id),locale) : t('inventory.count.allLocations');
   const progress = (d: Draft) => tr('progress',{ counted: Object.keys(d.totals).length, total: Object.keys(d.scope).length });
   const savedAt = (d: Draft) => tr('lastSaved',{ time: new Date(d.saved).toLocaleString(locale === 'hi' ? 'hi-IN-u-nu-latn' : 'en-IN') });
-  const clearEntry = () => { setItem(null); setQuantity(''); setEditing(false); setPicker(null); };
-  const exit = () => { clearEntry(); setDraft(null); setReview(null); setUnitConflicts([]); setReload(v => v+1); };
+  const clearEntry = () => {
+    setItem(null); setQuantity(''); setEditing(false); setPicker(null);
+    setBrandPanelMode(null); setBrandError(''); setExistingSiblingConflict(null);
+  };
+  const exit = () => {
+    clearEntry(); setDraft(null); setReview(null); setUnitConflicts([]);
+    setGenericOnlyFilter(false); setBrandToast(null); setReload(v => v+1);
+  };
 
   const toggleHistoryAccordion = async (itemId: string) => {
     if (!selectedClosingMonth) return;
@@ -523,6 +589,303 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   function select(i: CountSku, correct = false) {
     setPicker(null); setItem(i); setEditing(correct); setQuantity(correct ? draft?.totals[i.id] || '0' : '');
     setUnitId(i.unit_id); setReview(null); setError('');
+    setBrandPanelMode(null); setBrandError(''); setExistingSiblingConflict(null);
+  }
+
+  function effectiveWac(sku: CountSku | null | undefined): number {
+    if (!sku) return 0;
+    return Math.max(Number(sku.current_weighted_average_cost || 0), Number(sku.fallback_wac || 0));
+  }
+
+  function openBrandPanel(mode: 'rebrand' | 'sibling') {
+    if (!item) return;
+    setBrandPanelMode(mode);
+    setBrandInput(mode === 'rebrand' && !isGenericOrEmptyBrand(item.brand_name) ? String(item.brand_name || '') : '');
+    setBrandExactSelected(false);
+    setBrandError('');
+    setExistingSiblingConflict(null);
+    if (mode === 'sibling') {
+      const srcWac = effectiveWac(item);
+      setSiblingWac(srcWac > 0 ? String(Math.round(srcWac * 100) / 100) : '');
+      setSiblingQty('');
+      setSiblingUnitId(unitId || item.unit_id);
+    }
+  }
+
+  async function submitRebrand(rawBrand: string, opts?: { preserveExact?: boolean; showUndo?: boolean; isUndo?: boolean }) {
+    if (!item || brandBusy) return;
+    const targetItem = item;
+    const normalized = normalizeInlineBrandName(rawBrand, {
+      preserveExact: opts?.preserveExact,
+      existingBrands,
+    });
+    if (!normalized) {
+      setBrandError(tr('brandRequired'));
+      return;
+    }
+
+    setBrandBusy(true);
+    setBrandError('');
+    setExistingSiblingConflict(null);
+    try {
+      const res = await fetch('/api/inventory/count/inline-brand', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'rebrand',
+          itemId: targetItem.id,
+          brandName: normalized,
+          preserveExact: Boolean(opts?.preserveExact),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || tr('brandError'));
+      }
+
+      if (json.status === 'existing_sibling') {
+        setExistingSiblingConflict({
+          existingItemId: json.existingItemId,
+          existingItemCode: json.existingItemCode,
+          existingBrandName: json.existingBrandName,
+        });
+        return;
+      }
+
+      const updatedBrand = String(json.newBrand || normalized);
+      const oldBrandForUndo = String(json.oldBrand || 'Generic');
+
+      setCatalogue(prev => prev ? {
+        ...prev,
+        items: prev.items.map(it => it.id === targetItem.id ? { ...it, brand_name: updatedBrand } : it),
+      } : prev);
+      // Keep active item pinned even under Generic-only filter
+      setItem(prev => prev && prev.id === targetItem.id ? { ...prev, brand_name: updatedBrand } : prev);
+      setBrandPanelMode(null);
+      setBrandInput('');
+      setBrandExactSelected(false);
+      setBrandToast({
+        message: opts?.isUndo
+          ? tr('rebrandReverted', { brand: updatedBrand })
+          : updatedBrand === 'Loose'
+            ? tr('markedLoose')
+            : tr('brandUpdated', { brand: updatedBrand }),
+        undo: opts?.showUndo ? { itemId: targetItem.id, oldBrand: oldBrandForUndo } : undefined,
+      });
+    } catch (err: any) {
+      setBrandError(err?.message || tr('brandError'));
+    } finally {
+      setBrandBusy(false);
+    }
+  }
+
+  async function undoBrandChange(undo: { itemId: string; oldBrand: string }) {
+    if (brandBusy) return;
+    setBrandBusy(true);
+    try {
+      const res = await fetch('/api/inventory/count/inline-brand', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'rebrand',
+          itemId: undo.itemId,
+          brandName: undo.oldBrand || 'Generic',
+          preserveExact: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || json.status !== 'rebranded') {
+        throw new Error(json.error || tr('brandError'));
+      }
+      const reverted = String(json.newBrand || undo.oldBrand || 'Generic');
+      setCatalogue(prev => prev ? {
+        ...prev,
+        items: prev.items.map(it => it.id === undo.itemId ? { ...it, brand_name: reverted } : it),
+      } : prev);
+      setItem(prev => prev && prev.id === undo.itemId ? { ...prev, brand_name: reverted } : prev);
+      setBrandToast({ message: tr('rebrandReverted', { brand: reverted }) });
+    } catch (err: any) {
+      setBrandToast({ message: err?.message || tr('brandError') });
+    } finally {
+      setBrandBusy(false);
+    }
+  }
+
+  async function submitCreateSibling() {
+    if (!item || !draft || brandBusy) return;
+    const sourceItem = item;
+    const normalized = normalizeInlineBrandName(brandInput, {
+      preserveExact: brandExactSelected,
+      existingBrands,
+    });
+    if (!normalized) {
+      setBrandError(tr('brandRequired'));
+      return;
+    }
+    if (normalized.toLowerCase() === 'generic') {
+      setBrandError(tr('brandGenericForbidden'));
+      return;
+    }
+
+    const parsedWac = siblingWac.trim() === '' ? null : Number(siblingWac);
+    if (parsedWac !== null && (!Number.isFinite(parsedWac) || parsedWac < 0)) {
+      setBrandError(tr('rateInvalid'));
+      return;
+    }
+
+    const hasInitQty = siblingQty.trim() !== '';
+    const parsedInitQty = hasInitQty ? Number(siblingQty) : 0;
+    if (hasInitQty && (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(siblingQty.trim()) || !Number.isFinite(parsedInitQty))) {
+      setBrandError(tr('errors.quantity'));
+      return;
+    }
+
+    setBrandBusy(true);
+    setBrandError('');
+    try {
+      const res = await fetch('/api/inventory/count/inline-brand', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'create_sibling',
+          sourceItemId: sourceItem.id,
+          brandName: normalized,
+          preserveExact: brandExactSelected,
+          locationId: draft.location,
+          activeCountId: draft.id,
+          initialWac: parsedWac,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || tr('brandError'));
+      }
+
+      const newItem: CountSku | null = json.item || null;
+      const newPacks: CountPack[] = Array.isArray(json.packs) ? json.packs : [];
+      const sourceGroupId: string | null = json.sourceGroupId || json.groupId || null;
+
+      if (newItem) {
+        setCatalogue(prev => {
+          if (!prev) return prev;
+          const exists = prev.items.some(i => i.id === newItem.id);
+          const updatedItems = prev.items.map(i =>
+            i.id === sourceItem.id && sourceGroupId && !i.group_id
+              ? { ...i, group_id: sourceGroupId }
+              : i
+          );
+          const mergedItems = exists
+            ? updatedItems.map(i => (i.id === newItem.id ? { ...i, ...newItem } : i))
+            : [...updatedItems, newItem].sort((a, b) => a.name.localeCompare(b.name));
+          const existingPackIds = new Set(prev.packs.map(p => p.id));
+          const mergedPacks = [...prev.packs, ...newPacks.filter(p => !existingPackIds.has(p.id))];
+          return { ...prev, items: mergedItems, packs: mergedPacks };
+        });
+
+        setDraft(prev => {
+          if (!prev || (newItem.id in prev.scope)) return prev;
+          return { ...prev, scope: { ...prev.scope, [newItem.id]: newItem.unit_id } };
+        });
+      }
+
+      if (json.status === 'existing_sibling') {
+        const target = newItem || byId.get(json.itemId);
+        setBrandPanelMode(null);
+        setBrandInput('');
+        setBrandToast({ message: tr('siblingExistsSwitched', { brand: json.brandName || normalized }) });
+        if (target) select(target, target.id in draft.totals);
+        return;
+      }
+
+      if (newItem && hasInitQty && catalogue) {
+        const sibUnits = countUnits(
+          newItem,
+          catalogue.units,
+          [...catalogue.packs, ...newPacks],
+          catalogue.conversions,
+          locale
+        );
+        const chosenUnit = sibUnits.find(u => u.id === siblingUnitId) || sibUnits[0];
+        setBrandPanelMode(null);
+        setBrandInput('');
+        setSiblingQty('');
+        setBrandToast({
+          message: tr('siblingCreatedAndCounted', {
+            brand: json.brandName || normalized,
+            sku: newItem.item_code,
+          }),
+        });
+        if (chosenUnit) {
+          await act('add', {
+            item: newItem.id,
+            quantity: siblingQty.trim().replace(/^\./, '0.').replace(/\.$/, ''),
+            unit: chosenUnit.id,
+            factor: String(chosenUnit.factor),
+          });
+        }
+        return;
+      }
+
+      setBrandPanelMode(null);
+      setBrandInput('');
+      setBrandToast({
+        message: tr('siblingCreated', {
+          brand: json.brandName || normalized,
+          sku: json.itemCode || '',
+        }),
+      });
+      if (newItem) select(newItem, false);
+    } catch (err: any) {
+      setBrandError(err?.message || tr('brandError'));
+    } finally {
+      setBrandBusy(false);
+    }
+  }
+
+  async function saveZeroCostRate(row: ZeroCostCountedItem) {
+    const raw = (zeroCostRates[row.id] || '').trim();
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0) {
+      setZeroCostError(tr('rateInvalid'));
+      return;
+    }
+    setZeroCostSavingId(row.id);
+    setZeroCostError('');
+    try {
+      const res = await fetch('/api/inventory/count/inline-brand', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'set_fallback_wac',
+          itemId: row.id,
+          wac: num,
+          locationId: draft?.location || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || tr('rateSaveError'));
+      }
+      setCatalogue(prev => prev ? {
+        ...prev,
+        items: prev.items.map(it => it.id === row.id ? { ...it, current_weighted_average_cost: num, fallback_wac: num } : it),
+      } : prev);
+      setZeroCostRates(prev => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+      setBrandToast({ message: tr('rateSaved') });
+      await act('review', {});
+    } catch (err: any) {
+      setZeroCostError(err?.message || tr('rateSaveError'));
+    } finally {
+      setZeroCostSavingId(null);
+    }
   }
   const choice = units.find(u => u.id === unitId);
   const valid = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(quantity) && Number.isFinite(Number(quantity)) && !!choice;
@@ -1048,40 +1411,360 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
         <div className="flex flex-wrap justify-between gap-2 text-sm"><b>{progress(draft)}</b><span role="status">{busy ? tr('saving') : savedAt(draft)}</span></div>
         <progress className="h-2 w-full accent-amber-600" max={Object.keys(draft.scope).length} value={Object.keys(draft.totals).length} aria-label={progress(draft)} />
         {!review && <button type="button" ref={search} className="flex min-h-12 w-full items-center gap-2 rounded-lg border border-stone-300 px-3 text-left text-stone-700" disabled={busy} onClick={()=>setPicker('all')}><Search size={18}/>{t('purchases.bills.searchItemPlaceholder')}</button>}
+        {brandToast && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+              <span className="break-words">{brandToast.message}</span>
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {brandToast.undo && (
+                <button
+                  type="button"
+                  disabled={brandBusy}
+                  onClick={() => undoBrandChange(brandToast.undo!)}
+                  className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100"
+                >
+                  <Undo2 className="h-3 w-3" />
+                  {tr('undo')}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={t('common.close')}
+                onClick={() => setBrandToast(null)}
+                className="p-0.5 text-emerald-700 hover:text-emerald-950"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
         {item && (() => {
           const itemDisp = formatInventoryItemDisplay(item, { locale, includeCode: true });
+          const isGeneric = isGenericOrEmptyBrand(item.brand_name);
+          const baseUnit = unitMap.get(item.unit_id);
+          const baseUnitLabel = baseUnit ? (locale === 'hi' && baseUnit.symbol_hi ? baseUnit.symbol_hi : baseUnit.symbol) : '';
+          const activeBrandDisplay = isGeneric ? null : String(item.brand_name || '').trim();
+          const sibUnitChoice = units.find(u => u.id === (siblingUnitId || item.unit_id)) || units[0];
+          const sibNumQty = Number(siblingQty);
+          const sibNumWac = Number(siblingWac);
+          const sibLinePreview =
+            siblingQty.trim() !== '' && Number.isFinite(sibNumQty) && sibNumQty >= 0 &&
+            Number.isFinite(sibNumWac) && sibNumWac >= 0 && sibUnitChoice
+              ? sibNumQty * sibUnitChoice.factor * sibNumWac
+              : null;
+
           return (
-            <form className="space-y-3 rounded-xl bg-amber-50 p-4" onSubmit={e=>{e.preventDefault(); if(valid && choice) act(editing?'replace':'add',{
-              item:item.id,quantity:quantity.replace(/^\./,'0.').replace(/\.$/,''),unit:choice.id,factor:String(choice.factor) });}}>
-              <h2 className="font-bold flex items-center gap-1.5 flex-wrap">
-                <span>{itemDisp.canonicalName}</span>
-                {itemDisp.brandLabel && (
-                  <span className="text-[11px] font-semibold bg-white px-1.5 py-0.5 rounded border border-amber-200 text-stone-700">
-                    {itemDisp.brandLabel}
-                  </span>
+            <div className="space-y-3 rounded-xl bg-amber-50 p-3.5 sm:p-4 overflow-x-hidden">
+              <div className="space-y-2">
+                <h2 className="font-bold flex items-center gap-1.5 flex-wrap text-stone-900">
+                  <span>{itemDisp.canonicalName}</span>
+                  <small className="font-mono text-stone-500 font-normal">{item.item_code}</small>
+                </h2>
+
+                {/* Local Brand Pill & One-Thumb Quick Actions */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {isGeneric ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
+                        <Tag className="h-3 w-3 text-amber-700" />
+                        {tr('genericPill')}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy || brandBusy}
+                        onClick={() => openBrandPanel('rebrand')}
+                        className="inline-flex items-center rounded-full border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800 hover:bg-stone-50 active:scale-[0.98]"
+                      >
+                        {tr('setBrand')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || brandBusy}
+                        onClick={() => submitRebrand('Loose', { preserveExact: true, showUndo: true })}
+                        className="inline-flex items-center rounded-full border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-50 active:scale-[0.98]"
+                      >
+                        {tr('looseChip')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-stone-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-stone-800">
+                        <Tag className="h-3 w-3 text-stone-500" />
+                        {activeBrandDisplay}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy || brandBusy}
+                        onClick={() => openBrandPanel('rebrand')}
+                        className="inline-flex items-center rounded-full border border-stone-200 bg-white/80 px-2 py-0.5 text-[11px] font-medium text-stone-700 hover:bg-white"
+                      >
+                        {tr('changeBrand')}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy || brandBusy}
+                    onClick={() => openBrandPanel('sibling')}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100/70 active:scale-[0.98]"
+                  >
+                    <Plus className="h-3 w-3" />
+                    {tr('addAnotherBrand').replace(/^\+\s*/, '')}
+                  </button>
+                </div>
+
+                {/* Inline Expandable Brand Panel (Zero Heavy Modal Juggling) */}
+                {brandPanelMode && (
+                  <div className="rounded-xl border border-amber-300 bg-white p-3 space-y-2.5 shadow-sm min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-stone-900">
+                        {brandPanelMode === 'rebrand' ? tr('setBrand') : tr('addAnotherBrand')}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={t('common.close')}
+                        onClick={() => { setBrandPanelMode(null); setBrandError(''); setExistingSiblingConflict(null); }}
+                        className="rounded p-0.5 text-stone-500 hover:bg-stone-100"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {brandError && (
+                      <p role="alert" className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-xs text-rose-800">
+                        {brandError}
+                      </p>
+                    )}
+
+                    {existingSiblingConflict && (
+                      <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950 space-y-2">
+                        <p>{tr('existingSiblingWarn', { brand: existingSiblingConflict.existingBrandName })}</p>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="amber"
+                          onClick={() => {
+                            const existing = byId.get(existingSiblingConflict.existingItemId);
+                            if (existing && draft) select(existing, existing.id in draft.totals);
+                          }}
+                        >
+                          {tr('switchToBrand', { brand: existingSiblingConflict.existingBrandName })}
+                        </Button>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold text-stone-700">{tr('brandNameLabel')}</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        disabled={brandBusy}
+                        value={brandInput}
+                        onChange={(e) => {
+                          setBrandInput(e.target.value);
+                          setBrandExactSelected(false);
+                          setBrandError('');
+                          setExistingSiblingConflict(null);
+                        }}
+                        placeholder={tr('brandPlaceholder')}
+                        className="min-h-10 w-full min-w-0 rounded-lg border border-stone-300 bg-white px-3 text-sm text-stone-900 focus:border-amber-500 focus:outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={brandBusy}
+                          onClick={() => {
+                            setBrandInput('Loose');
+                            setBrandExactSelected(true);
+                            setBrandError('');
+                          }}
+                          className="rounded-full border border-stone-300 bg-stone-50 px-2.5 py-0.5 text-[11px] font-semibold text-stone-800 hover:bg-stone-100"
+                        >
+                          {tr('looseChip')}
+                        </button>
+                        {brandSuggestions.map((b) => (
+                          <button
+                            key={b}
+                            type="button"
+                            disabled={brandBusy}
+                            onClick={() => {
+                              setBrandInput(b);
+                              setBrandExactSelected(true);
+                              setBrandError('');
+                            }}
+                            className="rounded-full border border-amber-200 bg-amber-50/70 px-2.5 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100"
+                          >
+                            {b}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {brandPanelMode === 'sibling' && (
+                      <div className="space-y-2.5 pt-1 border-t border-stone-100">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-stone-700">
+                            {tr('startingCostLabel', { unit: baseUnitLabel || 'unit' })}
+                          </label>
+                          <div className="mt-1 flex items-center gap-2">
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              inputMode="decimal"
+                              disabled={brandBusy}
+                              value={siblingWac}
+                              onChange={(e) => setSiblingWac(e.target.value)}
+                              placeholder={`₹ / ${baseUnitLabel || 'unit'}`}
+                              className="min-h-10 flex-1 min-w-0 rounded-lg border border-stone-300 bg-white px-3 text-sm font-mono text-stone-900 focus:border-amber-500 focus:outline-none"
+                            />
+                            <span className="text-xs font-mono font-semibold text-stone-600 shrink-0">
+                              / {baseUnitLabel || 'unit'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-stone-500 mt-0.5">
+                            {tr('startingCostHint', { unit: baseUnitLabel || 'unit' })}
+                          </p>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] font-semibold text-stone-700">
+                            {tr('optionalInitialQty')}
+                          </label>
+                          <div className="grid grid-cols-[1fr_minmax(6.5rem,44%)] gap-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              autoComplete="off"
+                              disabled={brandBusy}
+                              value={siblingQty}
+                              onChange={(e) => setSiblingQty(e.target.value)}
+                              placeholder="0"
+                              className="min-h-10 w-full min-w-0 rounded-lg border border-stone-300 bg-white px-3 text-base font-semibold text-stone-900 focus:border-amber-500 focus:outline-none"
+                            />
+                            <SearchableSelect
+                              disabled={brandBusy}
+                              value={siblingUnitId || item.unit_id}
+                              onChange={setSiblingUnitId}
+                              searchable={false}
+                              options={units.map((u) => ({
+                                value: u.id,
+                                label: u.label,
+                              }))}
+                            />
+                          </div>
+                          {units.length > 1 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {units.map((u) => (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  disabled={brandBusy}
+                                  onClick={() => setSiblingUnitId(u.id)}
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border transition-colors ${
+                                    (siblingUnitId || item.unit_id) === u.id
+                                      ? 'border-amber-500 bg-amber-100 text-amber-950'
+                                      : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                                  }`}
+                                >
+                                  {u.label}
+                                </button>
+                              ))}
+                              {sibUnitChoice && sibUnitChoice.id !== item.unit_id && baseUnitLabel && (
+                                <button
+                                  type="button"
+                                  disabled={brandBusy}
+                                  onClick={() => setSiblingUnitId(item.unit_id)}
+                                  className="text-[10px] font-semibold text-amber-800 underline ml-1"
+                                >
+                                  {tr('baseUnitBtn', { unit: baseUnitLabel })}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          {sibUnitChoice && sibUnitChoice.id !== item.unit_id && baseUnitLabel && (
+                            <p className="text-[11px] text-amber-900">
+                              {tr('packUnitHint', { unit: baseUnitLabel })}
+                            </p>
+                          )}
+                          {sibLinePreview !== null && (
+                            <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-mono font-semibold text-emerald-900">
+                              {tr('lineClosingValue', { value: formatINR(sibLinePreview) })}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={brandBusy}
+                        onClick={() => { setBrandPanelMode(null); setBrandError(''); setExistingSiblingConflict(null); }}
+                      >
+                        {t('common.cancel')}
+                      </Button>
+                      {brandPanelMode === 'rebrand' ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="amber"
+                          disabled={brandBusy || !brandInput.trim()}
+                          onClick={() => submitRebrand(brandInput, { preserveExact: brandExactSelected })}
+                        >
+                          {brandBusy ? tr('savingBrand') : tr('saveBrand')}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="amber"
+                          disabled={brandBusy || !brandInput.trim()}
+                          onClick={submitCreateSibling}
+                        >
+                          {brandBusy
+                            ? tr('savingBrand')
+                            : siblingQty.trim() !== ''
+                              ? tr('createAndCountBrand')
+                              : tr('createAndSaveBrand')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 )}
-                <small className="font-mono text-stone-500">{item.item_code}</small>
-              </h2>
-              <p>{previous === undefined ? tr('notCounted') : tr('previous',{quantity:fmt(item.id,previous)})}</p>
-              <div className="grid grid-cols-[1fr_minmax(6rem,40%)] gap-2">
-                <label>{editing ? tr('correctTotal') : tr('newQuantity')}<input ref={amount} disabled={busy} inputMode="decimal" autoComplete="off" value={quantity} onChange={e=>setQuantity(e.target.value)} className={field + ' text-xl font-semibold'} /></label>
-                <div className="space-y-1">
-                  <span className="block text-sm font-medium text-stone-700">{t('inventory.closing.unit')}</span>
-                  <SearchableSelect
-                    disabled={busy}
-                    value={unitId}
-                    onChange={setUnitId}
-                    searchable={false}
-                    options={units.map((u) => ({
-                      value: u.id,
-                      label: u.label,
-                    }))}
-                  />
-                </div></div>
-              {valid && choice && <p aria-live="polite">{tr('newTotal',{quantity:fmt(item.id,(editing?0:Number(previous || 0)) + Number(quantity)*choice.factor)})}</p>}
-              <Button variant="amber" type="submit" disabled={!valid || busy}>{tr(editing?'replace':'add')}</Button>
-              <Button type="button" variant="ghost" disabled={busy} onClick={clearEntry}>{t('common.cancel')}</Button>
-            </form>
+              </div>
+
+              <form className="space-y-3" onSubmit={e=>{e.preventDefault(); if(valid && choice) act(editing?'replace':'add',{
+                item:item.id,quantity:quantity.replace(/^\./,'0.').replace(/\.$/,''),unit:choice.id,factor:String(choice.factor) });}}>
+                <p>{previous === undefined ? tr('notCounted') : tr('previous',{quantity:fmt(item.id,previous)})}</p>
+                <div className="grid grid-cols-[1fr_minmax(6rem,40%)] gap-2">
+                  <label>{editing ? tr('correctTotal') : tr('newQuantity')}<input ref={amount} disabled={busy} inputMode="decimal" autoComplete="off" value={quantity} onChange={e=>setQuantity(e.target.value)} className={field + ' text-xl font-semibold'} /></label>
+                  <div className="space-y-1">
+                    <span className="block text-sm font-medium text-stone-700">{t('inventory.closing.unit')}</span>
+                    <SearchableSelect
+                      disabled={busy}
+                      value={unitId}
+                      onChange={setUnitId}
+                      searchable={false}
+                      options={units.map((u) => ({
+                        value: u.id,
+                        label: u.label,
+                      }))}
+                    />
+                  </div></div>
+                {valid && choice && <p aria-live="polite">{tr('newTotal',{quantity:fmt(item.id,(editing?0:Number(previous || 0)) + Number(quantity)*choice.factor)})}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="amber" type="submit" disabled={!valid || busy}>{tr(editing?'replace':'add')}</Button>
+                  <Button type="button" variant="ghost" disabled={busy} onClick={clearEntry}>{t('common.cancel')}</Button>
+                </div>
+              </form>
+            </div>
           );
         })()}
       </section>
@@ -1112,19 +1795,42 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           </ul>
         </section>
       )}
-      <section className={panel}><h2 className="font-bold">{tr('counted',{count:Object.keys(draft.totals).length})}</h2>
-        {Object.entries(draft.totals).map(([id,qty])=>{
+      <section className={panel}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold">{tr('counted',{count:Object.keys(draft.totals).length})}</h2>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setGenericOnlyFilter(v => !v)}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
+              genericOnlyFilter
+                ? 'border-amber-500 bg-amber-100 text-amber-950'
+                : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+            }`}
+          >
+            <Tag className="h-3 w-3 text-amber-700" />
+            {tr('genericOnlyFilter', { count: genericItemsInScope.length })}
+          </button>
+        </div>
+        {Object.entries(draft.totals)
+          .filter(([id]) => !genericOnlyFilter || isGenericOrEmptyBrand(byId.get(id)?.brand_name))
+          .map(([id,qty])=>{
           const sku=byId.get(id);
           const skuDisp = formatInventoryItemDisplay(sku, { locale, includeCode: true });
+          const skuIsGeneric = isGenericOrEmptyBrand(sku?.brand_name);
           return <div key={id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <b>{skuDisp.canonicalName || getLocalizedMasterName(sku,locale)}</b>
-                {skuDisp.brandLabel && (
+                {skuIsGeneric ? (
+                  <span className="text-[10px] font-semibold bg-amber-100 text-amber-950 px-1.5 py-0.5 rounded border border-amber-300">
+                    {tr('genericPill')}
+                  </span>
+                ) : skuDisp.brandLabel ? (
                   <span className="text-[10px] font-semibold bg-stone-100 text-stone-700 px-1.5 py-0.5 rounded border border-stone-200">
                     {skuDisp.brandLabel}
                   </span>
-                )}
+                ) : null}
               </div>
               <small className="block font-mono text-stone-400">{sku?.item_code}</small>
             </div>
@@ -1133,7 +1839,14 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
             <Button size="sm" variant="ghost" disabled={busy} onClick={()=>act('remove',{item:id})}>{tr('remove')}</Button></div>}
           </div>;
         })}
-        {remaining>0 && <Button variant="outline" disabled={busy} onClick={()=>setPicker('remaining')}>{tr('remaining',{count:remaining})}</Button>}
+        <div className="flex flex-wrap gap-2">
+          {remaining>0 && <Button variant="outline" disabled={busy} onClick={()=>setPicker('remaining')}>{tr('remaining',{count:remaining})}</Button>}
+          {genericItemsInScope.length > 0 && (
+            <Button variant="outline" disabled={busy} onClick={() => setPicker('generic')} className="border-amber-300 text-amber-950 hover:bg-amber-50">
+              {tr('genericListTitle', { count: genericItemsInScope.length })}
+            </Button>
+          )}
+        </div>
       </section>
       {review && (
         <div role="dialog" aria-modal="true" aria-label={tr('modalTitle')} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
@@ -1156,6 +1869,74 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              {review.closing_value !== undefined && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3">
+                  <span className="text-sm font-semibold text-emerald-950">{tr('closingStockValueLabel')}</span>
+                  <span className="font-mono text-lg sm:text-xl font-bold text-emerald-900">
+                    {formatINR(review.closing_value)}
+                  </span>
+                </div>
+              )}
+
+              {Array.isArray(review.zero_cost_counted) && review.zero_cost_counted.length > 0 && (
+                <div role="alert" className="rounded-xl border border-amber-400 bg-amber-50 p-3.5 space-y-2.5">
+                  <div className="flex items-start gap-2 text-amber-950">
+                    <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+                    <p className="text-sm font-semibold">
+                      {tr('zeroCostWarnTitle', { count: review.zero_cost_counted.length })}
+                    </p>
+                  </div>
+                  {zeroCostError && (
+                    <p className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-xs text-rose-800">
+                      {zeroCostError}
+                    </p>
+                  )}
+                  <ul className="divide-y divide-amber-200/80 rounded-lg border border-amber-200 bg-white">
+                    {review.zero_cost_counted.map((zc) => {
+                      const sku = byId.get(zc.id);
+                      const zcName = zc.name
+                        ? getLocalizedMasterName({ name: zc.name, name_hi: zc.name_hi || sku?.name_hi }, locale)
+                        : getLocalizedMasterName(sku, locale);
+                      const uSym = zc.unit_symbol || unitMap.get(sku?.unit_id || '')?.symbol || 'unit';
+                      return (
+                        <li key={zc.id} className="flex flex-wrap items-center justify-between gap-2 p-2.5">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs sm:text-sm font-semibold text-stone-900 break-words">
+                              {zcName} <span className="font-mono text-[11px] font-normal text-stone-400">{zc.sku}</span>
+                            </p>
+                            <p className="text-[11px] text-stone-600 font-mono">
+                              {formatSmartQty(Number(zc.physical), uSym, locale)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              inputMode="decimal"
+                              disabled={zeroCostSavingId === zc.id || busy}
+                              value={zeroCostRates[zc.id] || ''}
+                              onChange={(e) => setZeroCostRates(prev => ({ ...prev, [zc.id]: e.target.value }))}
+                              placeholder={tr('zeroCostRatePlaceholder', { unit: uSym })}
+                              className="min-h-9 w-28 rounded-lg border border-stone-300 bg-white px-2 text-xs font-mono text-stone-900 focus:border-amber-500 focus:outline-none"
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="amber"
+                              disabled={zeroCostSavingId === zc.id || busy || !(zeroCostRates[zc.id] || '').trim()}
+                              onClick={() => saveZeroCostRate(zc)}
+                            >
+                              {zeroCostSavingId === zc.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : tr('saveRate')}
+                            </Button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
               {!draft.location && review.variances > 0 && (
                 <p className="rounded-lg bg-stone-100 p-3 text-sm text-stone-700">{tr('consolidatedReview')}</p>
               )}

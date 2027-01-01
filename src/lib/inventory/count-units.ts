@@ -7,6 +7,7 @@ export interface CountSku {
   id: string; name: string; name_hi?: string | null; item_code: string; unit_id: string;
   group_id: string | null; brand_name?: string | null; variant_name?: string | null;
   secondary_unit_id: string | null; conversion_factor: number | null;
+  current_weighted_average_cost?: number | null; fallback_wac?: number | null;
 }
 export interface CountPack {
   id: string; inventory_item_id: string; pack_unit_name: string;
