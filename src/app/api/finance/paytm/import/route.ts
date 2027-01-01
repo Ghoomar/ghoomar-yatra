@@ -385,7 +385,7 @@ export async function POST(request: NextRequest) {
         action: 'CREATE',
         entity_type: 'Paytm Import',
         entity_id: null,
-        details: {
+        new_values: {
           file_name: file.name,
           total_rows: parsed.totalRows,
           inserted_count: insertedCount,

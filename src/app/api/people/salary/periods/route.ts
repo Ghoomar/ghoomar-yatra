@@ -309,7 +309,7 @@ export async function POST(request: NextRequest) {
           user_id: caller.user.id,
           action: 'STATUS_CHANGE',
           entity_type: 'Salary Period',
-          details: {
+          new_values: {
             action: 'close',
             salary_month,
             period_id,

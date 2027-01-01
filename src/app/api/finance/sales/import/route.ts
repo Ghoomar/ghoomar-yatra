@@ -762,7 +762,7 @@ export async function POST(request: NextRequest) {
               action: 'CREATE',
               entity_type: 'Sales Import',
               entity_id: b.id,
-              details: {
+              new_values: {
                 report_type: reportType,
                 business_date: b.business_date,
                 file_name: file.name,
@@ -886,7 +886,7 @@ export async function POST(request: NextRequest) {
             action: 'CREATE',
             entity_type: 'Sales Import',
             entity_id: b.id,
-            details: {
+            new_values: {
               report_type: reportType,
               business_date: b.business_date,
               file_name: file.name,
@@ -1076,7 +1076,6 @@ export async function POST(request: NextRequest) {
         payment_lancho: exec.payment_lancho ?? 0,
         payment_not_paid: exec.payment_not_paid ?? 0,
         payment_other: exec.payment_other ?? 0,
-        payment_breakdown: exec.payment_breakdown ?? exec.payment_mode_breakdown,
         order_type_breakdown: exec.order_type_breakdown,
         payment_mode_breakdown: exec.payment_mode_breakdown,
         raw_metadata: metadata,
@@ -1140,7 +1139,7 @@ export async function POST(request: NextRequest) {
         action: 'CREATE',
         entity_type: 'Sales Import',
         entity_id: newBatch.id,
-        details: {
+        new_values: {
           report_type: reportType,
           business_date: businessDate,
           file_name: file.name,

@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
         action: 'CREATE',
         entity_type: 'Sales Multiday Import',
         entity_id: result.batch?.id || null,
-        details: {
+        new_values: {
           report_type: reportType,
           date_from: input.dateFrom,
           date_to: input.dateTo,

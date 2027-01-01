@@ -973,7 +973,6 @@ function parseExecutiveSummaryReport(sheetRows: any[][], fileName: string, fileC
     payment_lancho: paymentLancho,
     payment_not_paid: paymentNotPaid,
     payment_other: paymentOther,
-    payment_breakdown: paymentModeBreakdown,
     order_type_breakdown: orderTypeBreakdown,
     payment_mode_breakdown: paymentModeBreakdown,
   };

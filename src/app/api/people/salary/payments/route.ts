@@ -237,13 +237,6 @@ export async function POST(request: NextRequest) {
         entity_type: 'Salary Payment',
         entity_id: newPayment.id,
         new_values: enrichedPayment || newPayment,
-        details: {
-          employee_id: employeeId,
-          amount: paymentPayload.amount,
-          payment_type: paymentType,
-          payment_method: paymentMethod,
-          fifo: fifoResult,
-        },
       });
     } catch {
       // Non-blocking audit log
