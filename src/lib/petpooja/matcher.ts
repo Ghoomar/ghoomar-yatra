@@ -503,9 +503,9 @@ export async function reconcileNeedsSetupItems(supabase: any): Promise<{
         .update({ menu_item_id: res.matchedItemId })
         .eq('menu_item_id', item.id);
 
-      // 2. Reclassify sales in sales_hourly_items without altering raw item_name
+      // 2. Reclassify sales in authoritative sales_order_items without altering raw item_name
       await supabase
-        .from('sales_hourly_items')
+        .from('sales_order_items')
         .update({
           parent_category: res.parentCategory,
           category: res.category,

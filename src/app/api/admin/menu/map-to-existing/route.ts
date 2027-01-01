@@ -99,9 +99,9 @@ export async function POST(request: NextRequest) {
       await supabase.from('pos_menu_items').delete().eq('id', duplicateId);
     }
 
-    // 5. Reclassify historical sales in sales_hourly_items without modifying raw item_name
+    // 5. Reclassify historical sales in sales_order_items without modifying raw item_name
     await supabase
-      .from('sales_hourly_items')
+      .from('sales_order_items')
       .update({
         parent_category: targetItem.parent_category,
         category: targetItem.category,

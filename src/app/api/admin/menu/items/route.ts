@@ -295,10 +295,10 @@ export async function PUT(request: NextRequest) {
 
     if (error) throw error;
 
-    // If item was previously uncategorized or had needs_setup, or categories changed, sync historical sales rows
+    // If item was previously uncategorized or had needs_setup, or categories changed, sync authoritative sales_order_items
     if (catName && catName !== 'Uncategorized' && (oldItem.category !== catName || oldItem.parent_category !== parentName || oldItem.needs_setup)) {
       await supabase
-        .from('sales_hourly_items')
+        .from('sales_order_items')
         .update({
           category: catName,
           parent_category: parentName,

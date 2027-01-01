@@ -50,10 +50,10 @@ export async function POST(request: NextRequest) {
         // MATCHED: The item already resolves to a canonical Menu Master item.
         // DO NOT create a new record in pos_menu_items!
         // DO NOT put it into Needs Setup!
-        // Backfill sales_hourly_items if still uncategorized
+        // Backfill sales_order_items if still uncategorized (sales_hourly_items is a derived VIEW)
         autoResolvedSalesItems.push(rawName);
         await supabase
-          .from('sales_hourly_items')
+          .from('sales_order_items')
           .update({
             parent_category: res.parentCategory,
             category: res.category,

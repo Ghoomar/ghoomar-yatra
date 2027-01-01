@@ -597,78 +597,6 @@ export async function POST(request: NextRequest) {
             };
           });
 
-          // Derive and synchronize sales_hourly_items for g.businessDate inside the same atomic transaction
-          const hourlyAggregationMap = new Map<
-            string,
-            {
-              hour_of_day: number;
-              hour_label: string;
-              item_name: string;
-              parent_category: string;
-              category: string;
-              unit_price: number;
-              total_subtotal: number;
-              quantity: number;
-              net_amount: number;
-              discount_amount: number;
-              tax_amount: number;
-              total_sales: number;
-              net_sales: number;
-            }
-          >();
-
-          for (const item of itemsPayload) {
-            if (item.status && item.status !== 'Success') continue;
-            const h = item.hour_of_day ?? 12;
-            const displayH = h % 12 === 0 ? 12 : h % 12;
-            const displayMeridiem = h >= 12 ? 'PM' : 'AM';
-            const hourLabel = `${String(displayH).padStart(2, '0')}:00 ${displayMeridiem}`;
-            const key = `${h}__${item.item_name}__${item.parent_category}__${item.category}`;
-
-            const existing = hourlyAggregationMap.get(key);
-            if (existing) {
-              existing.quantity += Number(item.quantity) || 0;
-              existing.total_subtotal += (Number(item.quantity) || 0) * (Number(item.unit_price) || 0);
-              existing.net_amount += Number(item.net_sales) || 0;
-              existing.discount_amount += Number(item.discount_amount) || 0;
-              existing.tax_amount += Number(item.tax_amount) || 0;
-              existing.total_sales += Number(item.final_total) || 0;
-              existing.net_sales += Number(item.net_sales) || 0;
-            } else {
-              hourlyAggregationMap.set(key, {
-                hour_of_day: h,
-                hour_label: hourLabel,
-                item_name: item.item_name,
-                parent_category: item.parent_category,
-                category: item.category,
-                unit_price: Number(item.unit_price) || 0,
-                total_subtotal: (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
-                quantity: Number(item.quantity) || 0,
-                net_amount: Number(item.net_sales) || 0,
-                discount_amount: Number(item.discount_amount) || 0,
-                tax_amount: Number(item.tax_amount) || 0,
-                total_sales: Number(item.final_total) || 0,
-                net_sales: Number(item.net_sales) || 0,
-              });
-            }
-          }
-
-          const derivedHourlyPayload = Array.from(hourlyAggregationMap.values()).map((row) => ({
-            business_date: g.businessDate,
-            hour_of_day: row.hour_of_day,
-            hour_label: row.hour_label,
-            item_name: row.item_name,
-            parent_category: row.parent_category,
-            category: row.category,
-            unit_price: row.quantity > 0 ? Math.round((row.total_subtotal / row.quantity) * 100) / 100 : row.unit_price,
-            quantity: row.quantity,
-            net_amount: Math.round(row.net_amount * 100) / 100,
-            discount_amount: Math.round(row.discount_amount * 100) / 100,
-            tax_amount: Math.round(row.tax_amount * 100) / 100,
-            total_sales: Math.round(row.total_sales * 100) / 100,
-            net_sales: Math.round(row.net_sales * 100) / 100,
-          }));
-
           const { data: rpcRes, error: rpcErr } = await db.rpc('fn_import_item_order_details_atomic', {
             p_batch: {
               business_date: g.businessDate,
@@ -681,7 +609,6 @@ export async function POST(request: NextRequest) {
               imported_by: callerAuth?.user?.id || user?.id || null,
             },
             p_items: itemsPayload,
-            p_hourly_items: derivedHourlyPayload,
             p_overwrite: conflictMode === 'overwrite',
           });
 
@@ -1258,7 +1185,6 @@ export async function DELETE(request: NextRequest) {
 
     // Delete child records explicitly for safety, then delete parent batch
     await supabase.from('sales_orders').delete().eq('batch_id', batchId);
-    await supabase.from('sales_hourly_items').delete().eq('batch_id', batchId);
     await supabase.from('sales_executive_summaries').delete().eq('batch_id', batchId);
     await supabase.from('sales_order_items').delete().eq('batch_id', batchId);
     await supabase.from('sales_kot_items').delete().eq('batch_id', batchId);

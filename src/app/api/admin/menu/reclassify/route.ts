@@ -19,8 +19,8 @@ export async function POST(request: NextRequest) {
 
     for (const date of businessDates) {
       const { data: records, error: fetchErr } = await supabase
-        .from('sales_hourly_items')
-        .select('id, item_name, parent_category, category, net_amount, quantity')
+        .from('sales_order_items')
+        .select('id, item_name, parent_category, category, subtotal, quantity')
         .eq('business_date', date);
 
       if (fetchErr) throw fetchErr;
@@ -35,8 +35,8 @@ export async function POST(request: NextRequest) {
       let beforeTotalQty = 0;
       records.forEach((r) => {
         const p = r.parent_category || 'Uncategorized';
-        beforeDistribution[p] = (beforeDistribution[p] || 0) + Number(r.net_amount || 0);
-        beforeTotalSales += Number(r.net_amount || 0);
+        beforeDistribution[p] = (beforeDistribution[p] || 0) + Number(r.subtotal || 0);
+        beforeTotalSales += Number(r.subtotal || 0);
         beforeTotalQty += Number(r.quantity || 0);
       });
 
@@ -52,17 +52,19 @@ export async function POST(request: NextRequest) {
         } else {
           unmatchedCount++;
         }
-        updates.push({
-          id: r.id,
-          parent_category: res.parentCategory,
-          category: res.category,
-        });
+        if (r.parent_category !== res.parentCategory || r.category !== res.category) {
+          updates.push({
+            id: r.id,
+            parent_category: res.parentCategory,
+            category: res.category,
+          });
+        }
       }
 
-      // Execute updates
+      // Execute updates against authoritative sales_order_items
       for (const u of updates) {
         await supabase
-          .from('sales_hourly_items')
+          .from('sales_order_items')
           .update({
             parent_category: u.parent_category,
             category: u.category,
@@ -72,8 +74,8 @@ export async function POST(request: NextRequest) {
 
       // Query after stats
       const { data: afterRecords } = await supabase
-        .from('sales_hourly_items')
-        .select('item_name, parent_category, category, net_amount, quantity')
+        .from('sales_order_items')
+        .select('item_name, parent_category, category, subtotal, quantity')
         .eq('business_date', date);
 
       const afterDistribution: Record<string, number> = {};
@@ -83,8 +85,8 @@ export async function POST(request: NextRequest) {
 
       (afterRecords || []).forEach((r) => {
         const p = r.parent_category || 'Uncategorized';
-        afterDistribution[p] = (afterDistribution[p] || 0) + Number(r.net_amount || 0);
-        afterTotalSales += Number(r.net_amount || 0);
+        afterDistribution[p] = (afterDistribution[p] || 0) + Number(r.subtotal || 0);
+        afterTotalSales += Number(r.subtotal || 0);
         afterTotalQty += Number(r.quantity || 0);
 
         if (p === 'Uncategorized') {
@@ -92,7 +94,7 @@ export async function POST(request: NextRequest) {
             unmatchedItems[r.item_name] = { qty: 0, sales: 0 };
           }
           unmatchedItems[r.item_name].qty += Number(r.quantity || 0);
-          unmatchedItems[r.item_name].sales += Number(r.net_amount || 0);
+          unmatchedItems[r.item_name].sales += Number(r.subtotal || 0);
         }
       });
 
