@@ -70,7 +70,9 @@ export const UNIT_ALIASES: Record<string, string> = {
   'डिब्बा': 'box',
   'tin': 'tin',
   'tins': 'tin',
-  'can': 'tin',
+  'can': 'can',
+  'cans': 'can',
+  'कैन': 'can',
   'bag': 'bag',
   'bags': 'bag',
   'बोरी': 'bag',
@@ -123,7 +125,7 @@ export function getUnitDimension(unit: string): Dimension {
   if (norm in MASS_TO_GRAM) return 'MASS';
   if (norm in VOLUME_TO_ML) return 'VOLUME';
   if (['pcs', 'serving', 'portion', 'dozen'].includes(norm)) return 'COUNT';
-  if (['btl', 'pkt', 'box', 'tin', 'bag', 'jar'].includes(norm)) return 'CONTAINER';
+  if (['btl', 'pkt', 'box', 'tin', 'can', 'bag', 'jar'].includes(norm)) return 'CONTAINER';
   return 'UNKNOWN';
 }
 
