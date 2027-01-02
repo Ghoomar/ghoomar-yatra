@@ -25,9 +25,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: msg }, { status });
     }
 
+    const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
     return NextResponse.json({
       success: true,
-      balances: (data && typeof data === 'object' && 'balances' in data ? (data as any).balances : {}) || {},
+      balances: (payload.balances as Record<string, unknown>) || {},
+      closing_date: payload.closing_date ?? null,
+      measured_on: payload.measured_on ?? null,
+      has_post_closing_gap: Boolean(payload.has_post_closing_gap),
     });
   } catch (err: unknown) {
     console.error('GET /api/inventory/count/admin-balances error:', err);

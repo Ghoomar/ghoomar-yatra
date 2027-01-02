@@ -41,6 +41,38 @@ import type { HistoricalLineAnomalyMeta } from '@/lib/purchases/price-anomaly';
 import { useAppRole } from '@/components/layout/AppShell';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
 
+function addDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.slice(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function closingMonthEndIso(anyIsoDate: string): string {
+  const [y, m] = anyIsoDate.slice(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m, 0));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatShortIsoDate(isoDate: string | null | undefined, locale: string): string {
+  if (!isoDate) return '';
+  const [y, m, d] = isoDate.slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.toLocaleDateString(locale === 'hi' ? 'hi-IN-u-nu-latn' : 'en-IN', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+}
+
+function formatGapWindowLabel(closingDate: string, measuredOn: string, locale: string): string {
+  const gapStart = addDaysIso(closingDate, 1);
+  const gapEnd = addDaysIso(measuredOn, -1);
+  if (gapStart > gapEnd) return '';
+  if (gapStart === gapEnd) return formatShortIsoDate(gapStart, locale);
+  return `${formatShortIsoDate(gapStart, locale)}–${formatShortIsoDate(gapEnd, locale)}`;
+}
+
 const classes = ['CONSUMABLES', 'All', 'Food Raw Material', 'Non-Food Consumable', 'Physical Asset', 'Uniform'];
 type Location = { id: string; name: string; name_hi?: string };
 type UnitConflict = {
@@ -50,6 +82,8 @@ type UnitConflict = {
 type Draft = {
   id: string; date: string; location: string | null; class: string; saved: string; version: number;
   scope: Record<string, string>; totals: Record<string, string>; status: string;
+  measured?: string;
+  post_closing_overrides?: Record<string, 'rollback' | 'keep_measured'>;
   unit_conflicts?: UnitConflict[];
 };
 type ReviewMissing = {
@@ -61,9 +95,35 @@ type ZeroCostCountedItem = {
   id: string; name?: string; name_hi?: string; sku?: string;
   unit_symbol?: string; physical: number;
 };
+type RollbackSummaryItem = {
+  id: string;
+  name?: string;
+  name_hi?: string;
+  sku?: string;
+  unit_symbol?: string;
+  measured_physical: number;
+  post_closing_purchases: number;
+  post_closing_issues: number;
+  post_closing_delta: number;
+  effective_physical: number;
+  wac_cost: number;
+  rollback_applied: boolean;
+  rollback_clamped: boolean;
+  rollback_mode: 'none' | 'rollback' | 'keep_measured';
+};
+type RollbackSummary = {
+  has_gap: boolean;
+  closing_date: string;
+  measured_on: string | null;
+  adjusted_count: number;
+  clamped_count: number;
+  total_delta_value: number;
+  items: RollbackSummaryItem[];
+};
 type Review = {
   stamp: string; variances: number; value: number; missing: ReviewMissing[];
   closing_value?: number; zero_cost_counted?: ZeroCostCountedItem[];
+  rollback_summary?: RollbackSummary;
   counted_count?: number; total_count?: number; uncounted_zero_count?: number;
 };
 type ClosedCount = {
@@ -109,6 +169,10 @@ type AdminBalanceEntry = {
   expected: number;
   has_balance: boolean;
   has_history: boolean;
+  post_closing_purchases?: number;
+  post_closing_issues?: number;
+  post_closing_delta?: number;
+  effective_wac?: number;
 };
 type Catalogue = {
   items: CountSku[]; units: CountUnit[]; locations: Location[]; packs: CountPack[];
@@ -151,7 +215,7 @@ async function loadCatalogue(): Promise<Catalogue> {
 
 async function unfinished(): Promise<Draft[]> {
   const { data, error } = await createClient().from('inventory_counts')
-    .select('id,date:business_date,location:closing_location,class:closing_class,saved:closing_saved_at,scope:closing_scope,totals:closing_totals,status')
+    .select('id,date:business_date,location:closing_location,class:closing_class,saved:closing_saved_at,scope:closing_scope,totals:closing_totals,status,measured:closing_measured_on,post_closing_overrides')
     .not('closing_period','is',null).eq('status','draft').order('closing_saved_at',{ ascending: false });
   if (error) throw error;
   return (data || []).map(row => ({ ...row, version: 0 }));
@@ -239,7 +303,18 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   // Admin-Only Active Balances & Inline Item/Packaging Editor State
   const [adminBalances, setAdminBalances] = useState<Record<string, AdminBalanceEntry>>({});
   const [adminBalancesLoading, setAdminBalancesLoading] = useState(false);
+  const [hasPostClosingGap, setHasPostClosingGap] = useState(false);
   const [inlineEditorOpen, setInlineEditorOpen] = useState(false);
+
+  // Admin-Only Editable Count Date, Rollback Toggle & Inline Zero-WAC State
+  const [editingMeasuredDate, setEditingMeasuredDate] = useState(false);
+  const [measuredDraftValue, setMeasuredDraftValue] = useState('');
+  const [measuredBusy, setMeasuredBusy] = useState(false);
+  const [rollbackOverrideBusyId, setRollbackOverrideBusyId] = useState<string | null>(null);
+  const [showAutoRollbacks, setShowAutoRollbacks] = useState(false);
+  const [inlineWacInput, setInlineWacInput] = useState('');
+  const [inlineWacBusy, setInlineWacBusy] = useState(false);
+  const [inlineWacError, setInlineWacError] = useState('');
 
   useModalKeyboard(Boolean(adminEditingRow), () => {
     if (!adminEditSaving) setAdminEditingRow(null);
@@ -354,30 +429,33 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     }
   };
 
-  useEffect(() => {
-    if (!isAdmin || !draft?.id) {
-      setAdminBalances({});
-      return;
-    }
-    let active = true;
+  const refreshAdminBalances = useCallback((countId: string) => {
+    if (!isAdmin || !countId) return;
     setAdminBalancesLoading(true);
-    fetch(`/api/inventory/count/admin-balances?countId=${encodeURIComponent(draft.id)}`, {
+    fetch(`/api/inventory/count/admin-balances?countId=${encodeURIComponent(countId)}`, {
       credentials: 'include',
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (active && json?.success && json.balances) {
+        if (json?.success && json.balances) {
           setAdminBalances(json.balances);
+          setHasPostClosingGap(Boolean(json.has_post_closing_gap));
         }
       })
       .catch(() => {})
       .finally(() => {
-        if (active) setAdminBalancesLoading(false);
+        setAdminBalancesLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin, draft?.id]);
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin || !draft?.id) {
+      setAdminBalances({});
+      setHasPostClosingGap(false);
+      return;
+    }
+    refreshAdminBalances(draft.id);
+  }, [isAdmin, draft?.id, draft?.measured, refreshAdminBalances]);
 
   const groups = useMemo(() => (catalogue?.items || [])
     .filter(i => {
@@ -490,11 +568,12 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const clearEntry = () => {
     setItem(null); setQuantity(''); setEditing(false); setPicker(null);
     setBrandPanelMode(null); setBrandError(''); setExistingSiblingConflict(null);
-    setInlineEditorOpen(false);
+    setInlineEditorOpen(false); setInlineWacInput(''); setInlineWacError('');
   };
   const exit = () => {
     clearEntry(); setDraft(null); setReview(null); setUnitConflicts([]);
-    setGenericOnlyFilter(false); setBrandToast(null); setAdminBalances({}); setReload(v => v+1);
+    setGenericOnlyFilter(false); setBrandToast(null); setAdminBalances({});
+    setHasPostClosingGap(false); setEditingMeasuredDate(false); setReload(v => v+1);
   };
 
   const toggleHistoryAccordion = async (itemId: string) => {
@@ -651,7 +730,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
       }
     } catch (exception) {
       const message = (exception as {message?: string}).message || '';
-      const known = ['changed','consolidated','empty','location','incomplete','acknowledge','later_movements','quantity','scope_changed','forbidden','closed','missing'];
+      const known = ['changed','consolidated','empty','location','incomplete','acknowledge','later_movements','quantity','scope_changed','forbidden','closed','missing','measured_date'];
       const code = known.find(k => message === 'count_' + k);
       if (code === 'changed' && draft) {
         setReview(null);
@@ -666,6 +745,107 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     setPicker(null); setItem(i); setEditing(correct); setQuantity(correct ? draft?.totals[i.id] || '0' : '');
     setUnitId(i.unit_id); setReview(null); setError('');
     setBrandPanelMode(null); setBrandError(''); setExistingSiblingConflict(null);
+    setInlineWacInput(''); setInlineWacError('');
+  }
+
+  async function saveMeasuredDate() {
+    if (!isAdmin || !draft || measuredBusy || !measuredDraftValue) return;
+    setMeasuredBusy(true);
+    setError('');
+    try {
+      const updated = await operation('set_measured_on', { id: draft.id, measured: measuredDraftValue });
+      setDraft(updated);
+      setEditingMeasuredDate(false);
+      setReview(null);
+      refreshAdminBalances(draft.id);
+      setBrandToast({
+        message: tr('countDateUpdated', { date: formatShortIsoDate(updated?.measured || measuredDraftValue, locale) }),
+      });
+    } catch (exception) {
+      const message = (exception as { message?: string }).message || '';
+      const code = ['measured_date', 'forbidden', 'closed', 'missing'].find(k => message === 'count_' + k);
+      setError(code || 'failed');
+    } finally {
+      setMeasuredBusy(false);
+    }
+  }
+
+  async function toggleRollbackMode(itemId: string, mode: 'rollback' | 'keep_measured') {
+    if (!isAdmin || !draft || rollbackOverrideBusyId) return;
+    setRollbackOverrideBusyId(itemId);
+    setError('');
+    try {
+      const res = await operation('set_rollback_mode', { id: draft.id, item: itemId, mode });
+      setDraft(prev => prev ? { ...prev, post_closing_overrides: res.post_closing_overrides || {} } : prev);
+      await act('review', {});
+    } catch (exception) {
+      const message = (exception as { message?: string }).message || '';
+      const code = ['forbidden', 'closed', 'scope', 'missing'].find(k => message === 'count_' + k);
+      setError(code || 'failed');
+    } finally {
+      setRollbackOverrideBusyId(null);
+    }
+  }
+
+  async function saveInlineWac(targetItem: CountSku) {
+    const num = Number(inlineWacInput.trim());
+    if (!Number.isFinite(num) || num <= 0) {
+      setInlineWacError(tr('rateInvalid'));
+      return;
+    }
+    setInlineWacBusy(true);
+    setInlineWacError('');
+    try {
+      const res = await fetch('/api/inventory/count/inline-brand', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'set_fallback_wac',
+          itemId: targetItem.id,
+          wac: num,
+          locationId: draft?.location || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || tr('rateSaveError'));
+      }
+      setCatalogue(prev => prev ? {
+        ...prev,
+        items: prev.items.map(it =>
+          it.id === targetItem.id
+            ? {
+                ...it,
+                fallback_wac: num,
+                current_weighted_average_cost:
+                  Number(it.current_weighted_average_cost || 0) > 0 ? it.current_weighted_average_cost : num,
+              }
+            : it
+        ),
+      } : prev);
+      setItem(prev => prev && prev.id === targetItem.id
+        ? {
+            ...prev,
+            fallback_wac: num,
+            current_weighted_average_cost:
+              Number(prev.current_weighted_average_cost || 0) > 0 ? prev.current_weighted_average_cost : num,
+          }
+        : prev);
+      setAdminBalances(prev => ({
+        ...prev,
+        [targetItem.id]: {
+          ...(prev[targetItem.id] || { opening: 0, purchased: 0, expected: 0, has_balance: false, has_history: false }),
+          effective_wac: num,
+        },
+      }));
+      setInlineWacInput('');
+      setBrandToast({ message: tr('rateSaved') });
+    } catch (err: any) {
+      setInlineWacError(err?.message || tr('rateSaveError'));
+    } finally {
+      setInlineWacBusy(false);
+    }
   }
 
   function effectiveWac(sku: CountSku | null | undefined): number {
@@ -948,8 +1128,19 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
       }
       setCatalogue(prev => prev ? {
         ...prev,
-        items: prev.items.map(it => it.id === row.id ? { ...it, current_weighted_average_cost: num, fallback_wac: num } : it),
+        items: prev.items.map(it => it.id === row.id ? {
+          ...it,
+          fallback_wac: num,
+          current_weighted_average_cost: Number(it.current_weighted_average_cost || 0) > 0 ? it.current_weighted_average_cost : num,
+        } : it),
       } : prev);
+      setAdminBalances(prev => ({
+        ...prev,
+        [row.id]: {
+          ...(prev[row.id] || { opening: 0, purchased: 0, expected: 0, has_balance: false, has_history: false }),
+          effective_wac: num,
+        },
+      }));
       setZeroCostRates(prev => {
         const next = { ...prev };
         delete next[row.id];
@@ -1003,6 +1194,21 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           />
         </div></div>
         {!location && catalogue && <p className="text-sm">{tr('consolidatedHint')}</p>}
+        {isAdmin && date && measured && (() => {
+          const closingEnd = closingMonthEndIso(date);
+          const nextDay = addDaysIso(closingEnd, 1);
+          if (measured <= nextDay) return null;
+          const gapWindow = formatGapWindowLabel(closingEnd, measured, locale);
+          if (!gapWindow) return null;
+          return (
+            <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+              {tr('countDateGapInfo', {
+                gapWindow,
+                closingDate: formatShortIsoDate(closingEnd, locale),
+              })}
+            </p>
+          );
+        })()}
         <Button variant="amber" size="lg" className="w-full sm:w-auto" disabled={!catalogue || busy} onClick={() => act('start',{date,measured,location:location || null,class:itemClass})}>{tr('start')}</Button>
       </section><Button variant="ghost" onClick={onPeriodic}>{tr('periodic')}</Button>
       {closed.length > 0 && <section className={panel}>
@@ -1482,8 +1688,71 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     )}
 
     {draft && <>
-      <section className={panel}><div className="flex flex-wrap items-center justify-between gap-2"><strong>{draft.date.slice(0,7)} · {locationName(draft.location)} · {className(draft.class)}</strong>
-        <Button size="sm" variant="outline" disabled={busy} onClick={exit}>{tr('exit')}</Button></div>
+      <section className={panel}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong>{draft.date.slice(0,7)} · {locationName(draft.location)} · {className(draft.class)}</strong>
+          <Button size="sm" variant="outline" disabled={busy} onClick={exit}>{tr('exit')}</Button>
+        </div>
+        {draft.measured && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-stone-700">
+              <span className="font-medium">
+                {tr('countDateLabel', { date: formatShortIsoDate(draft.measured, locale) })}
+              </span>
+              {isAdmin && !editingMeasuredDate && (
+                <button
+                  type="button"
+                  disabled={busy || measuredBusy}
+                  onClick={() => {
+                    setMeasuredDraftValue(draft.measured || getTodayBusinessDate());
+                    setEditingMeasuredDate(true);
+                  }}
+                  className="rounded-full border border-stone-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-stone-800 hover:bg-stone-50"
+                >
+                  {tr('changeCountDate')}
+                </button>
+              )}
+              {isAdmin && draft.measured > addDaysIso(draft.date, 1) && (
+                <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-900">
+                  {formatGapWindowLabel(draft.date, draft.measured, locale)}
+                </span>
+              )}
+            </div>
+            {isAdmin && editingMeasuredDate && (
+              <div className="flex flex-wrap items-end gap-2 rounded-lg border border-amber-200 bg-amber-50/70 p-2.5">
+                <div className="min-w-[10.5rem] flex-1">
+                  <DatePicker value={measuredDraftValue} onChange={setMeasuredDraftValue} clearable={false} />
+                </div>
+                <Button size="sm" variant="amber" disabled={measuredBusy || !measuredDraftValue} onClick={saveMeasuredDate}>
+                  {measuredBusy ? tr('saving') : tr('saveCountDate')}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={measuredBusy} onClick={() => setEditingMeasuredDate(false)}>
+                  {t('common.cancel')}
+                </Button>
+              </div>
+            )}
+            {isAdmin && draft.measured < getTodayBusinessDate() && !editingMeasuredDate && (
+              <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                <span>
+                  {tr('countDateEarlierWarning', {
+                    measuredDate: formatShortIsoDate(draft.measured, locale),
+                    today: formatShortIsoDate(getTodayBusinessDate(), locale),
+                  })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMeasuredDraftValue(getTodayBusinessDate());
+                    setEditingMeasuredDate(true);
+                  }}
+                  className="shrink-0 font-semibold underline text-amber-900"
+                >
+                  {tr('changeCountDate')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap justify-between gap-2 text-sm"><b>{progress(draft)}</b><span role="status">{busy ? tr('saving') : savedAt(draft)}</span></div>
         <progress className="h-2 w-full accent-amber-600" max={Object.keys(draft.scope).length} value={Object.keys(draft.totals).length} aria-label={progress(draft)} />
         {!review && <button type="button" ref={search} className="flex min-h-12 w-full items-center gap-2 rounded-lg border border-stone-300 px-3 text-left text-stone-700" disabled={busy} onClick={()=>setPicker('all')}><Search size={18}/>{t('purchases.bills.searchItemPlaceholder')}</button>}
@@ -1554,37 +1823,142 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                   )}
                 </div>
 
-                {/* Admin-Only Active Balance Strip (Opening · Purchases · Expected before consumption) */}
+                {/* Admin-Only Active Balance Strip + Post-Closing Gap Badge */}
                 {isAdmin && (() => {
                   const bal = adminBalances[item.id];
                   const monthLabel = draft ? new Date(`${draft.date.slice(0, 7)}-01T00:00:00Z`).toLocaleString(locale === 'hi' ? 'hi-IN' : 'en-IN', { month: 'short', timeZone: 'UTC' }) : '';
                   const fmtBalQty = (val: number) => formatSmartQty(val, baseUnit?.symbol, locale, baseUnit?.symbol_hi);
+                  const gapDelta = Number(bal?.post_closing_delta || 0);
+                  const gapLabel = draft?.measured && hasPostClosingGap ? formatGapWindowLabel(draft.date, draft.measured, locale) : '';
                   return (
-                    <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-stone-200/90 bg-white/95 p-2 text-center">
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-medium text-stone-500 truncate">
-                          {tr('balanceStripOpening', { month: monthLabel })}
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-stone-200/90 bg-white/95 p-2 text-center">
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-medium text-stone-500 truncate">
+                            {tr('balanceStripOpening', { month: monthLabel })}
+                          </div>
+                          <div className="font-mono text-xs font-bold text-stone-900 truncate">
+                            {adminBalancesLoading ? '…' : bal ? fmtBalQty(bal.opening) : '—'}
+                          </div>
                         </div>
-                        <div className="font-mono text-xs font-bold text-stone-900 truncate">
-                          {adminBalancesLoading ? '…' : bal ? fmtBalQty(bal.opening) : '—'}
+                        <div className="min-w-0 border-x border-stone-100 px-1">
+                          <div className="text-[10px] font-medium text-stone-500 truncate">
+                            {tr('balanceStripPurchases', { month: monthLabel })}
+                          </div>
+                          <div className="font-mono text-xs font-bold text-stone-900 truncate">
+                            {adminBalancesLoading ? '…' : bal ? fmtBalQty(bal.purchased) : '—'}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-medium text-stone-500 truncate">
+                            {tr('balanceStripExpected')}
+                          </div>
+                          <div className={`font-mono text-xs font-bold truncate ${bal && bal.expected > 0 ? 'text-emerald-800' : 'text-stone-700'}`}>
+                            {adminBalancesLoading ? '…' : bal ? fmtBalQty(bal.expected) : '—'}
+                          </div>
                         </div>
                       </div>
-                      <div className="min-w-0 border-x border-stone-100 px-1">
-                        <div className="text-[10px] font-medium text-stone-500 truncate">
-                          {tr('balanceStripPurchases', { month: monthLabel })}
+                      {hasPostClosingGap && gapLabel && gapDelta !== 0 && !valid && previous === undefined && (
+                        <div className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900">
+                          {tr('gapPurchaseBadge', {
+                            gapLabel,
+                            delta: `${gapDelta > 0 ? '+' : ''}${fmtBalQty(gapDelta)}`,
+                          })}
                         </div>
-                        <div className="font-mono text-xs font-bold text-stone-900 truncate">
-                          {adminBalancesLoading ? '…' : bal ? fmtBalQty(bal.purchased) : '—'}
-                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Admin-Only Inline Missing / ₹0 WAC Warning & Base-Unit Rate Entry */}
+                {isAdmin && (() => {
+                  const bal = adminBalances[item.id];
+                  const itemPeriodWac =
+                    bal && bal.effective_wac !== undefined
+                      ? Number(bal.effective_wac)
+                      : effectiveWac(item);
+                  const gapDelta = hasPostClosingGap ? Number(bal?.post_closing_delta || 0) : 0;
+                  const typedOrSavedBaseQty =
+                    valid && choice
+                      ? (editing ? 0 : Number(previous || 0)) + Number(quantity) * choice.factor
+                      : previous !== undefined
+                        ? Number(previous)
+                        : null;
+                  const effectiveQty =
+                    typedOrSavedBaseQty === null
+                      ? null
+                      : Math.max(0, Math.round((typedOrSavedBaseQty - gapDelta) * 1000) / 1000);
+                  const unitSym = baseUnitLabel || baseUnit?.symbol || 'unit';
+
+                  if (itemPeriodWac > 0) {
+                    return (
+                      <p className="text-[11px] font-mono text-stone-500">
+                        {tr('inlineRateCaption', {
+                          rate: (Math.round(itemPeriodWac * 100) / 100).toLocaleString(locale === 'hi' ? 'hi-IN-u-nu-latn' : 'en-IN'),
+                          unit: unitSym,
+                        })}
+                      </p>
+                    );
+                  }
+
+                  // Calm display guard: hold warning when gapDelta > 0 until entered/saved qty produces effectiveQty > 0
+                  if (gapDelta > 0 && (effectiveQty === null || effectiveQty <= 0)) {
+                    return null;
+                  }
+                  // Also don't show ₹0 cost warning if already rolled back to 0
+                  if (effectiveQty !== null && effectiveQty <= 0 && gapDelta !== 0) {
+                    return null;
+                  }
+
+                  const previewRateNum = Number(inlineWacInput.trim());
+                  const showPreview =
+                    effectiveQty !== null && effectiveQty > 0 && Number.isFinite(previewRateNum) && previewRateNum > 0;
+
+                  return (
+                    <div role="alert" className="rounded-xl border border-amber-400 bg-amber-100/70 p-2.5 space-y-2">
+                      <div className="flex items-start gap-1.5 text-xs font-semibold text-amber-950">
+                        <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                        <span>{tr('inlineMissingCostAlert', { unit: unitSym })}</span>
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-medium text-stone-500 truncate">
-                          {tr('balanceStripExpected')}
-                        </div>
-                        <div className={`font-mono text-xs font-bold truncate ${bal && bal.expected > 0 ? 'text-emerald-800' : 'text-stone-700'}`}>
-                          {adminBalancesLoading ? '…' : bal ? fmtBalQty(bal.expected) : '—'}
-                        </div>
+                      {inlineWacError && (
+                        <p className="rounded bg-rose-50 border border-rose-200 px-2 py-1 text-[11px] text-rose-800">
+                          {inlineWacError}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          inputMode="decimal"
+                          disabled={inlineWacBusy || busy}
+                          value={inlineWacInput}
+                          onChange={(e) => {
+                            setInlineWacInput(e.target.value);
+                            setInlineWacError('');
+                          }}
+                          placeholder={tr('zeroCostRatePlaceholder', { unit: unitSym })}
+                          className="min-h-9 flex-1 min-w-0 rounded-lg border border-amber-300 bg-white px-2.5 text-sm font-mono text-stone-900 focus:border-amber-600 focus:outline-none"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="amber"
+                          disabled={inlineWacBusy || busy || !inlineWacInput.trim()}
+                          onClick={() => saveInlineWac(item)}
+                        >
+                          {inlineWacBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : tr('inlineRateSaveBtn')}
+                        </Button>
                       </div>
+                      {showPreview && (
+                        <p className="rounded bg-emerald-50 border border-emerald-200 px-2 py-1 text-[11px] font-mono font-semibold text-emerald-900">
+                          {tr('inlineClosingPreview', {
+                            qty: fmt(item.id, effectiveQty),
+                            rate: formatINR(previewRateNum),
+                            value: formatINR(effectiveQty * previewRateNum),
+                          })}
+                        </p>
+                      )}
                     </div>
                   );
                 })()}
@@ -1887,6 +2261,41 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                     />
                   </div></div>
                 {valid && choice && <p aria-live="polite">{tr('newTotal',{quantity:fmt(item.id,(editing?0:Number(previous || 0)) + Number(quantity)*choice.factor)})}</p>}
+                {isAdmin && hasPostClosingGap && draft?.measured && (() => {
+                  const bal = adminBalances[item.id];
+                  const gapDelta = Number(bal?.post_closing_delta || 0);
+                  if (gapDelta === 0) return null;
+                  const shelfQty = valid && choice
+                    ? (editing ? 0 : Number(previous || 0)) + Number(quantity) * choice.factor
+                    : previous !== undefined ? Number(previous) : null;
+                  if (shelfQty === null) return null;
+                  const rawEff = Math.round((shelfQty - gapDelta) * 1000) / 1000;
+                  const gapLabel = formatGapWindowLabel(draft.date, draft.measured, locale);
+                  const closingDateShort = formatShortIsoDate(draft.date, locale);
+                  if (rawEff < 0) {
+                    return (
+                      <p className="rounded-lg border border-amber-400 bg-amber-100 px-2.5 py-1.5 text-xs font-medium text-amber-950">
+                        {tr('rollbackClampedPreview', {
+                          measured: fmt(item.id, shelfQty),
+                          gapLabel,
+                          delta: fmt(item.id, gapDelta),
+                          closingDate: closingDateShort,
+                        })}
+                      </p>
+                    );
+                  }
+                  return (
+                    <p className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-900">
+                      {tr('rollbackPreview', {
+                        measured: fmt(item.id, shelfQty),
+                        gapLabel,
+                        delta: fmt(item.id, gapDelta),
+                        closingDate: closingDateShort,
+                        effective: fmt(item.id, rawEff),
+                      })}
+                    </p>
+                  );
+                })()}
                 <div className="flex flex-wrap gap-2">
                   <Button variant="amber" type="submit" disabled={!valid || busy}>{tr(editing?'replace':'add')}</Button>
                   <Button type="button" variant="ghost" disabled={busy} onClick={clearEntry}>{t('common.cancel')}</Button>
@@ -1949,7 +2358,29 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
               </div>
               <small className="block font-mono text-stone-400">{sku?.item_code}</small>
             </div>
-            <strong>{fmt(id,qty)}</strong>
+            <div className="text-right">
+              <strong>{fmt(id,qty)}</strong>
+              {isAdmin && hasPostClosingGap && (() => {
+                const gapDelta = Number(adminBalances[id]?.post_closing_delta || 0);
+                if (gapDelta === 0) return null;
+                const measuredNum = Number(qty);
+                const closingDateShort = formatShortIsoDate(draft.date, locale);
+                const isKept = draft.post_closing_overrides?.[id] === 'keep_measured';
+                if (isKept) {
+                  return (
+                    <span className="block text-[11px] font-medium text-amber-800">
+                      {tr('countedKeptSub', { qty: fmt(id, measuredNum), closingDate: closingDateShort })}
+                    </span>
+                  );
+                }
+                const effNum = Math.max(0, Math.round((measuredNum - gapDelta) * 1000) / 1000);
+                return (
+                  <span className="block text-[11px] font-medium text-sky-800">
+                    {tr('countedEffectiveSub', { qty: fmt(id, effNum), closingDate: closingDateShort })}
+                  </span>
+                );
+              })()}
+            </div>
             {!review && <div><Button size="sm" variant="ghost" disabled={busy || !sku} onClick={()=>sku && select(sku,true)}>{tr('edit')}</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={()=>act('remove',{item:id})}>{tr('remove')}</Button></div>}
           </div>;
@@ -2007,6 +2438,137 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                   </span>
                 </div>
               )}
+
+              {isAdmin && review.rollback_summary?.has_gap && review.rollback_summary.items.length > 0 && (() => {
+                const rs = review.rollback_summary;
+                const closingDateShort = formatShortIsoDate(rs.closing_date, locale);
+                const gapLabel = rs.measured_on ? formatGapWindowLabel(rs.closing_date, rs.measured_on, locale) : '';
+                const clampedItems = rs.items.filter(it => it.rollback_clamped);
+                const autoItems = rs.items.filter(it => !it.rollback_clamped);
+                return (
+                  <div className={`rounded-xl border p-3.5 space-y-3 ${clampedItems.length > 0 ? 'border-amber-400 bg-amber-50' : 'border-sky-200 bg-sky-50/70'}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-stone-900">
+                        {tr('reviewRollbackTitle', { count: rs.adjusted_count })}
+                      </span>
+                      <span className="font-mono text-xs font-semibold text-stone-700">
+                        {tr('reviewRollbackDelta', { value: formatINR(rs.total_delta_value) })}
+                      </span>
+                    </div>
+
+                    {clampedItems.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="flex items-start gap-1.5 text-xs font-semibold text-amber-950">
+                          <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                          <span>{tr('reviewRollbackClampedTitle', { count: clampedItems.length, gapLabel })}</span>
+                        </div>
+                        <ul className="divide-y divide-amber-200 rounded-lg border border-amber-200 bg-white">
+                          {clampedItems.map(it => {
+                            const sku = byId.get(it.id);
+                            const nameLabel = it.name
+                              ? getLocalizedMasterName({ name: it.name, name_hi: it.name_hi || sku?.name_hi }, locale)
+                              : getLocalizedMasterName(sku, locale);
+                            const uSym = it.unit_symbol || unitMap.get(sku?.unit_id || '')?.symbol || '';
+                            const isBusyRow = rollbackOverrideBusyId === it.id || busy;
+                            const isKept = it.rollback_mode === 'keep_measured';
+                            const effSubtracted = Math.max(0, Math.round((it.measured_physical - it.post_closing_delta) * 1000) / 1000);
+                            return (
+                              <li key={it.id} className="p-2.5 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                                  <span className="font-semibold text-stone-900">{nameLabel} <span className="font-mono text-[10px] font-normal text-stone-400">{it.sku}</span></span>
+                                  <span className="font-mono text-stone-600">
+                                    {tr('reviewRollbackRow', {
+                                      measured: formatSmartQty(it.measured_physical, uSym, locale),
+                                      delta: formatSmartQty(it.post_closing_delta, uSym, locale),
+                                      effective: formatSmartQty(it.effective_physical, uSym, locale),
+                                    })}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isBusyRow}
+                                    onClick={() => toggleRollbackMode(it.id, 'rollback')}
+                                    className={`min-h-8 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                                      !isKept
+                                        ? 'border-sky-500 bg-sky-100 text-sky-950'
+                                        : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                                    }`}
+                                  >
+                                    {tr('reviewRollbackSubtract', { qty: formatSmartQty(effSubtracted, uSym, locale) })}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusyRow}
+                                    onClick={() => toggleRollbackMode(it.id, 'keep_measured')}
+                                    className={`min-h-8 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                                      isKept
+                                        ? 'border-amber-500 bg-amber-100 text-amber-950'
+                                        : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                                    }`}
+                                  >
+                                    {tr('reviewRollbackKeep', { qty: formatSmartQty(it.measured_physical, uSym, locale), closingDate: closingDateShort })}
+                                  </button>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
+
+                    {autoItems.length > 0 && (
+                      <div className="rounded-lg border border-stone-200 bg-white">
+                        <button
+                          type="button"
+                          onClick={() => setShowAutoRollbacks(v => !v)}
+                          className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-stone-800"
+                        >
+                          <span>{tr('reviewRollbackAutoTitle', { count: autoItems.length })}</span>
+                          {showAutoRollbacks ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                        </button>
+                        {showAutoRollbacks && (
+                          <ul className="divide-y divide-stone-100 border-t border-stone-100">
+                            {autoItems.map(it => {
+                              const sku = byId.get(it.id);
+                              const nameLabel = it.name
+                                ? getLocalizedMasterName({ name: it.name, name_hi: it.name_hi || sku?.name_hi }, locale)
+                                : getLocalizedMasterName(sku, locale);
+                              const uSym = it.unit_symbol || unitMap.get(sku?.unit_id || '')?.symbol || '';
+                              const isBusyRow = rollbackOverrideBusyId === it.id || busy;
+                              const isKept = it.rollback_mode === 'keep_measured';
+                              return (
+                                <li key={it.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-medium text-stone-900 truncate">{nameLabel}</div>
+                                    <div className="font-mono text-[11px] text-stone-600">
+                                      {tr('reviewRollbackRow', {
+                                        measured: formatSmartQty(it.measured_physical, uSym, locale),
+                                        delta: formatSmartQty(it.post_closing_delta, uSym, locale),
+                                        effective: formatSmartQty(it.effective_physical, uSym, locale),
+                                      })}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={isBusyRow}
+                                    onClick={() => toggleRollbackMode(it.id, isKept ? 'rollback' : 'keep_measured')}
+                                    className="shrink-0 rounded-md border border-stone-300 bg-stone-50 px-2 py-1 text-[10px] font-semibold text-stone-700 hover:bg-stone-100"
+                                  >
+                                    {isKept
+                                      ? tr('reviewRollbackSubtract', { qty: formatSmartQty(Math.max(0, it.measured_physical - it.post_closing_delta), uSym, locale) })
+                                      : tr('reviewRollbackKeep', { qty: formatSmartQty(it.measured_physical, uSym, locale), closingDate: closingDateShort })}
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {isAdmin && Array.isArray(review.zero_cost_counted) && review.zero_cost_counted.length > 0 && (
                 <div role="alert" className="rounded-xl border border-amber-400 bg-amber-50 p-3.5 space-y-2.5">
