@@ -44,7 +44,7 @@ export default function UtilitiesPage() {
 
 function UtilitiesPageContent() {
   const supabase = React.useMemo(() => createClient(), []);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
@@ -171,8 +171,8 @@ function UtilitiesPageContent() {
               type="button"
               onClick={() => setBusinessDate((d) => shiftDate(d, -1))}
               className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-200/60 transition-colors cursor-pointer"
-              title="Previous Day"
-              aria-label="Previous Day"
+              title={locale === 'hi' ? 'पिछला दिन' : 'Previous Day'}
+              aria-label={locale === 'hi' ? 'पिछला दिन' : 'Previous Day'}
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -192,8 +192,8 @@ function UtilitiesPageContent() {
               type="button"
               onClick={() => setBusinessDate((d) => shiftDate(d, 1))}
               className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-200/60 transition-colors cursor-pointer"
-              title="Next Day"
-              aria-label="Next Day"
+              title={locale === 'hi' ? 'अगला दिन' : 'Next Day'}
+              aria-label={locale === 'hi' ? 'अगला दिन' : 'Next Day'}
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -215,7 +215,7 @@ function UtilitiesPageContent() {
             onClick={loadData}
             disabled={loading}
             className="rounded-xl border-stone-200 h-9 w-9 p-0 flex items-center justify-center shrink-0 cursor-pointer"
-            aria-label="Refresh Data"
+            aria-label={locale === 'hi' ? 'डेटा रिफ्रेश करें' : 'Refresh Data'}
           >
             <RefreshCw className={`h-4 w-4 text-stone-600 ${loading ? 'animate-spin' : ''}`} />
           </Button>
@@ -230,7 +230,7 @@ function UtilitiesPageContent() {
             type="button"
             onClick={() => setBusinessDate((d) => shiftDate(d, -1))}
             className="p-1 rounded text-stone-500 hover:text-stone-900 transition-colors cursor-pointer"
-            aria-label="Previous Day"
+            aria-label={locale === 'hi' ? 'पिछला दिन' : 'Previous Day'}
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
@@ -250,7 +250,7 @@ function UtilitiesPageContent() {
             type="button"
             onClick={() => setBusinessDate((d) => shiftDate(d, 1))}
             className="p-1 rounded text-stone-500 hover:text-stone-900 transition-colors cursor-pointer"
-            aria-label="Next Day"
+            aria-label={locale === 'hi' ? 'अगला दिन' : 'Next Day'}
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
@@ -273,7 +273,7 @@ function UtilitiesPageContent() {
           onClick={loadData}
           disabled={loading}
           className="h-9 w-9 rounded-lg border border-stone-200 bg-stone-50 text-stone-600 flex items-center justify-center cursor-pointer hover:bg-stone-100 transition-colors shrink-0"
-          aria-label="Refresh Data"
+          aria-label={locale === 'hi' ? 'डेटा रिफ्रेश करें' : 'Refresh Data'}
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
         </button>

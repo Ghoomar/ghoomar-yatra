@@ -10,6 +10,7 @@ import { logAuditAction } from '@/lib/audit-logger';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { useI18n } from '@/lib/i18n/context';
 import {
   X,
   Check,
@@ -35,6 +36,7 @@ export function EditCostRuleModal({
   onUpdated,
   rule,
 }: EditCostRuleModalProps) {
+  const { locale } = useI18n();
   const supabase = createClient();
 
   const [costName, setCostName] = useState('');
@@ -277,29 +279,29 @@ export function EditCostRuleModal({
                   setCalculationMethod(newMethod);
                 }}
                 searchable={false}
-                aria-label="Calculation Method"
+                aria-label={locale === 'hi' ? 'हिसाब का तरीका' : 'Calculation Method'}
                 options={[
-                  { value: 'fixed_monthly', label: 'Fixed Monthly Amount (₹)' },
-                  { value: 'percentage_of_revenue', label: 'Percentage of Revenue (%)' },
-                  { value: 'actual_variable', label: 'Actual Variable' },
-                  { value: 'meter_based', label: 'Meter Based' },
-                  { value: 'monthly_estimated', label: 'Monthly Estimated' },
+                  { value: 'fixed_monthly', label: locale === 'hi' ? 'तय मासिक रकम (₹)' : 'Fixed Monthly Amount (₹)' },
+                  { value: 'percentage_of_revenue', label: locale === 'hi' ? 'बिक्री का प्रतिशत (%)' : 'Percentage of Revenue (%)' },
+                  { value: 'actual_variable', label: locale === 'hi' ? 'असली घटने-बढ़ने वाला खर्च' : 'Actual Variable' },
+                  { value: 'meter_based', label: locale === 'hi' ? 'मीटर के हिसाब से' : 'Meter Based' },
+                  { value: 'monthly_estimated', label: locale === 'hi' ? 'अनुमानित मासिक' : 'Monthly Estimated' },
                 ]}
               />
             </div>
 
             <div>
               <label className="block font-semibold text-stone-700 mb-1">
-                Cost Classification
+                {locale === 'hi' ? 'खर्च का प्रकार' : 'Cost Classification'}
               </label>
               <SearchableSelect
                 value={costClassification}
                 onChange={(val) => setCostClassification(val as 'Fixed' | 'Variable')}
                 searchable={false}
-                aria-label="Cost Classification"
+                aria-label={locale === 'hi' ? 'खर्च का प्रकार' : 'Cost Classification'}
                 options={[
-                  { value: 'Fixed', label: 'Fixed Cost (Overhead)' },
-                  { value: 'Variable', label: 'Variable Cost (Activity Linked)' },
+                  { value: 'Fixed', label: locale === 'hi' ? 'तय खर्च (फिक्स्ड)' : 'Fixed Cost (Overhead)' },
+                  { value: 'Variable', label: locale === 'hi' ? 'बदलने वाला खर्च (वेरिएबल)' : 'Variable Cost (Activity Linked)' },
                 ]}
               />
             </div>

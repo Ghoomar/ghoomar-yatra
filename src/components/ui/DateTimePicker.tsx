@@ -321,7 +321,7 @@ export function DateTimePicker({
           setIsOpen((prev) => !prev);
         }
       }}
-      aria-label={ariaLabel || placeholder || 'Select date and time'}
+      aria-label={ariaLabel || placeholder || t('common.datePicker.selectDateTime')}
       className={`
         w-full flex items-center justify-between h-11 px-3 bg-white rounded-xl border transition-all select-none
         border-stone-300 hover:border-stone-400

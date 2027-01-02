@@ -102,8 +102,8 @@
     "punchCatchUpFrom": "पंच रिपोर्ट: {date} से डालें ({count} दिन बाकी)",
     "punchCatchUpSingle": "पंच रिपोर्ट: {date} से डालें (1 दिन बाकी)",
     "punchCatchUpUpToDate": "पंच रिपोर्ट अपडेट है ({date} तक)",
-    "detectedMasterBadge": "Attendance Master",
-    "detectedPunchBadge": "Daily Punch Report",
+    "detectedMasterBadge": "हाज़िरी मास्टर",
+    "detectedPunchBadge": "डेली पंच रिपोर्ट",
     "punchImportedSummary": "{inserted} नए पंच आए ({skipped} पुराने सुरक्षित रखे)",
     "nonAttendanceRejected": "गलत फाइल। कृपया Daily Punch Report या Attendance Master अपलोड करें।",
     "history": {

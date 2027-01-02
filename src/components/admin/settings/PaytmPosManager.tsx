@@ -34,7 +34,7 @@ const PURPOSE_OPTIONS = [
 ];
 
 export function PaytmPosManager() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [rows, setRows] = useState<PosTerminalRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -291,8 +291,8 @@ export function PaytmPosManager() {
                 isCustomHindi={isCustomHindi}
                 onCustomHindiChange={setIsCustomHindi}
                 entityType="general"
-                englishLabel="English Name"
-                hindiLabel="Hindi Name"
+                englishLabel={locale === 'hi' ? 'नाम (अंग्रेज़ी)' : 'English Name'}
+                hindiLabel={locale === 'hi' ? 'नाम (हिंदी)' : 'Hindi Name'}
                 placeholderEnglish="e.g. Dining Hall UPI"
                 placeholderHindi="उदा. डाइनिंग हॉल यूपीआई"
                 required
@@ -301,7 +301,19 @@ export function PaytmPosManager() {
                 <div>
                   <label className="block font-semibold text-stone-700 mb-1">{t('adminSettings.paytmPos.colChannel')}</label>
                   <SearchableSelect
-                    options={CHANNEL_OPTIONS}
+                    options={CHANNEL_OPTIONS.map((o) => ({
+                      value: o.value,
+                      label:
+                        locale === 'hi'
+                          ? o.value === 'restaurant_upi'
+                            ? 'रेस्टोरेंट UPI'
+                            : o.value === 'outside_upi'
+                            ? 'बाहर काउंटर UPI'
+                            : o.value === 'card_machine'
+                            ? 'कार्ड मशीन'
+                            : 'बुकिंग एडवांस QR'
+                          : o.label,
+                    }))}
                     value={channel}
                     onChange={(v) => setChannel(String(v || 'restaurant_upi'))}
                     searchable={false}
@@ -309,9 +321,19 @@ export function PaytmPosManager() {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Auto Classify</label>
+                  <label className="block font-semibold text-stone-700 mb-1">
+                    {locale === 'hi' ? 'ऑटो वर्गीकरण' : 'Auto Classify'}
+                  </label>
                   <SearchableSelect
-                    options={PURPOSE_OPTIONS}
+                    options={PURPOSE_OPTIONS.map((o) => ({
+                      value: o.value,
+                      label:
+                        locale === 'hi'
+                          ? o.value === ''
+                            ? 'कोई नहीं (बिल मिलाएं)'
+                            : 'बुकिंग एडवांस'
+                          : o.label,
+                    }))}
                     value={purpose}
                     onChange={(v) => setPurpose(String(v || ''))}
                     searchable={false}
@@ -320,7 +342,9 @@ export function PaytmPosManager() {
                 </div>
               </div>
               <div>
-                <label className="block font-semibold text-stone-700 mb-1">Strict Cutover Date</label>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  {locale === 'hi' ? 'लागू होने की तारीख' : 'Strict Cutover Date'}
+                </label>
                 <input
                   type="date"
                   value={cutoverDate}

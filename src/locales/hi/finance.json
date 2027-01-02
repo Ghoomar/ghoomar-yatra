@@ -110,7 +110,7 @@
           "error": "गलती"
         },
         "attendanceNoPerm": "आप यहाँ से हाज़िरी अपलोड नहीं कर सकते। एडमिन से पूछें या स्टाफ → हाज़िरी से डालें।",
-        "execMultiDayError": "Executive Summary कई दिनों की एक साथ नहीं चलती। 1 बार में 1 दिन की फाइल अपलोड करें।",
+        "execMultiDayError": "बिक्री सारांश कई दिनों का एक साथ नहीं चलता। 1 बार में 1 दिन की फाइल अपलोड करें।",
         "conflictSummary": "{existing} तारीख पहले से है, {missing} नई तारीख बाकी है।",
         "conflictAllExist": "सभी {existing} तारीखें पहले से अपलोड हैं।",
         "importMissingOnly": "सिर्फ बाकी तारीखें डालें ({count} दिन)",
@@ -313,7 +313,7 @@
       }
     },
     "reconciliation": {
-      "noSummary": "{date} की Executive Summary अभी अपलोड नहीं हुई। मिलान के लिए अपलोड करें।",
+      "noSummary": "{date} का बिक्री सारांश अभी अपलोड नहीं हुआ। मिलान के लिए अपलोड करें।",
       "title": "सेल मिलान ({date})",
       "matchedDesc": "बिलकुल सही मिलान: समरी और आइटम बिल बराबर हैं।",
       "varianceDesc": "समरी और आइटम बिल में फर्क है।",
@@ -743,7 +743,7 @@
       },
       "paymentModes": {
         "cash": "कैश",
-        "card": "Card",
+        "card": "कार्ड",
         "upi": "UPI",
         "partPayment": "पार्ट पेमेंट",
         "duePayment": "उधारी",

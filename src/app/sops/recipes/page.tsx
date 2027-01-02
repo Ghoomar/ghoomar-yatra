@@ -970,7 +970,7 @@ function RecipesContent() {
                     data-form-type="other"
                     value={groupSearchQuery}
                     onChange={(e) => setGroupSearchQuery(e.target.value)}
-                    placeholder="Search food raw material group (e.g. Chilli, Paneer, Maida)..."
+                    placeholder={locale === 'hi' ? 'कच्चा माल खोजें (जैसे मिर्च, पनीर, मैदा)...' : 'Search food raw material group (e.g. Chilli, Paneer, Maida)...'}
                     className="w-full pl-8 pr-3 py-1.5 border border-[#E7E2D8] rounded text-xs bg-white text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
                   />
                 </div>
@@ -981,7 +981,9 @@ function RecipesContent() {
                         {locale === 'hi' ? 'सामान लोड हो रहा है...' : 'Loading ingredients...'}
                       </p>
                     ) : matchingFoodGroups.length === 0 ? (
-                      <p className="p-2 text-stone-400 italic">No food raw materials matched.</p>
+                      <p className="p-2 text-stone-400 italic">
+                        {locale === 'hi' ? 'कोई कच्चा माल नहीं मिला।' : 'No food raw materials matched.'}
+                      </p>
                     ) : (
                       matchingFoodGroups.map((g: any) => (
                         <div
@@ -993,8 +995,8 @@ function RecipesContent() {
                           className="p-2 hover:bg-amber-50 cursor-pointer flex items-center justify-between"
                         >
                           <div>
-                            <span className="font-semibold text-stone-800">{g.name}</span>
-                            {g.name_hi && <span className="text-stone-500 font-sans ml-1">({g.name_hi})</span>}
+                            <span className="font-semibold text-stone-800">{locale === 'hi' && g.name_hi ? g.name_hi : g.name}</span>
+                            {locale !== 'hi' && g.name_hi && <span className="text-stone-500 font-sans ml-1">({g.name_hi})</span>}
                           </div>
                           <span className="font-mono text-[10px] text-stone-400">
                             {g.base_unit?.symbol}
@@ -1007,7 +1009,9 @@ function RecipesContent() {
                 {selectedInitialGroup && (
                   <div className="p-2.5 bg-amber-50/60 border border-amber-200 rounded-lg text-xs flex items-center justify-between">
                     <div>
-                      <span className="font-bold text-amber-950">{selectedInitialGroup.name}</span>
+                      <span className="font-bold text-amber-950">
+                        {locale === 'hi' && selectedInitialGroup.name_hi ? selectedInitialGroup.name_hi : selectedInitialGroup.name}
+                      </span>
                       <span className="text-[10px] text-stone-500 ml-1">({selectedInitialGroup.group_code})</span>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -1016,7 +1020,7 @@ function RecipesContent() {
                         step="any"
                         value={initialQty}
                         onChange={(e) => setInitialQty(e.target.value)}
-                        placeholder="Qty"
+                        placeholder={locale === 'hi' ? 'मात्रा' : 'Qty'}
                         className="w-16 px-1.5 py-0.5 border border-[#E7E2D8] rounded bg-white text-xs font-mono"
                       />
                       <span className="font-mono text-[11px] text-stone-600">{selectedInitialGroup.base_unit?.symbol}</span>

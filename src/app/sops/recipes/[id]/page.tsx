@@ -416,7 +416,11 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
   const handleSaveRecipe = async () => {
     // 1. Check yield unit for invalid unit
     if (editForm.batch_yield_unit && getUnitDimension(editForm.batch_yield_unit) === 'UNKNOWN') {
-      alert(`Invalid Batch Yield Unit: '${editForm.batch_yield_unit}'. Please select a valid unit from the dropdown.`);
+      alert(
+        locale === 'hi'
+          ? `गलत बैच यूनिट: '${editForm.batch_yield_unit}'। कृपया लिस्ट से सही यूनिट चुनें।`
+          : `Invalid Batch Yield Unit: '${editForm.batch_yield_unit}'. Please select a valid unit from the dropdown.`
+      );
       return;
     }
 
@@ -434,7 +438,11 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
           return;
         }
         if (!editForm.portion_size_quantity || Number(editForm.portion_size_quantity) <= 0 || !editForm.portion_size_unit) {
-          alert('Cannot change category to FINAL_DISH: recipe requires a positive portion size quantity and a valid portion size unit.');
+          alert(
+            locale === 'hi'
+              ? 'फाइनल डिश के लिए सही पोर्शन मात्रा और यूनिट चुनना ज़रूरी है।'
+              : 'Cannot change category to FINAL_DISH: recipe requires a positive portion size quantity and a valid portion size unit.'
+          );
           return;
         }
       }
@@ -443,11 +451,19 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
       if (recipe.category === 'FINAL_DISH' && editForm.category !== 'FINAL_DISH') {
         const hasYield = editForm.batch_yield_quantity && Number(editForm.batch_yield_quantity) > 0 && editForm.batch_yield_unit;
         if (whereUsed.menuItems.length > 0 && !hasYield) {
-          alert(`Cannot change category from FINAL_DISH to ${editForm.category}: recipe is linked to ${whereUsed.menuItems.length} active menu item variant(s) and requires finished batch yield quantity and unit for variant costing.`);
+          alert(
+            locale === 'hi'
+              ? `यह रेसिपी ${whereUsed.menuItems.length} मेन्यू आइटम से जुड़ी है। पहले बैच मात्रा और यूनिट भरें।`
+              : `Cannot change category from FINAL_DISH to ${editForm.category}: recipe is linked to ${whereUsed.menuItems.length} active menu item variant(s) and requires finished batch yield quantity and unit for variant costing.`
+          );
           return;
         }
         if (whereUsed.combos.length > 0 && !hasYield) {
-          alert(`Cannot change category from FINAL_DISH to ${editForm.category}: recipe is linked to ${whereUsed.combos.length} combo/thali component(s) and requires finished batch yield quantity and unit for component costing.`);
+          alert(
+            locale === 'hi'
+              ? `यह रेसिपी ${whereUsed.combos.length} कॉम्बो/थाली से जुड़ी है। पहले बैच मात्रा और यूनिट भरें।`
+              : `Cannot change category from FINAL_DISH to ${editForm.category}: recipe is linked to ${whereUsed.combos.length} combo/thali component(s) and requires finished batch yield quantity and unit for component costing.`
+          );
           return;
         }
       }
@@ -456,7 +472,11 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
       if (recipe.category !== 'FINAL_DISH' && editForm.category !== 'FINAL_DISH') {
         const hasYield = editForm.batch_yield_quantity && Number(editForm.batch_yield_quantity) > 0 && editForm.batch_yield_unit;
         if ((whereUsed.combos.length > 0 || whereUsed.recipes.length > 0) && !hasYield) {
-          alert(`Cannot change category to ${editForm.category}: recipe has active dependencies and requires finished batch yield quantity and unit.`);
+          alert(
+            locale === 'hi'
+              ? 'यह रेसिपी दूसरी जगह जुड़ी है। पहले बैच मात्रा और यूनिट भरें।'
+              : `Cannot change category to ${editForm.category}: recipe has active dependencies and requires finished batch yield quantity and unit.`
+          );
           return;
         }
       }
@@ -466,20 +486,36 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
     for (let i = 0; i < editableIngredients.length; i++) {
       const row = editableIngredients[i];
       if (row.ingredient_type === 'RAW_MATERIAL' && !row.ingredient_group_id) {
-        alert(`Ingredient line ${i + 1}: Please select a Raw Material.`);
+        alert(
+          locale === 'hi'
+            ? `सामग्री लाइन ${i + 1}: कृपया कच्चा माल चुनें।`
+            : `Ingredient line ${i + 1}: Please select a Raw Material.`
+        );
         return;
       }
       if (row.ingredient_type === 'PREPARATION' && !row.sub_recipe_id) {
-        alert(`Ingredient line ${i + 1}: Please select a Sub-Preparation.`);
+        alert(
+          locale === 'hi'
+            ? `सामग्री लाइन ${i + 1}: कृपया सब-रेसिपी चुनें।`
+            : `Ingredient line ${i + 1}: Please select a Sub-Preparation.`
+        );
         return;
       }
       const qty = Number(row.quantity);
       if (isNaN(qty) || qty <= 0) {
-        alert(`Ingredient line ${i + 1}: Quantity must be greater than 0.`);
+        alert(
+          locale === 'hi'
+            ? `सामग्री लाइन ${i + 1}: मात्रा 0 से ज़्यादा होनी चाहिए।`
+            : `Ingredient line ${i + 1}: Quantity must be greater than 0.`
+        );
         return;
       }
       if (!row.unit || !row.unit.trim()) {
-        alert(`Ingredient line ${i + 1}: Please select a Unit.`);
+        alert(
+          locale === 'hi'
+            ? `सामग्री लाइन ${i + 1}: कृपया यूनिट चुनें।`
+            : `Ingredient line ${i + 1}: Please select a Unit.`
+        );
         return;
       }
     }
@@ -568,7 +604,11 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
       setIsEditing(false);
       await fetchRecipeDetail();
     } catch (err: any) {
-      alert(`Error updating recipe: ${err.message}`);
+      alert(
+        locale === 'hi'
+          ? `रेसिपी सेव नहीं हो सकी: ${err.message}`
+          : `Error updating recipe: ${err.message}`
+      );
     } finally {
       setSaving(false);
     }
@@ -610,13 +650,23 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
           const res = await fetch(`/api/sops/dishes/${id}`, { method: 'DELETE' });
           const json = await res.json().catch(() => ({}));
           if (!res.ok) {
-            alert(json.error || 'Failed to archive recipe');
+            alert(
+              json.error ||
+                (locale === 'hi' ? 'रेसिपी छुपाने में दिक्कत आई।' : 'Failed to archive recipe')
+            );
             return;
           }
-          alert(json.message || 'Recipe successfully archived');
+          alert(
+            json.message ||
+              (locale === 'hi' ? 'रेसिपी सफलतापूर्वक छुपा दी गई।' : 'Recipe successfully archived')
+          );
           router.push('/sops/recipes');
         } catch (err: any) {
-          alert(`Error archiving recipe: ${err.message}`);
+          alert(
+            locale === 'hi'
+              ? `रेसिपी छुपाने में दिक्कत आई: ${err.message}`
+              : `Error archiving recipe: ${err.message}`
+          );
         }
       },
     });
@@ -740,7 +790,11 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
         base_unit_symbol: 'kg',
       });
     } catch (err: any) {
-      alert(`Error creating preparation: ${err.message}`);
+      alert(
+        locale === 'hi'
+          ? `बेस तैयारी बनाने में दिक्कत आई: ${err.message}`
+          : `Error creating preparation: ${err.message}`
+      );
     }
   };
 
@@ -770,7 +824,11 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
         base_unit_symbol: newGroup.base_unit?.symbol || 'g',
       });
     } catch (err: any) {
-      alert(`Error creating raw material: ${err.message}`);
+      alert(
+        locale === 'hi'
+          ? `कच्चा माल बनाने में दिक्कत आई: ${err.message}`
+          : `Error creating raw material: ${err.message}`
+      );
     }
   };
 
@@ -1562,7 +1620,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                             min="0.001"
                             value={row.quantity}
                             onChange={(e) => handleUpdateIngredient(idx, { quantity: e.target.value })}
-                            placeholder="Qty"
+                            placeholder={locale === 'hi' ? 'मात्रा' : 'Qty'}
                             className="w-full px-2.5 py-1.5 border border-[#E7E2D8] rounded-lg text-xs bg-white text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500 font-mono"
                           />
                         </div>
@@ -2124,7 +2182,7 @@ export default function RecipeDetailPage({ params }: RecipeDetailPageProps) {
                           setNewConvToUnit(g.base_unit.symbol);
                         }
                       }}
-                      placeholder="Select ingredient group..."
+                      placeholder={locale === 'hi' ? 'सामग्री ग्रुप चुनें...' : 'Select ingredient group...'}
                       options={foodGroups.map((g) => ({
                         value: g.id,
                         label: `${g.name} (${g.base_unit?.symbol || 'g'})`,

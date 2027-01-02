@@ -879,7 +879,7 @@ export default function VendorDetailPage({
             </Button>
           )}
 
-          <Button variant="outline" size="sm" onClick={loadVendorData} title="Refresh">
+          <Button variant="outline" size="sm" onClick={loadVendorData} title={t('common.actions.refresh')}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>

@@ -284,7 +284,7 @@ export default function DailyOperationsCashDeskPage() {
             size="sm"
             onClick={() => setBusinessDate((d) => subtractCalendarDays(d, 1))}
             className="h-8 px-2"
-            aria-label="Previous day"
+            aria-label={t('common.datePicker.prevDay') || 'Previous day'}
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
@@ -302,7 +302,7 @@ export default function DailyOperationsCashDeskPage() {
             size="sm"
             onClick={() => setBusinessDate((d) => addCalendarDays(d, 1))}
             className="h-8 px-2"
-            aria-label="Next day"
+            aria-label={t('common.datePicker.nextDay') || 'Next day'}
           >
             <ChevronRight className="h-4 w-4" />
           </Button>

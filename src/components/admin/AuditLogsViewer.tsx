@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { createClient } from '@/lib/supabase/client';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import { useI18n } from '@/lib/i18n/context';
 import { RefreshCw, History, Filter, ChevronDown, ChevronRight, User } from 'lucide-react';
 
 interface AuditLogEntry {
@@ -21,6 +22,7 @@ interface AuditLogEntry {
 }
 
 export function AuditLogsViewer() {
+  const { locale } = useI18n();
   const supabase = createClient();
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,7 +77,7 @@ export function AuditLogsViewer() {
   const formatIST = (isoString: string) => {
     try {
       const date = new Date(isoString);
-      return date.toLocaleString('en-IN', {
+      return date.toLocaleString(locale === 'hi' ? 'hi-IN-u-nu-latn' : 'en-IN', {
         timeZone: 'Asia/Kolkata',
         day: '2-digit',
         month: 'short',
@@ -124,14 +126,17 @@ export function AuditLogsViewer() {
           <div>
             <CardTitle className="flex items-center gap-2">
               <History className="h-5 w-5 text-amber-600" />
-              Central System Audit Log
+              {locale === 'hi' ? 'सिस्टम ऑडिट लॉग' : 'Central System Audit Log'}
             </CardTitle>
             <CardDescription>
-              History of changes made to settings, users, and daily records.
+              {locale === 'hi'
+                ? 'सेटिंग्स, यूज़र और रोज़ के रिकॉर्ड में किए गए बदलावों का इतिहास।'
+                : 'History of changes made to settings, users, and daily records.'}
             </CardDescription>
           </div>
           <Button variant="outline" size="sm" onClick={loadAuditLogs} className="gap-1 text-xs">
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh Log
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />{' '}
+            {locale === 'hi' ? 'लॉग रिफ्रेश करें' : 'Refresh Log'}
           </Button>
         </div>
 
@@ -139,16 +144,16 @@ export function AuditLogsViewer() {
         <div className="flex flex-wrap items-center gap-2 pt-3">
           <div className="flex items-center gap-1.5 text-xs text-stone-600 font-medium">
             <Filter className="h-3.5 w-3.5 text-stone-400" />
-            <span>Action:</span>
+            <span>{locale === 'hi' ? 'एक्शन:' : 'Action:'}</span>
             <SearchableSelect
               value={actionFilter}
               onChange={(val) => setActionFilter(String(val || 'ALL'))}
               searchable={false}
               size="xs"
               className="w-auto min-w-[140px]"
-              aria-label="Action Filter"
+              aria-label={locale === 'hi' ? 'एक्शन फ़िल्टर' : 'Action Filter'}
               options={[
-                { value: 'ALL', label: 'All Actions' },
+                { value: 'ALL', label: locale === 'hi' ? 'सभी एक्शन' : 'All Actions' },
                 { value: 'CREATE', label: 'CREATE' },
                 { value: 'UPDATE', label: 'UPDATE' },
                 { value: 'DELETE', label: 'DELETE' },
@@ -161,15 +166,15 @@ export function AuditLogsViewer() {
           </div>
 
           <div className="flex items-center gap-1.5 text-xs text-stone-600 font-medium ml-2">
-            <span>Entity:</span>
+            <span>{locale === 'hi' ? 'सेक्शन:' : 'Entity:'}</span>
             <SearchableSelect
               value={entityFilter}
               onChange={(val) => setEntityFilter(String(val || 'ALL'))}
               size="xs"
               className="w-auto min-w-[150px]"
-              aria-label="Entity Filter"
+              aria-label={locale === 'hi' ? 'सेक्शन फ़िल्टर' : 'Entity Filter'}
               options={[
-                { value: 'ALL', label: 'All Entities' },
+                { value: 'ALL', label: locale === 'hi' ? 'सभी सेक्शन' : 'All Entities' },
                 ...availableEntities.map((ent) => ({ value: ent, label: ent })),
               ]}
             />
@@ -180,7 +185,8 @@ export function AuditLogsViewer() {
       <CardContent className="pt-0">
         {loading ? (
           <div className="py-12 text-center text-stone-400 text-xs flex items-center justify-center gap-2">
-            <RefreshCw className="h-4 w-4 animate-spin text-amber-600" /> Loading audit records...
+            <RefreshCw className="h-4 w-4 animate-spin text-amber-600" />{' '}
+            {locale === 'hi' ? 'ऑडिट रिकॉर्ड लोड हो रहे हैं...' : 'Loading audit records...'}
           </div>
         ) : filteredLogs.length === 0 ? (
           <div className="py-12 text-center text-stone-400 text-xs">

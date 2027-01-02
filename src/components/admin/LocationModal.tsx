@@ -572,7 +572,7 @@ export function LocationModal({ isOpen, onClose, departments = [], onUpdated }: 
                 <button
                   type="button"
                   onClick={loadLocations}
-                  title="Refresh"
+                  title={t('common.actions.refresh')}
                   className="p-1.5 rounded-lg border border-stone-200 text-stone-500 hover:bg-stone-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />

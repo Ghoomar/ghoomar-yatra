@@ -242,7 +242,7 @@ function AdminSettingsPageContent() {
   const saveHealthBuffer = async () => {
     const val = Number(healthBufferInput);
     if (isNaN(val) || val < 0 || val > 100) {
-      alert('Enter a number between 0 and 100.');
+      alert(locale === 'hi' ? '0 से 100 के बीच कोई संख्या लिखें।' : 'Enter a number between 0 and 100.');
       return;
     }
     setSavingBuffer(true);
@@ -704,7 +704,7 @@ function AdminSettingsPageContent() {
                       type="text"
                       value={userSearch}
                       onChange={(e) => setUserSearch(e.target.value)}
-                      placeholder="Search users..."
+                      placeholder={locale === 'hi' ? 'यूज़र सर्च करें...' : 'Search users...'}
                       className="pl-8 pr-3 py-1.5 w-48 rounded-lg border border-stone-200 text-xs"
                     />
                   </div>
@@ -713,10 +713,10 @@ function AdminSettingsPageContent() {
                   <table className="w-full text-left">
                     <thead className="bg-stone-50 border-b border-stone-200 text-stone-500 font-semibold">
                       <tr>
-                        <th className="py-2.5 px-3">User</th>
-                        <th className="py-2.5 px-3">Role</th>
-                        <th className="py-2.5 px-3 text-center">Status</th>
-                        <th className="py-2.5 px-3 text-right">Actions</th>
+                        <th className="py-2.5 px-3">{locale === 'hi' ? 'यूज़र' : 'User'}</th>
+                        <th className="py-2.5 px-3">{locale === 'hi' ? 'रोल' : 'Role'}</th>
+                        <th className="py-2.5 px-3 text-center">{locale === 'hi' ? 'स्थिति' : 'Status'}</th>
+                        <th className="py-2.5 px-3 text-right">{locale === 'hi' ? 'एक्शन' : 'Actions'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100">

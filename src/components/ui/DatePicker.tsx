@@ -252,7 +252,7 @@ export function DatePicker({
           setIsOpen((prev) => !prev);
         }
       }}
-      aria-label={ariaLabel || placeholder || 'Select date'}
+      aria-label={ariaLabel || placeholder || t('common.datePicker.selectDate')}
       className={`
         w-full flex items-center justify-between h-10 px-3 bg-white rounded-xl border transition-all select-none
         border-stone-300 hover:border-stone-400

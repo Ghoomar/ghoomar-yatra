@@ -983,7 +983,7 @@
       "createShift": "नई शिफ्ट जोड़ें",
       "editShift": "शिफ्ट बदलें: {name}",
       "shiftName": "शिफ्ट का नाम (English) *",
-      "shiftNamePlaceholder": "जैसे: Morning Shift",
+      "shiftNamePlaceholder": "जैसे: सुबह की शिफ्ट",
       "shiftNameHi": "शिफ्ट का नाम (हिंदी)",
       "shiftNameHiPlaceholder": "जैसे: सुबह की शिफ्ट",
       "startTime": "शुरू समय *",

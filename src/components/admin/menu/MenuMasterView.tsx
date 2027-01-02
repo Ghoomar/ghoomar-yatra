@@ -545,7 +545,7 @@ export function MenuMasterView() {
                                   setParentModalOpen(true);
                                 }}
                                 className="text-stone-400 hover:text-stone-700 p-1"
-                                title="Edit Parent Category"
+                                title={locale === 'hi' ? 'मेन कैटेगरी बदलें' : 'Edit Parent Category'}
                               >
                                 <Edit2 className="h-3.5 w-3.5" />
                               </button>
@@ -595,7 +595,7 @@ export function MenuMasterView() {
                                               setCategoryModalOpen(true);
                                             }}
                                             className="text-stone-400 hover:text-stone-700 p-1"
-                                            title="Edit Category"
+                                            title={locale === 'hi' ? 'कैटेगरी बदलें' : 'Edit Category'}
                                           >
                                             <Edit2 className="h-3 w-3" />
                                           </button>
@@ -607,7 +607,7 @@ export function MenuMasterView() {
                                         <div className="p-3">
                                           {cat.items.length === 0 ? (
                                             <div className="text-[11px] text-stone-400 italic">
-                                              No items in this category.
+                                              {locale === 'hi' ? 'इस कैटेगरी में कोई आइटम नहीं है।' : 'No items in this category.'}
                                             </div>
                                           ) : (
                                             <div className="flex flex-wrap gap-2">
@@ -1174,7 +1174,12 @@ export function MenuMasterView() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={async () => {
-                                  if (confirm(`Remove alias "${al.alias}"?`)) {
+                                  const ok = confirm(
+                                    locale === 'hi'
+                                      ? `क्या "${al.alias}" दूसरा नाम हटा दें?`
+                                      : `Remove alias "${al.alias}"?`
+                                  );
+                                  if (ok) {
                                     await fetch(`/api/admin/menu/aliases?id=${al.id}`, { method: 'DELETE' });
                                     loadData();
                                   }

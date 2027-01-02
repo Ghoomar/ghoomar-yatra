@@ -774,10 +774,13 @@ function PeriodicStockCount() {
                             <div className="text-[10px] text-stone-400 mt-0.5">
                               {row.last_counted_at
                                 ? t('inventory.count.lastCountedDate', {
-                                    date: new Date(row.last_counted_at).toLocaleDateString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                    }),
+                                    date: new Date(row.last_counted_at).toLocaleDateString(
+                                      locale === 'hi' ? 'hi-IN-u-nu-latn' : 'en-IN',
+                                      {
+                                        day: '2-digit',
+                                        month: 'short',
+                                      }
+                                    ),
                                   })
                                 : t('inventory.count.neverCounted')}
                             </div>

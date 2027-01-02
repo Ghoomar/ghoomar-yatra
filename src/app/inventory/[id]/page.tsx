@@ -303,7 +303,7 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
               <div className="p-3 bg-stone-50 rounded-xl border border-stone-200/70">
                 <span className="text-[11px] text-stone-500 block mb-0.5">{t('inventory.abc.lastCounted')}</span>
                 <span className="text-xs font-mono font-bold text-stone-900">
-                  {item.last_counted_at ? new Date(item.last_counted_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                  {item.last_counted_at ? new Date(item.last_counted_at).toLocaleDateString(locale === 'hi' ? 'hi-IN-u-nu-latn' : 'en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
                 </span>
               </div>
             </div>
@@ -565,7 +565,7 @@ export default function InventoryDetailPage({ params }: InventoryDetailPageProps
                   className="w-40"
                   value={movementFilter}
                   onChange={setMovementFilter}
-                  aria-label="Filter movement type"
+                  aria-label={t('inventory.detail.allTypes')}
                   options={[
                     { value: 'ALL', label: t('inventory.detail.allTypes') },
                     { value: 'purchase', label: t('inventory.detail.purchase') },

@@ -215,7 +215,11 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
       setEditingVariantId(null);
       await fetchMenuItemDetail();
     } catch (err: any) {
-      alert(`Error updating variant: ${err.message}`);
+      alert(
+        locale === 'hi'
+          ? `वैरिएंट अपडेट नहीं हो सका: ${err.message}`
+          : `Error updating variant: ${err.message}`
+      );
     } finally {
       setSavingVariantId(null);
     }
@@ -225,7 +229,9 @@ export default function MenuItemDetailPage({ params }: MenuItemDetailPageProps) 
     return (
       <div className="p-16 text-center text-stone-500 flex flex-col items-center gap-3">
         <RefreshCw className="h-8 w-8 animate-spin text-amber-600" />
-        <p className="text-sm font-medium">Loading menu item...</p>
+        <p className="text-sm font-medium">
+          {locale === 'hi' ? 'मेन्यू आइटम लोड हो रहा है...' : 'Loading menu item...'}
+        </p>
       </div>
     );
   }

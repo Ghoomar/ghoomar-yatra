@@ -28,7 +28,7 @@ interface ActivityMasterModalProps {
 }
 
 export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMasterModalProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const supabase = createClient();
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
@@ -264,7 +264,7 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Short notes or location"
+                placeholder={locale === 'hi' ? 'छोटा नोट या जगह' : 'Short notes or location'}
                 className="w-full rounded-lg border border-stone-300 p-2 text-stone-900 bg-white focus:outline-none focus:border-amber-500"
               />
             </div>
@@ -336,7 +336,7 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
                         size="sm"
                         onClick={() => handleEdit(act)}
                         className="h-7 px-2 text-stone-600 hover:text-stone-900"
-                        title="Edit activity"
+                        title={locale === 'hi' ? 'गतिविधि बदलें' : 'Edit activity'}
                       >
                         <Edit2 className="h-3 w-3" />
                       </Button>

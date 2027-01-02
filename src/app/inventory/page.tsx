@@ -317,7 +317,11 @@ function InventoryContent() {
       if (error) throw error;
       loadData();
     } catch (err: any) {
-      alert('Could not update status: ' + err.message);
+      alert(
+        locale === 'hi'
+          ? `स्थिति नहीं बदल सकी: ${err.message}`
+          : `Could not update status: ${err.message}`
+      );
     }
   };
 

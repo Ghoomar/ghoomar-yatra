@@ -172,12 +172,18 @@ export function AssetDetailModal({
     if (actionQty <= 0) return;
 
     if (actionType !== 'repair' && !actionLoc) {
-      setMessage({ type: 'error', text: 'Select the location where this asset is.' });
+      setMessage({
+        type: 'error',
+        text: locale === 'hi' ? 'कृपया चुनें कि यह सामान कहाँ रखा है।' : 'Select the location where this asset is.',
+      });
       return;
     }
 
     if (actionType === 'repair' && !actionLoc) {
-      setMessage({ type: 'error', text: 'Select where the repaired asset is placed.' });
+      setMessage({
+        type: 'error',
+        text: locale === 'hi' ? 'कृपया चुनें कि ठीक हुआ सामान कहाँ रखा है।' : 'Select where the repaired asset is placed.',
+      });
       return;
     }
 

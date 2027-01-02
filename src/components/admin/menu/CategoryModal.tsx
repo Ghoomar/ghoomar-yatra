@@ -6,6 +6,7 @@ import { SearchableSelect } from '@/components/ui/SearchableSelect';
 
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { useI18n } from '@/lib/i18n/context';
 
 interface CategoryModalProps {
   isOpen: boolean;
@@ -30,6 +31,7 @@ export function CategoryModal({
   parents,
   category,
 }: CategoryModalProps) {
+  const { locale } = useI18n();
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
   const [isCustomHindi, setIsCustomHindi] = useState(false);
@@ -163,8 +165,8 @@ export function CategoryModal({
               value={parentId}
               onChange={(val) => setParentId(String(val || ''))}
               required
-              placeholder="Select Parent Category"
-              aria-label="Parent Category"
+              placeholder={locale === 'hi' ? 'मेन कैटेगरी चुनें' : 'Select Parent Category'}
+              aria-label={locale === 'hi' ? 'मेन कैटेगरी' : 'Parent Category'}
               options={parents.map((p) => ({
                 value: p.id,
                 label: p.name,

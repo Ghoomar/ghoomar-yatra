@@ -710,7 +710,7 @@ function PurchasesContent() {
                 <span>{t('purchases.bills.recordPayment')}</span>
               </Button>
 
-              <Button variant="outline" size="sm" onClick={loadData} title="Refresh" className="bg-white">
+              <Button variant="outline" size="sm" onClick={loadData} title={t('common.actions.refresh')} className="bg-white">
                 <RefreshCw className="h-4 w-4" />
               </Button>
             </>
@@ -739,7 +739,7 @@ function PurchasesContent() {
                 <span>{t('purchases.vendors.categories')}</span>
               </Button>
 
-              <Button variant="outline" size="sm" onClick={loadData} title="Refresh" className="bg-white">
+              <Button variant="outline" size="sm" onClick={loadData} title={t('common.actions.refresh')} className="bg-white">
                 <RefreshCw className="h-4 w-4" />
               </Button>
             </>
