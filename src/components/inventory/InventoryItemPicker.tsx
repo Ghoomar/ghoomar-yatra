@@ -127,6 +127,7 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
                 ? resolveInventorySearchDisplay(
                     {
                       id: grp.id,
+                      group_id: grp.group_id || grp.id,
                       name: display.canonicalName,
                       name_hi: grp.name_hi,
                       item_code: grp.group_code,

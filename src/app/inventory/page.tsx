@@ -401,11 +401,22 @@ function InventoryContent() {
 
     const filtered = consumableItems
       .map((item) => {
-        const itemAliases = itemAliasesMap[item.item_id] || [];
+        const itemAliases = Array.from(
+          new Set([
+            ...(itemAliasesMap[item.item_id] || []),
+            ...(item.group_id ? itemAliasesMap[item.group_id] || [] : []),
+          ])
+        );
         const canonicalName = formatInventoryItemDisplay(item, { locale }).canonicalName || getLocalizedMasterName(item, locale);
         const resolved = q
           ? resolveInventorySearchDisplay(
-              { id: item.item_id, name: item.name, name_hi: item.name_hi, item_code: item.item_code },
+              {
+                id: item.item_id,
+                group_id: item.group_id,
+                name: item.name,
+                name_hi: item.name_hi,
+                item_code: item.item_code,
+              },
               canonicalName,
               q,
               itemAliasesMap

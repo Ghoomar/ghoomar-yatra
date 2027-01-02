@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { loadTsModule } from './helpers/ts-loader.mjs';
 
@@ -116,4 +118,97 @@ test('Modal stack closes ONLY topmost overlay in LIFO order and stepListIndex wr
   assert.equal(stepListIndex(0, -1, 5, true), 4);
   assert.equal(stepListIndex(-1, 1, 5, true), 0);
   assert.equal(stepListIndex(0, 1, 0, true), -1);
+});
+
+
+test('Group-level Hindi aliases promote headline cleanly and bare patta/gobhi stay suppressed', () => {
+  const { resolveInventorySearchDisplay, highlightMatchSegments } = loadTsModule('src/lib/inventory/display.ts');
+
+  // Mirrors live Supabase inventory_item_aliases structure:
+  // VEG-008/VEG-010 store Hindi aliases on group_id (item_id = null),
+  // while VEG-019/SPM-047 store colloquial aliases on item_id (group_id = null).
+  const aliasesMap = {
+    'grp-cabbage': ['Patta Gobhi'],
+    'grp-cauliflower': ['Fool Gobhi', 'Phool Gobhi'],
+    'veg-019': ['Patta', 'Kadi Patta', 'Kadi'],
+    'spm-047': ['Patta', 'Tez Patta', 'Bay Leaf'],
+  };
+
+  // A. Cabbage + "patta" -> Patta Gobhi (subtitle: Cabbage) with "Patta" highlighted
+  const cabPatta = resolveInventorySearchDisplay(
+    { id: 'veg-008', group_id: 'grp-cabbage', name: 'Cabbage', name_hi: 'पत्ता गोभी', item_code: 'VEG-008' },
+    'Cabbage',
+    'patta',
+    aliasesMap
+  );
+  assert.equal(cabPatta.isAliasPromoted, true);
+  assert.equal(cabPatta.primaryName, 'Patta Gobhi');
+  assert.equal(cabPatta.canonicalSubtitle, 'Cabbage');
+  assert.deepEqual(
+    highlightMatchSegments(cabPatta.primaryName, 'patta').filter((s) => s.highlight).map((s) => s.text.toLowerCase()),
+    ['patta']
+  );
+
+  // B. Cabbage + "gobhi" -> Patta Gobhi (subtitle: Cabbage) with "Gobhi" highlighted
+  const cabGobhi = resolveInventorySearchDisplay(
+    { id: 'veg-008', group_id: 'grp-cabbage', name: 'Cabbage', name_hi: 'पत्ता गोभी', item_code: 'VEG-008' },
+    'Cabbage',
+    'gobhi',
+    aliasesMap
+  );
+  assert.equal(cabGobhi.isAliasPromoted, true);
+  assert.equal(cabGobhi.primaryName, 'Patta Gobhi');
+  assert.equal(cabGobhi.canonicalSubtitle, 'Cabbage');
+  assert.deepEqual(
+    highlightMatchSegments(cabGobhi.primaryName, 'gobhi').filter((s) => s.highlight).map((s) => s.text.toLowerCase()),
+    ['gobhi']
+  );
+
+  // C. Cauliflower + "gobhi" -> prefers Phool Gobhi over Fool Gobhi (subtitle: Cauliflower)
+  const caulGobhi = resolveInventorySearchDisplay(
+    { id: 'veg-010', group_id: 'grp-cauliflower', name: 'Cauliflower', name_hi: 'गोभी', item_code: 'VEG-010' },
+    'Cauliflower',
+    'gobhi',
+    aliasesMap
+  );
+  assert.equal(caulGobhi.isAliasPromoted, true);
+  assert.equal(caulGobhi.primaryName, 'Phool Gobhi');
+  assert.equal(caulGobhi.canonicalSubtitle, 'Cauliflower');
+
+  // D. Bare "Patta" never promotes on VEG-019 or SPM-047; descriptive multi-word aliases win
+  const curryPatta = resolveInventorySearchDisplay(
+    { id: 'veg-019', group_id: 'grp-curry', name: 'Curry Leaves', name_hi: 'करी पत्ते', item_code: 'VEG-019' },
+    'Curry Leaves',
+    'patta',
+    aliasesMap
+  );
+  assert.equal(curryPatta.isAliasPromoted, true);
+  assert.equal(curryPatta.primaryName, 'Kadi Patta');
+  assert.equal(curryPatta.canonicalSubtitle, 'Curry Leaves');
+
+  const bayPatta = resolveInventorySearchDisplay(
+    { id: 'spm-047', group_id: 'grp-bay', name: 'Bay Leaf', name_hi: 'बे पत्ता', item_code: 'SPM-047' },
+    'Bay Leaf',
+    'patta',
+    aliasesMap
+  );
+  assert.equal(bayPatta.isAliasPromoted, true);
+  assert.equal(bayPatta.primaryName, 'Tez Patta');
+  assert.equal(bayPatta.canonicalSubtitle, 'Bay Leaf');
+
+  // E. Standalone bare "Gobhi" or "Patta" ONLY alias must never promote
+  const bareOnly = resolveInventorySearchDisplay(
+    { id: 'test-bare', group_id: 'grp-bare', name: 'Sample Veg', item_code: 'TST-001' },
+    'Sample Veg',
+    'gobhi',
+    { 'grp-bare': ['Gobhi', 'Patta'] }
+  );
+  assert.equal(bareOnly.isAliasPromoted, false);
+  assert.equal(bareOnly.primaryName, 'Sample Veg');
+
+  // F. Source contract: /inventory and InventoryItemPicker pass group_id to resolveInventorySearchDisplay
+  const invSrc = fs.readFileSync(path.join(process.cwd(), 'src/app/inventory/page.tsx'), 'utf8');
+  assert.match(invSrc, /resolveInventorySearchDisplay\(\s*\{[\s\S]*?group_id:\s*item\.group_id/);
+  const pickerSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/inventory/InventoryItemPicker.tsx'), 'utf8');
+  assert.match(pickerSrc, /resolveInventorySearchDisplay\(\s*\{[\s\S]*?group_id:\s*grp\.group_id\s*\|\|\s*grp\.id/);
 });

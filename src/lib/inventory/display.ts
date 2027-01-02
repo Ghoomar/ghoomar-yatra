@@ -94,6 +94,7 @@ export interface AliasMatchResult {
 const GENERIC_BARE_ALIAS_TOKENS = new Set([
   'chilli', 'chili', 'chilly', 'chily', 'mirch', 'mirchi', 'मिर्च', 'मिर्ची',
   'tomato', 'tamatar', 'टमाटर',
+  'patta', 'पत्ता', 'gobhi', 'गोभी',
 ]);
 
 function normalizeAliasSpelling(text: string): string {
@@ -186,6 +187,7 @@ export function findMatchedAliases(
     else if (hasAllNorm) score += 45;
     if (/\s/.test(alias)) score += 25;
     if (lower.startsWith(rawTokens[0])) score += 15;
+    if (/\b(?:ph|bh|kh|gh|th|dh|chh)/i.test(lower)) score += 2;
     score -= Math.min(alias.length, 60) * 0.1;
 
     scoredAliases.push({ alias, score });
