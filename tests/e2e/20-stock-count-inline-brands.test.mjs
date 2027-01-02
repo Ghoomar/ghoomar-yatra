@@ -403,12 +403,10 @@ test('Acronym preservation, brand detection, and static UI/API/i18n contracts', 
     assert.match(stmt, /\bWHERE\b/i, `DELETE missing WHERE: ${stmt.slice(0, 80)}`);
   }
 
-  // API auth & permission guard
+  // API auth & permission guard (tightened to verifyAdminCaller: 401 unauth, 403 non-Admin)
   const apiSrc = readText('src/app/api/inventory/count/inline-brand/route.ts');
-  assert.match(apiSrc, /resolveFinanceCallerAuth/);
-  assert.match(apiSrc, /Gate Staff/);
-  assert.match(apiSrc, /status:\s*401/);
-  assert.match(apiSrc, /status:\s*403/);
+  assert.match(apiSrc, /verifyAdminCaller/);
+  assert.match(apiSrc, /auth\.status/);
   assert.match(apiSrc, /createAdminClient/);
 
   // Zero native <select> in MonthEndCount.tsx

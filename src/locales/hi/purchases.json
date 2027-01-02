@@ -251,11 +251,15 @@
       "Dairy": "डेयरी",
       "Mandi": "मंडी",
       "Grocery": "किराना",
+      "Beverages": "पेय / ड्रिंक्स",
+      "Ice Cream": "आइसक्रीम",
+      "Packaging & Disposables": "पैकेजिंग और डिस्पोजेबल",
+      "Fuel": "ईंधन",
       "Housekeeping": "हाउसकीपिंग",
-      "MineralWater": "मिनरल वाटर",
-      "Gas": "गैस",
-      "Koyla": "कोयला",
-      "Other": "अन्य"
+      "Decor & Events": "डेकोर और इवेंट्स",
+      "Administrative": "ऑफिस / स्टेशनरी",
+      "Camel": "ऊंट",
+      "Others": "अन्य"
     }
   },
   "invoices": {

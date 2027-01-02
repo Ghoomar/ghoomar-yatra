@@ -1,15 +1,12 @@
-export const PURCHASE_CLASSIFICATIONS = [
-  'Dairy',
-  'Mandi',
-  'Grocery',
-  'Housekeeping',
-  'Mineral Water',
-  'Gas',
-  'Koyla',
-  'Other',
-] as const;
+import {
+  ACCOUNTING_CLASSIFICATIONS,
+  normalizeClassification,
+  type AccountingClassification,
+} from '@/lib/inventory/classifications';
 
-export type PurchaseClassification = (typeof PURCHASE_CLASSIFICATIONS)[number];
+export const PURCHASE_CLASSIFICATIONS = ACCOUNTING_CLASSIFICATIONS;
+
+export type PurchaseClassification = AccountingClassification;
 
 export interface MonthlyPurchaseHeaderInput {
   id: string;
@@ -63,15 +60,10 @@ export interface MonthlyPurchaseAnalytics {
   vendorRanking: VendorPurchaseRank[];
 }
 
-const CLASSIFICATION_LOOKUP = new Map<string, PurchaseClassification>(
-  PURCHASE_CLASSIFICATIONS.map((c) => [c.toLowerCase(), c])
-);
-
 export function normalizePurchaseClassification(
   raw?: string | null
 ): PurchaseClassification {
-  const key = String(raw || '').trim().toLowerCase();
-  return CLASSIFICATION_LOOKUP.get(key) ?? 'Other';
+  return normalizeClassification(raw);
 }
 
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
@@ -96,11 +88,15 @@ function emptyClassificationBucket(): Record<PurchaseClassification, number> {
     Dairy: 0,
     Mandi: 0,
     Grocery: 0,
+    Beverages: 0,
+    'Ice Cream': 0,
+    'Packaging & Disposables': 0,
+    Fuel: 0,
     Housekeeping: 0,
-    'Mineral Water': 0,
-    Gas: 0,
-    Koyla: 0,
-    Other: 0,
+    'Decor & Events': 0,
+    Administrative: 0,
+    Camel: 0,
+    Others: 0,
   };
 }
 
@@ -230,7 +226,7 @@ export function computeMonthlyPurchaseAnalytics(params: {
     const invLines = linesByPurchase.get(h.id) || [];
 
     if (invLines.length === 0) {
-      bucket.Other += net;
+      bucket.Others += net;
       sevenDayTotal += net;
       continue;
     }
@@ -245,7 +241,7 @@ export function computeMonthlyPurchaseAnalytics(params: {
     }
 
     if (lineSumTotal <= 0) {
-      bucket.Other += net;
+      bucket.Others += net;
       sevenDayTotal += net;
       continue;
     }

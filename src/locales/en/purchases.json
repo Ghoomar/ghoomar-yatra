@@ -251,11 +251,15 @@
       "Dairy": "Dairy",
       "Mandi": "Mandi",
       "Grocery": "Grocery",
+      "Beverages": "Beverages",
+      "Ice Cream": "Ice Cream",
+      "Packaging & Disposables": "Packaging & Disposables",
+      "Fuel": "Fuel",
       "Housekeeping": "Housekeeping",
-      "MineralWater": "Mineral Water",
-      "Gas": "Gas",
-      "Koyla": "Koyla",
-      "Other": "Other"
+      "Decor & Events": "Decor & Events",
+      "Administrative": "Administrative",
+      "Camel": "Camel",
+      "Others": "Others"
     }
   },
   "invoices": {

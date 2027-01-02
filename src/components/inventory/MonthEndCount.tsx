@@ -32,6 +32,11 @@ import { formatSmartQty, formatSmartRate, convertForDisplay } from '@/lib/units/
 import { formatInventoryItemDisplay } from '@/lib/inventory/display';
 import { countUnits, type CountSku, type CountPack, type CountUnit } from '@/lib/inventory/count-units';
 import { isGenericOrEmptyBrand, normalizeInlineBrandName } from '@/lib/inventory/inline-brand';
+import {
+  CountInlineItemEditorDrawer,
+  type EditorCategory,
+  type EditorIngredientGroup,
+} from './CountInlineItemEditorDrawer';
 import type { HistoricalLineAnomalyMeta } from '@/lib/purchases/price-anomaly';
 import { useAppRole } from '@/components/layout/AppShell';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
@@ -98,9 +103,17 @@ type MonthlyPurchaseResult = {
   total_amount: number | null;
   has_cost_access: boolean;
 };
+type AdminBalanceEntry = {
+  opening: number;
+  purchased: number;
+  expected: number;
+  has_balance: boolean;
+  has_history: boolean;
+};
 type Catalogue = {
   items: CountSku[]; units: CountUnit[]; locations: Location[]; packs: CountPack[];
   conversions: ExplicitConversion[]; aliases: Record<string, string[]>;
+  categories: EditorCategory[]; ingredientGroups: EditorIngredientGroup[];
 };
 
 const panel = 'rounded-xl border border-stone-200 bg-white p-4 sm:p-6 space-y-4';
@@ -108,22 +121,32 @@ const field = 'min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 
 
 async function loadCatalogue(): Promise<Catalogue> {
   const db = createClient();
-  const [items, units, locations, packs, conversions, aliases] = await Promise.all([
+  const [items, units, locations, packs, conversions, aliases, categories, ingredientGroups] = await Promise.all([
     db.from('inventory_items')
-      .select('id,name,name_hi,item_code,unit_id,group_id,brand_name,variant_name,secondary_unit_id,conversion_factor,current_weighted_average_cost,fallback_wac')
+      .select('id,name,name_hi,item_code,unit_id,group_id,brand_name,variant_name,category_id,inventory_class,accounting_classification,secondary_unit_id,conversion_factor,current_weighted_average_cost,fallback_wac')
       .eq('is_active', true)
       .order('name'),
-    db.from('units').select('id,symbol,symbol_hi'),
+    db.from('units').select('id,name,symbol,symbol_hi'),
     db.from('inventory_locations').select('*').eq('is_active', true).order('name'),
-    db.from('item_packaging_units').select('id,inventory_item_id,pack_unit_name,pack_unit_id,pack_size_in_base_units').eq('is_active', true),
+    db.from('item_packaging_units').select('id,inventory_item_id,brand_name,pack_unit_name,pack_unit_id,pack_size_in_base_units,is_default').eq('is_active', true),
     db.from('yatra_ingredient_unit_conversions').select('inventory_item_id,ingredient_group_id,from_unit,to_unit,multiplier,is_verified').eq('is_verified',true).order('verified_at',{ascending:false,nullsFirst:false}).order('id'),
     db.from('inventory_item_aliases').select('item_id,group_id,alias').order('id'),
+    db.from('inventory_categories').select('id,name,name_hi,inventory_class,default_accounting_classification').order('name'),
+    db.from('logical_ingredient_groups').select('id,name,name_hi,group_code').eq('is_active', true).order('name'),
   ]);
-  for (const result of [items,units,locations,packs,conversions,aliases]) if (result.error) throw result.error;
+  for (const result of [items,units,locations,packs,conversions,aliases,categories,ingredientGroups]) if (result.error) throw result.error;
   const byId: Record<string,string[]> = {};
   for (const row of aliases.data || []) (byId[row.item_id || row.group_id] ??= []).push(row.alias);
-  return { items: items.data!, units: units.data!, locations: locations.data!, packs: packs.data!,
-    conversions: conversions.data!, aliases: byId };
+  return {
+    items: items.data!,
+    units: units.data!,
+    locations: locations.data!,
+    packs: packs.data!,
+    conversions: conversions.data!,
+    aliases: byId,
+    categories: categories.data || [],
+    ingredientGroups: ingredientGroups.data || [],
+  };
 }
 
 async function unfinished(): Promise<Draft[]> {
@@ -158,7 +181,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [date, setDate] = useState(getTodayBusinessDate);
   const [location, setLocation] = useState('');
   const [itemClass, setClass] = useState('CONSUMABLES');
-  const [picker, setPicker] = useState<'all' | 'remaining' | 'remaining_nonzero' | 'generic' | null>(null);
+  const [picker, setPicker] = useState<'all' | 'remaining' | 'remaining_nonzero' | 'has_balance' | 'generic' | null>(null);
   const [item, setItem] = useState<CountSku | null>(null);
   const [editing, setEditing] = useState(false);
   const [quantity, setQuantity] = useState('');
@@ -212,6 +235,11 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const [zeroCostRates, setZeroCostRates] = useState<Record<string, string>>({});
   const [zeroCostSavingId, setZeroCostSavingId] = useState<string | null>(null);
   const [zeroCostError, setZeroCostError] = useState('');
+
+  // Admin-Only Active Balances & Inline Item/Packaging Editor State
+  const [adminBalances, setAdminBalances] = useState<Record<string, AdminBalanceEntry>>({});
+  const [adminBalancesLoading, setAdminBalancesLoading] = useState(false);
+  const [inlineEditorOpen, setInlineEditorOpen] = useState(false);
 
   useModalKeyboard(Boolean(adminEditingRow), () => {
     if (!adminEditSaving) setAdminEditingRow(null);
@@ -326,18 +354,65 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
     }
   };
 
+  useEffect(() => {
+    if (!isAdmin || !draft?.id) {
+      setAdminBalances({});
+      return;
+    }
+    let active = true;
+    setAdminBalancesLoading(true);
+    fetch(`/api/inventory/count/admin-balances?countId=${encodeURIComponent(draft.id)}`, {
+      credentials: 'include',
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active && json?.success && json.balances) {
+          setAdminBalances(json.balances);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setAdminBalancesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, draft?.id]);
+
   const groups = useMemo(() => (catalogue?.items || [])
     .filter(i => {
       if (!draft || !(i.id in draft.scope)) return false;
       if (picker === 'remaining') return !(i.id in draft.totals);
       if (picker === 'remaining_nonzero') return !(i.id in draft.totals) && nonzeroMissingIds.has(i.id);
-      if (picker === 'generic' || (picker === 'all' && genericOnlyFilter)) {
-        return isGenericOrEmptyBrand(i.brand_name);
+      if (picker === 'has_balance') return isAdmin && !(i.id in draft.totals) && Boolean(adminBalances[i.id]?.has_balance);
+      if (picker === 'generic' || (picker === 'all' && isAdmin && genericOnlyFilter)) {
+        return isAdmin && isGenericOrEmptyBrand(i.brand_name);
       }
       return true;
     })
     .map(i => ({ id: i.id, name: i.name, name_hi: i.name_hi, group_code: i.item_code,
-      base_unit_id: i.unit_id, inventory_class: '', variants:[i] })), [catalogue, draft, picker, nonzeroMissingIds, genericOnlyFilter]);
+      base_unit_id: i.unit_id, inventory_class: '', variants:[i] })), [catalogue, draft, picker, nonzeroMissingIds, genericOnlyFilter, isAdmin, adminBalances]);
+
+  const hasBalanceRemainingCount = useMemo(() => {
+    if (!isAdmin || !draft) return 0;
+    return Object.keys(draft.scope).filter(
+      id => !(id in draft.totals) && Boolean(adminBalances[id]?.has_balance)
+    ).length;
+  }, [isAdmin, draft, adminBalances]);
+
+  const balanceBadges = useMemo(() => {
+    if (!isAdmin || !catalogue) return undefined;
+    const out: Record<string, string> = {};
+    const uMap = new Map(catalogue.units.map(u => [u.id, u]));
+    for (const [itemId, bal] of Object.entries(adminBalances)) {
+      if (!bal.has_balance) continue;
+      const sku = catalogue.items.find(it => it.id === itemId);
+      const u = sku ? uMap.get(sku.unit_id) : null;
+      const fmtBal = formatSmartQty(Number(bal.expected), u?.symbol, locale, u?.symbol_hi);
+      out[itemId] = tr('balBadge', { qty: fmtBal });
+    }
+    return out;
+  }, [isAdmin, catalogue, adminBalances, locale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const genericItemsInScope = useMemo(() => {
     if (!draft || !catalogue) return [];
@@ -415,10 +490,11 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const clearEntry = () => {
     setItem(null); setQuantity(''); setEditing(false); setPicker(null);
     setBrandPanelMode(null); setBrandError(''); setExistingSiblingConflict(null);
+    setInlineEditorOpen(false);
   };
   const exit = () => {
     clearEntry(); setDraft(null); setReview(null); setUnitConflicts([]);
-    setGenericOnlyFilter(false); setBrandToast(null); setReload(v => v+1);
+    setGenericOnlyFilter(false); setBrandToast(null); setAdminBalances({}); setReload(v => v+1);
   };
 
   const toggleHistoryAccordion = async (itemId: string) => {
@@ -1458,12 +1534,63 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           return (
             <div className="space-y-3 rounded-xl bg-amber-50 p-3.5 sm:p-4 overflow-x-hidden">
               <div className="space-y-2">
-                <h2 className="font-bold flex items-center gap-1.5 flex-wrap text-stone-900">
-                  <span>{itemDisp.canonicalName}</span>
-                  <small className="font-mono text-stone-500 font-normal">{item.item_code}</small>
-                </h2>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h2 className="font-bold flex items-center gap-1.5 flex-wrap text-stone-900 min-w-0">
+                    <span>{itemDisp.canonicalName}</span>
+                    <small className="font-mono text-stone-500 font-normal">{item.item_code}</small>
+                  </h2>
+                  {isAdmin && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || brandBusy}
+                      onClick={() => setInlineEditorOpen(true)}
+                      className="h-7 px-2.5 text-xs shrink-0 border-amber-300 bg-white text-amber-950 hover:bg-amber-100 gap-1"
+                    >
+                      <Edit2 className="h-3 w-3" />
+                      <span>{tr('editor.editItemBtn')}</span>
+                    </Button>
+                  )}
+                </div>
 
-                {/* Local Brand Pill & One-Thumb Quick Actions */}
+                {/* Admin-Only Active Balance Strip (Opening · Purchases · Expected before consumption) */}
+                {isAdmin && (() => {
+                  const bal = adminBalances[item.id];
+                  const monthLabel = draft ? new Date(`${draft.date.slice(0, 7)}-01T00:00:00Z`).toLocaleString(locale === 'hi' ? 'hi-IN' : 'en-IN', { month: 'short', timeZone: 'UTC' }) : '';
+                  const fmtBalQty = (val: number) => formatSmartQty(val, baseUnit?.symbol, locale, baseUnit?.symbol_hi);
+                  return (
+                    <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-stone-200/90 bg-white/95 p-2 text-center">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-medium text-stone-500 truncate">
+                          {tr('balanceStripOpening', { month: monthLabel })}
+                        </div>
+                        <div className="font-mono text-xs font-bold text-stone-900 truncate">
+                          {adminBalancesLoading ? '…' : bal ? fmtBalQty(bal.opening) : '—'}
+                        </div>
+                      </div>
+                      <div className="min-w-0 border-x border-stone-100 px-1">
+                        <div className="text-[10px] font-medium text-stone-500 truncate">
+                          {tr('balanceStripPurchases', { month: monthLabel })}
+                        </div>
+                        <div className="font-mono text-xs font-bold text-stone-900 truncate">
+                          {adminBalancesLoading ? '…' : bal ? fmtBalQty(bal.purchased) : '—'}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-medium text-stone-500 truncate">
+                          {tr('balanceStripExpected')}
+                        </div>
+                        <div className={`font-mono text-xs font-bold truncate ${bal && bal.expected > 0 ? 'text-emerald-800' : 'text-stone-700'}`}>
+                          {adminBalancesLoading ? '…' : bal ? fmtBalQty(bal.expected) : '—'}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Local Brand Pill & One-Thumb Quick Actions (Admin-Only) */}
+                {isAdmin && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {isGeneric ? (
                     <>
@@ -1514,9 +1641,10 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                     {tr('addAnotherBrand').replace(/^\+\s*/, '')}
                   </button>
                 </div>
+                )}
 
-                {/* Inline Expandable Brand Panel (Zero Heavy Modal Juggling) */}
-                {brandPanelMode && (
+                {/* Inline Expandable Brand Panel (Admin-Only) */}
+                {isAdmin && brandPanelMode && (
                   <div className="rounded-xl border border-amber-300 bg-white p-3 space-y-2.5 shadow-sm min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-stone-900">
@@ -1745,7 +1873,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                 <p>{previous === undefined ? tr('notCounted') : tr('previous',{quantity:fmt(item.id,previous)})}</p>
                 <div className="grid grid-cols-[1fr_minmax(6rem,40%)] gap-2">
                   <label>{editing ? tr('correctTotal') : tr('newQuantity')}<input ref={amount} disabled={busy} inputMode="decimal" autoComplete="off" value={quantity} onChange={e=>setQuantity(e.target.value)} className={field + ' text-xl font-semibold'} /></label>
-                  <div className="space-y-1">
+                  <div className="space-y-1 relative z-40">
                     <span className="block text-sm font-medium text-stone-700">{t('inventory.closing.unit')}</span>
                     <SearchableSelect
                       disabled={busy}
@@ -1798,22 +1926,9 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
       <section className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold">{tr('counted',{count:Object.keys(draft.totals).length})}</h2>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setGenericOnlyFilter(v => !v)}
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
-              genericOnlyFilter
-                ? 'border-amber-500 bg-amber-100 text-amber-950'
-                : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
-            }`}
-          >
-            <Tag className="h-3 w-3 text-amber-700" />
-            {tr('genericOnlyFilter', { count: genericItemsInScope.length })}
-          </button>
         </div>
         {Object.entries(draft.totals)
-          .filter(([id]) => !genericOnlyFilter || isGenericOrEmptyBrand(byId.get(id)?.brand_name))
+          .filter(([id]) => !isAdmin || !genericOnlyFilter || isGenericOrEmptyBrand(byId.get(id)?.brand_name))
           .map(([id,qty])=>{
           const sku=byId.get(id);
           const skuDisp = formatInventoryItemDisplay(sku, { locale, includeCode: true });
@@ -1822,7 +1937,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <b>{skuDisp.canonicalName || getLocalizedMasterName(sku,locale)}</b>
-                {skuIsGeneric ? (
+                {isAdmin && skuIsGeneric ? (
                   <span className="text-[10px] font-semibold bg-amber-100 text-amber-950 px-1.5 py-0.5 rounded border border-amber-300">
                     {tr('genericPill')}
                   </span>
@@ -1841,8 +1956,23 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
         })}
         <div className="flex flex-wrap gap-2">
           {remaining>0 && <Button variant="outline" disabled={busy} onClick={()=>setPicker('remaining')}>{tr('remaining',{count:remaining})}</Button>}
-          {genericItemsInScope.length > 0 && (
-            <Button variant="outline" disabled={busy} onClick={() => setPicker('generic')} className="border-amber-300 text-amber-950 hover:bg-amber-50">
+          {isAdmin && hasBalanceRemainingCount > 0 && (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => setPicker('has_balance')}
+              className="border-emerald-300 text-emerald-900 hover:bg-emerald-50"
+            >
+              {tr('hasBalanceFilter', { count: hasBalanceRemainingCount })}
+            </Button>
+          )}
+          {isAdmin && genericItemsInScope.length > 0 && (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => setPicker('generic')}
+              className="border-amber-300 text-amber-950 hover:bg-amber-50"
+            >
               {tr('genericListTitle', { count: genericItemsInScope.length })}
             </Button>
           )}
@@ -1878,7 +2008,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
                 </div>
               )}
 
-              {Array.isArray(review.zero_cost_counted) && review.zero_cost_counted.length > 0 && (
+              {isAdmin && Array.isArray(review.zero_cost_counted) && review.zero_cost_counted.length > 0 && (
                 <div role="alert" className="rounded-xl border border-amber-400 bg-amber-50 p-3.5 space-y-2.5">
                   <div className="flex items-start gap-2 text-amber-950">
                     <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
@@ -2044,7 +2174,58 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
         <Button variant="ghost" disabled={busy} onClick={()=>{if(window.confirm(tr('confirmDiscard'))) act('discard');}}>{tr('discard')}</Button>
         <Button variant="amber" disabled={busy || !!item}
           onClick={()=>act('review',{})}>{tr('review')}</Button></div>
-      {picker && <InventoryItemPicker groups={groups} aliases={aliases} onClose={()=>setPicker(null)} onSelect={g=>select(g.variants[0])} />}
+      {picker && (
+        <InventoryItemPicker
+          groups={groups}
+          aliases={aliases}
+          balanceBadges={isAdmin && picker !== 'generic' ? balanceBadges : undefined}
+          onClose={() => setPicker(null)}
+          onSelect={g => select(g.variants[0])}
+        />
+      )}
+      {isAdmin && item && draft && catalogue && (
+        <CountInlineItemEditorDrawer
+          isOpen={inlineEditorOpen}
+          onClose={() => setInlineEditorOpen(false)}
+          item={item}
+          countId={draft.id}
+          hasHistory={Boolean(adminBalances[item.id]?.has_history)}
+          units={catalogue.units}
+          categories={catalogue.categories}
+          ingredientGroups={catalogue.ingredientGroups}
+          initialPacks={catalogue.packs.filter(p => p.inventory_item_id === item.id)}
+          onItemSaved={({ item: savedItem, updatedScope, packagingUnits, ingredientGroups: nextGroups }) => {
+            setCatalogue(prev => {
+              if (!prev) return prev;
+              const otherPacks = prev.packs.filter(p => p.inventory_item_id !== savedItem.id);
+              return {
+                ...prev,
+                items: prev.items.map(it => it.id === savedItem.id ? { ...it, ...savedItem } : it),
+                packs: [...otherPacks, ...packagingUnits],
+                ingredientGroups: nextGroups.length > 0 ? nextGroups : prev.ingredientGroups,
+              };
+            });
+            setItem(prev => prev && prev.id === savedItem.id ? { ...prev, ...savedItem } : prev);
+            if (updatedScope) {
+              setDraft(prev => prev ? { ...prev, scope: updatedScope } : prev);
+            }
+            if (savedItem.unit_id && savedItem.unit_id !== item.unit_id) {
+              setUnitId(savedItem.unit_id);
+            }
+            setBrandToast({ message: tr('editor.savedDetails') });
+          }}
+          onPackagingChanged={({ itemId, packagingUnits, deletedPackagingId }) => {
+            setCatalogue(prev => {
+              if (!prev) return prev;
+              const otherPacks = prev.packs.filter(p => p.inventory_item_id !== itemId);
+              return { ...prev, packs: [...otherPacks, ...packagingUnits] };
+            });
+            if (deletedPackagingId && unitId === deletedPackagingId && item.id === itemId) {
+              setUnitId(item.unit_id);
+            }
+          }}
+        />
+      )}
     </>}
   </main>;
 }

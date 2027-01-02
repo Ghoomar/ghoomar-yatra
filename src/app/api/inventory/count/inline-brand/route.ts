@@ -1,30 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { resolveFinanceCallerAuth } from '@/lib/auth/finance-auth';
-import { hasPermission } from '@/lib/rbac';
+import { verifyAdminCaller } from '@/lib/admin/verify-admin-caller';
 import { normalizeInlineBrandName } from '@/lib/inventory/inline-brand';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await resolveFinanceCallerAuth(request);
-    if (!auth || !auth.user) {
-      return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
+    const auth = await verifyAdminCaller(request);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
-
-    const canEdit =
-      auth.roleName !== 'Gate Staff' &&
-      (auth.isAdmin ||
-        hasPermission(auth.roleName, auth.permissionCodes, 'inventory.count') ||
-        hasPermission(auth.roleName, auth.permissionCodes, 'inventory.items'));
-
-    if (!canEdit) {
-      return NextResponse.json(
-        { error: 'Forbidden: Inventory count edit permission required.' },
-        { status: 403 }
-      );
-    }
+    const actorId = auth.caller.id as string;
 
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
@@ -32,7 +19,7 @@ export async function POST(request: NextRequest) {
     }
 
     const action = typeof body.action === 'string' ? body.action : '';
-    const admin = createAdminClient();
+    const admin = auth.adminClient || createAdminClient();
 
     if (action === 'rebrand') {
       const itemId = typeof body.itemId === 'string' ? body.itemId : '';
@@ -50,7 +37,7 @@ export async function POST(request: NextRequest) {
       const { data, error } = await admin.rpc('fn_rebrand_inventory_item_inline', {
         p_item_id: itemId,
         p_new_brand: brandName,
-        p_actor_id: auth.user.id,
+        p_actor_id: actorId,
       });
 
       if (error) {
@@ -106,7 +93,7 @@ export async function POST(request: NextRequest) {
         p_location_id: locationId,
         p_initial_wac: initialWac,
         p_active_count_id: activeCountId,
-        p_actor_id: auth.user.id,
+        p_actor_id: actorId,
       });
 
       if (error) {
@@ -162,7 +149,7 @@ export async function POST(request: NextRequest) {
         p_item_id: itemId,
         p_wac: wac,
         p_location_id: locationId,
-        p_actor_id: auth.user.id,
+        p_actor_id: actorId,
       });
 
       if (error) {

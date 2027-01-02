@@ -1,18 +1,12 @@
 import ExcelJS from 'exceljs';
 import { normalizeUnit } from '@/lib/sops/costing/units';
+import {
+  ACCOUNTING_CLASSIFICATIONS,
+  type AccountingClassification,
+} from '@/lib/inventory/classifications';
 
-export const ACCOUNTING_CLASSIFICATIONS = [
-  'Dairy',
-  'Mandi',
-  'Grocery',
-  'Housekeeping',
-  'Mineral Water',
-  'Gas',
-  'Koyla',
-  'Other',
-] as const;
-
-export type AccountingClassification = (typeof ACCOUNTING_CLASSIFICATIONS)[number];
+export { ACCOUNTING_CLASSIFICATIONS };
+export type { AccountingClassification };
 
 export interface ClosingExportRawItem {
   itemId: string;

@@ -14,11 +14,13 @@ import {
   shiftYearMonth,
 } from '../../src/lib/people/attendance-matrix.ts';
 
-import {
+import { loadTsModule } from './helpers/ts-loader.mjs';
+
+const {
   PURCHASE_CLASSIFICATIONS,
   computeMonthlyPurchaseAnalytics,
   normalizePurchaseClassification,
-} from '../../src/lib/purchases/monthly-analytics.ts';
+} = loadTsModule('src/lib/purchases/monthly-analytics.ts');
 import {
   computeHistoricalDailyKvahAvg,
   validateMeterReadingSubmission,
@@ -107,16 +109,19 @@ test('Monthly purchase analytics computes summary, 7-day 8-classification trend,
 
   const dec10 = analytics.sevenDayTrend.find((d) => d.date === '2026-12-10');
   assert.ok(dec10);
-  // 200 conveyance distributed proportionally: 7500 * 1.02 = 7650 (Mandi), 2500 * 1.02 = 2550 (Other)
+  // 200 conveyance distributed proportionally: 7500 * 1.02 = 7650 (Mandi), 2500 * 1.02 = 2550 (Others)
   assert.equal(dec10.byClassification.Mandi, 7650);
-  assert.equal(dec10.byClassification.Other, 2550);
+  assert.equal(dec10.byClassification.Others, 2550);
   assert.equal(dec10.total, 10200);
 
   for (const cls of PURCHASE_CLASSIFICATIONS) {
     assert.ok(cls in dec10.byClassification);
   }
-  assert.equal(normalizePurchaseClassification(null), 'Other');
-  assert.equal(normalizePurchaseClassification('mineral water'), 'Mineral Water');
+  assert.equal(normalizePurchaseClassification(null), 'Others');
+  assert.equal(normalizePurchaseClassification('mineral water'), 'Beverages');
+  assert.equal(normalizePurchaseClassification('gas'), 'Fuel');
+  assert.equal(normalizePurchaseClassification('koyla'), 'Fuel');
+  assert.equal(normalizePurchaseClassification('other'), 'Others');
 
   // Vendor ranking sorted descending by totalPurchase
   assert.equal(analytics.vendorRanking.length, 2);

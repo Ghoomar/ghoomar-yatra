@@ -6,11 +6,10 @@ import {
   type ClosingExportRawItem,
 } from './closing-excel-export';
 
-const VALID_CLASS_SET = new Set<string>(ACCOUNTING_CLASSIFICATIONS);
+import { normalizeClassification } from './classifications';
 
 function toClassification(val: string | null | undefined): AccountingClassification {
-  if (val && VALID_CLASS_SET.has(val)) return val as AccountingClassification;
-  return 'Other';
+  return normalizeClassification(val);
 }
 
 function getMonthBounds(month: string): { start: string; end: string; label: string } {

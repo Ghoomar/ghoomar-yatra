@@ -8,60 +8,9 @@ import {
   type DailyClassificationPoint,
   type PurchaseClassification,
 } from '@/lib/purchases/monthly-analytics';
+import { CLASSIFICATION_META } from '@/lib/inventory/classifications';
 
-export const CLASSIFICATION_META: Record<
-  PurchaseClassification,
-  { color: string; stroke: string; badgeBg: string; i18nKey: string }
-> = {
-  Dairy: {
-    color: '#d97706',
-    stroke: '#b45309',
-    badgeBg: 'bg-amber-600',
-    i18nKey: 'Dairy',
-  },
-  Mandi: {
-    color: '#16a34a',
-    stroke: '#15803d',
-    badgeBg: 'bg-green-600',
-    i18nKey: 'Mandi',
-  },
-  Grocery: {
-    color: '#ea580c',
-    stroke: '#c2410c',
-    badgeBg: 'bg-orange-600',
-    i18nKey: 'Grocery',
-  },
-  Housekeeping: {
-    color: '#0284c7',
-    stroke: '#0369a1',
-    badgeBg: 'bg-sky-600',
-    i18nKey: 'Housekeeping',
-  },
-  'Mineral Water': {
-    color: '#06b6d4',
-    stroke: '#0e7490',
-    badgeBg: 'bg-cyan-500',
-    i18nKey: 'MineralWater',
-  },
-  Gas: {
-    color: '#dc2626',
-    stroke: '#b91c1c',
-    badgeBg: 'bg-red-600',
-    i18nKey: 'Gas',
-  },
-  Koyla: {
-    color: '#57534e',
-    stroke: '#44403c',
-    badgeBg: 'bg-stone-600',
-    i18nKey: 'Koyla',
-  },
-  Other: {
-    color: '#8b5cf6',
-    stroke: '#6d28d9',
-    badgeBg: 'bg-violet-500',
-    i18nKey: 'Other',
-  },
-};
+export { CLASSIFICATION_META };
 
 function formatAxisDate(isoDate: string, locale: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
@@ -178,11 +127,15 @@ export function PurchaseTrendAreaChart({
       Dairy: 0,
       Mandi: 0,
       Grocery: 0,
+      Beverages: 0,
+      'Ice Cream': 0,
+      'Packaging & Disposables': 0,
+      Fuel: 0,
       Housekeeping: 0,
-      'Mineral Water': 0,
-      Gas: 0,
-      Koyla: 0,
-      Other: 0,
+      'Decor & Events': 0,
+      Administrative: 0,
+      Camel: 0,
+      Others: 0,
     };
     for (const d of data) {
       for (const cls of PURCHASE_CLASSIFICATIONS) {

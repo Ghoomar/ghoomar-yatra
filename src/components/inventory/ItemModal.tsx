@@ -51,23 +51,17 @@ interface ItemModalProps {
   onPackagingUpdated?: (itemId: string, packagings: any[]) => void;
 }
 
+import {
+  ACCOUNTING_CLASSIFICATIONS,
+  normalizeClassification,
+} from '@/lib/inventory/classifications';
+
 const INVENTORY_CLASSES = [
   'Food Raw Material',
   'Non-Food Consumable',
   'Physical Asset',
   'Uniform',
 ];
-
-const ACCOUNTING_CLASSIFICATIONS = [
-  'Dairy',
-  'Mandi',
-  'Grocery',
-  'Housekeeping',
-  'Mineral Water',
-  'Gas',
-  'Koyla',
-  'Other',
-] as const;
 
 const STORAGE_TYPES = [
   'Ambient',
@@ -848,7 +842,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       setIsCustomHindi(Boolean(item.name_hi_is_custom));
       setCategoryId(item.category_id || '');
       setInventoryClass(item.inventory_class || 'Food Raw Material');
-      setAccountingClassification(item.accounting_classification || 'Other');
+      setAccountingClassification(normalizeClassification(item.accounting_classification));
       setUnitId(item.unit_id || '');
       setManualFactor('1');
       setConfirmed(false);
@@ -902,7 +896,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
   const handleClassChange = (newClass: string) => {
     setInventoryClass(newClass);
     setCategoryId('');
-    setAccountingClassification(newClass === 'Food Raw Material' ? 'Grocery' : 'Other');
+    setAccountingClassification(newClass === 'Food Raw Material' ? 'Grocery' : 'Others');
     if (!isEdit) generateNextItemCode(newClass, '');
   };
 
@@ -910,7 +904,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
     setCategoryId(newCatId);
     const cat = categories.find((c) => c.id === newCatId);
     if (cat?.default_accounting_classification) {
-      setAccountingClassification(cat.default_accounting_classification);
+      setAccountingClassification(normalizeClassification(cat.default_accounting_classification));
     }
     if (!isEdit) generateNextItemCode(inventoryClass, newCatId);
   };
@@ -1010,11 +1004,11 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
         name_hi_is_custom: isCustomHindi,
         category_id: categoryId || null,
         inventory_class: inventoryClass,
-        accounting_classification: accountingClassification || 'Other',
+        accounting_classification: normalizeClassification(accountingClassification),
         unit_id: unitId || null,
-        secondary_unit_id: secondaryUnitId || null,
-        conversion_factor: parsedFactor,
-        default_purchase_unit_key: defaultPurchaseUnitKey || null,
+        secondary_unit_id: null,
+        conversion_factor: 1,
+        default_purchase_unit_key: defaultPurchaseUnitKey === 'secondary' ? null : (defaultPurchaseUnitKey || null),
         storage_type: isFood ? storageType : 'Ambient',
         minimum_stock: finalMinStock,
         preferred_stock: preferredStock,
@@ -1395,7 +1389,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.unit')}</label>
                 <SearchableSelect
@@ -1407,9 +1401,8 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                     setConfirmed(false);
                     const nextBaseSym = units.find((u) => u.id === newUnit)?.symbol || '';
                     setPkgDirectUnitSymbol(nextBaseSym);
-                    if (!secondaryUnitId || secondaryUnitId === newUnit) {
-                      setConversionFactor(1);
-                    }
+                    setSecondaryUnitId('');
+                    setConversionFactor(1);
                   }}
                   placeholder={t('inventory.modal.selectUnit')}
                   options={units
@@ -1420,85 +1413,12 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                     }))}
                 />
               </div>
-
-              <div>
-                <label className="block font-medium text-stone-700 mb-1">{t('inventory.modal.purchaseUnit')}</label>
-                <SearchableSelect
-                  value={secondaryUnitId}
-                  onChange={(newSec) => {
-                    setSecondaryUnitId(newSec);
-                    if (!newSec || newSec === unitId) {
-                      setConversionFactor(1);
-                    } else {
-                      const newSecObj = units.find((u) => u.id === newSec);
-                      const std = getStandardConversionFactor(newSecObj?.symbol, baseUnitObj?.symbol);
-                      if (std !== null) setConversionFactor(std);
-                    }
-                  }}
-                  placeholder={t('inventory.modal.sameAsBase')}
-                  allowClear={true}
-                  options={units
-                    .filter((u) => u.is_active || u.id === secondaryUnitId)
-                    .map((u) => ({
-                      value: u.id,
-                      label: `${getLocalizedMasterName(u, locale)} (${getLocalizedMasterSymbol(u, locale)})`,
-                    }))}
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-stone-700 mb-1 flex items-center gap-1">
-                  <span>{t('inventory.modal.conversionFactor')}</span>
-                  {isLockedConversion && !isSameUnit && (
-                    <Lock className="h-3 w-3 text-emerald-700 shrink-0" />
-                  )}
-                </label>
-                <input
-                  type="number"
-                  min="0.000001"
-                  step="any"
-                  value={effectiveConversionFactor}
-                  disabled={isLockedConversion}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setConversionFactor(val === '' ? ('' as any) : parseFloat(val));
-                  }}
-                  placeholder="1.0"
-                  className={`w-full rounded-lg border p-2 font-mono focus:outline-none ${
-                    isLockedConversion
-                      ? 'bg-stone-100 border-stone-200 text-stone-600 cursor-not-allowed'
-                      : 'border-stone-300 focus:border-amber-500 bg-white text-stone-900'
-                  }`}
-                />
-                {isSameUnit && (
-                  <span className="text-[10px] text-stone-400 mt-0.5 block">{t('inventory.modal.fixedAtOne')}</span>
-                )}
+              <div className="flex items-end">
+                <p className="text-[11px] text-stone-500 pb-2">
+                  {t('inventory.modal.purchaseUnitsSubtitle')}
+                </p>
               </div>
             </div>
-
-            {!isSameUnit && secondaryUnitId && (
-              <div
-                className={`p-2.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${
-                  autoStdFactor !== null
-                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                    : 'bg-amber-50/80 border-amber-200 text-amber-900'
-                }`}
-              >
-                <span>
-                  {t('inventory.modal.conversionFormula', {
-                    purchaseUnit: getLocalizedMasterName(secUnitObj, locale) || 'Purchase Unit',
-                    factor: formatNumber(Number(effectiveConversionFactor) || 1),
-                    baseUnit: getLocalizedMasterSymbol(baseUnitObj, locale) || baseSymbol,
-                  })}
-                </span>
-                {autoStdFactor !== null && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0">
-                    <Lock className="h-2.5 w-2.5" />
-                    {t('inventory.modal.autoStandardBadge')}
-                  </span>
-                )}
-              </div>
-            )}
 
             {/* Default Purchase Unit Mode Selector */}
             <div className="pt-3 border-t border-stone-100 space-y-1.5">

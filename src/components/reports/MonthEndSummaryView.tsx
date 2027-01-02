@@ -161,7 +161,12 @@ interface MonthEndSummaryData {
       grocery: number;
       dairy: number;
       mandi: number;
+      beverages?: number;
+      beverages_cogs?: number;
+      ice_cream?: number;
+      ice_cream_cogs?: number;
       total_purchases: number;
+      total_fb_cogs?: number;
       closing_stock: number | null;
       calculated: number | null;
       actual_issues: number | null;
@@ -169,6 +174,8 @@ interface MonthEndSummaryData {
     fuel_utilities: {
       lpg: number;
       coal: number;
+      diesel_purchases?: number;
+      petrol?: number;
       diesel: number | null;
       electricity: number | null;
       mineral_water: number;
@@ -193,6 +200,10 @@ interface MonthEndSummaryData {
     };
     other_expenses: {
       other_purchases: number;
+      packaging_disposables?: number;
+      decor_events?: number;
+      administrative?: number;
+      camel?: number;
       categories: { category_id: string | null; name: string; name_hi?: string; amount: number; count: number }[];
       expenses_total: number;
     };
@@ -824,6 +835,15 @@ export default function MonthEndSummaryView() {
                           <div className="flex justify-between"><span>{tr('pnl.groceryPurchases')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.grocery)}</span></div>
                           <div className="flex justify-between"><span>{tr('pnl.dairyPurchases')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.dairy)}</span></div>
                           <div className="flex justify-between"><span>{tr('pnl.mandiPurchases')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.mandi)}</span></div>
+                          {(data.pnl.food_cost.beverages_cogs ?? data.pnl.food_cost.beverages ?? 0) > 0 && (
+                            <div className="flex justify-between"><span>{tr('pnl.beveragesCogs')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.beverages_cogs ?? data.pnl.food_cost.beverages ?? 0)}</span></div>
+                          )}
+                          {(data.pnl.food_cost.ice_cream_cogs ?? data.pnl.food_cost.ice_cream ?? 0) > 0 && (
+                            <div className="flex justify-between"><span>{tr('pnl.iceCreamCogs')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.ice_cream_cogs ?? data.pnl.food_cost.ice_cream ?? 0)}</span></div>
+                          )}
+                          {data.pnl.food_cost.total_fb_cogs !== undefined && (
+                            <div className="flex justify-between font-semibold border-t border-stone-200 pt-1"><span>{tr('pnl.totalFbCogs')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.total_fb_cogs)}</span></div>
+                          )}
                           <div className="flex justify-between"><span>{tr('pnl.lessClosingStock')}</span><span className="font-mono">{fmtMoney(data.pnl.food_cost.closing_stock)}</span></div>
                           <div className="pt-1 text-[11px] text-stone-500">
                             {tr('pnl.actualIssuesNote', { val: fmtMoney(data.pnl.food_cost.actual_issues) })}
@@ -854,9 +874,14 @@ export default function MonthEndSummaryView() {
                         <div className="bg-stone-50/60 px-6 py-2 space-y-1 text-xs text-stone-700">
                           <div className="flex justify-between"><span>{tr('pnl.lpg')}</span><span className="font-mono">{formatINR(data.pnl.fuel_utilities.lpg)}</span></div>
                           <div className="flex justify-between"><span>{tr('pnl.coal')}</span><span className="font-mono">{formatINR(data.pnl.fuel_utilities.coal)}</span></div>
+                          {(data.pnl.fuel_utilities.diesel_purchases ?? 0) > 0 && (
+                            <div className="flex justify-between"><span>{tr('pnl.dieselPurchases')}</span><span className="font-mono">{formatINR(data.pnl.fuel_utilities.diesel_purchases ?? 0)}</span></div>
+                          )}
+                          {(data.pnl.fuel_utilities.petrol ?? 0) > 0 && (
+                            <div className="flex justify-between"><span>{tr('pnl.petrol')}</span><span className="font-mono">{formatINR(data.pnl.fuel_utilities.petrol ?? 0)}</span></div>
+                          )}
                           <div className="flex justify-between"><span>{tr('pnl.diesel')}</span><span className="font-mono">{fmtMoney(data.pnl.fuel_utilities.diesel)}</span></div>
                           <div className="flex justify-between"><span>{tr('pnl.electricity')}</span><span className="font-mono">{fmtMoney(data.pnl.fuel_utilities.electricity)}</span></div>
-                          <div className="flex justify-between"><span>{tr('pnl.mineralWaterBill')}</span><span className="font-mono">{formatINR(data.pnl.fuel_utilities.mineral_water)}</span></div>
                         </div>
                       )}
                     </div>
@@ -963,11 +988,30 @@ export default function MonthEndSummaryView() {
                           {tr('pnl.otherExpensesGroup')}
                         </span>
                         <span className="font-mono">
-                          {formatINR(data.pnl.other_expenses.other_purchases + data.pnl.other_expenses.expenses_total)}
+                          {formatINR(
+                            data.pnl.other_expenses.other_purchases +
+                            (data.pnl.other_expenses.packaging_disposables ?? 0) +
+                            (data.pnl.other_expenses.decor_events ?? 0) +
+                            (data.pnl.other_expenses.administrative ?? 0) +
+                            (data.pnl.other_expenses.camel ?? 0) +
+                            data.pnl.other_expenses.expenses_total
+                          )}
                         </span>
                       </button>
                       {openPnlGroups.has('other_expenses') && (
                         <div className="bg-stone-50/60 px-6 py-2 space-y-1 text-xs text-stone-700">
+                          {data.pnl.other_expenses.packaging_disposables ? (
+                            <div className="flex justify-between"><span>{tr('purchases.cats.packaging_disposables')}</span><span className="font-mono">{formatINR(data.pnl.other_expenses.packaging_disposables)}</span></div>
+                          ) : null}
+                          {data.pnl.other_expenses.decor_events ? (
+                            <div className="flex justify-between"><span>{tr('purchases.cats.decor_events')}</span><span className="font-mono">{formatINR(data.pnl.other_expenses.decor_events)}</span></div>
+                          ) : null}
+                          {data.pnl.other_expenses.administrative ? (
+                            <div className="flex justify-between"><span>{tr('purchases.cats.administrative')}</span><span className="font-mono">{formatINR(data.pnl.other_expenses.administrative)}</span></div>
+                          ) : null}
+                          {data.pnl.other_expenses.camel ? (
+                            <div className="flex justify-between"><span>{tr('purchases.cats.camel')}</span><span className="font-mono">{formatINR(data.pnl.other_expenses.camel)}</span></div>
+                          ) : null}
                           <div className="flex justify-between">
                             <span>{tr('pnl.otherPurchases')}</span>
                             <span className="font-mono">{formatINR(data.pnl.other_expenses.other_purchases)}</span>

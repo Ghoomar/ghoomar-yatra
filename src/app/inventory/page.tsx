@@ -4,6 +4,7 @@ import { Fragment } from 'react';
 import { normalizedQuantity } from '@/lib/sops/costing/units';
 import { formatSmartQty, formatSmartRate } from '@/lib/units/display-format';
 import { formatInventoryItemDisplay, resolveInventorySearchDisplay, highlightMatchSegments } from '@/lib/inventory/display';
+import { ACCOUNTING_CLASSIFICATIONS, normalizeClassification } from '@/lib/inventory/classifications';
 import { useTableSort, SortHeader, ordered } from '@/components/ui/TableSort';
 
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
@@ -422,7 +423,7 @@ function InventoryContent() {
         const matchesClass = filterClass === 'ALL' || item.inventory_class === filterClass;
         const matchesClassification =
           filterClassification === 'ALL' ||
-          (item.accounting_classification || 'Other') === filterClassification;
+          normalizeClassification(item.accounting_classification) === filterClassification;
         const matchesAbc = filterAbc === 'ALL' || (item.abc_class || 'routine_monitoring') === filterAbc;
         const matchesStatus =
           statusFilter === 'ALL' ||
@@ -898,7 +899,7 @@ function InventoryContent() {
                   aria-label={t('inventory.modal.classification')}
                   options={[
                     { value: 'ALL', label: `${t('inventory.modal.classification')}: ${t('common.all')}` },
-                    ...(['Dairy', 'Mandi', 'Grocery', 'Housekeeping', 'Mineral Water', 'Gas', 'Koyla', 'Other'] as const).map((ac) => ({
+                    ...ACCOUNTING_CLASSIFICATIONS.map((ac) => ({
                       value: ac,
                       label: t(`inventory.modal.classifications.${ac}`),
                     })),
@@ -1047,7 +1048,7 @@ function InventoryContent() {
                           <div>{category}</div>
                           {i.accounting_classification && (
                             <span className="mt-0.5 inline-block rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700 border border-stone-200">
-                              {t(`inventory.modal.classifications.${i.accounting_classification}`, { defaultValue: i.accounting_classification })}
+                              {t(`inventory.modal.classifications.${normalizeClassification(i.accounting_classification)}`, { defaultValue: i.accounting_classification })}
                             </span>
                           )}
                         </td>

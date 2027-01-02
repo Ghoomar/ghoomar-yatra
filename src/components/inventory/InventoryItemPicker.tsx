@@ -18,12 +18,14 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
   onClose,
   onSelect,
   emptyAction,
+  balanceBadges,
 }: {
   groups: T[];
   aliases: Record<string, string[]>;
   onClose: () => void;
   onSelect: (group: T) => void;
   emptyAction?: (query: string) => ReactNode;
+  balanceBadges?: Record<string, string>;
 }) {
   const { t, locale } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
@@ -196,6 +198,11 @@ export function InventoryItemPicker<T extends LogicalIngredientGroup>({
                       {display.brandLabel && (
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-semibold">
                           {display.brandLabel}
+                        </span>
+                      )}
+                      {singleItem && balanceBadges?.[singleItem.id] && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-mono font-semibold">
+                          {balanceBadges[singleItem.id]}
                         </span>
                       )}
                       {variantCount > 1 && (

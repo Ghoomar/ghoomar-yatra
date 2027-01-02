@@ -2,22 +2,25 @@ import { normalizeUnit, standardFactor, type ExplicitConversion } from '@/lib/so
 import { getLocalizedMasterSymbol } from '@/lib/i18n/master-data';
 import type { Locale } from '@/locales';
 
-export interface CountUnit { id: string; symbol: string; symbol_hi?: string | null }
+export interface CountUnit { id: string; name?: string; symbol: string; symbol_hi?: string | null }
 export interface CountSku {
   id: string; name: string; name_hi?: string | null; item_code: string; unit_id: string;
   group_id: string | null; brand_name?: string | null; variant_name?: string | null;
+  category_id?: string | null; inventory_class?: string | null; accounting_classification?: string | null;
   secondary_unit_id: string | null; conversion_factor: number | null;
   current_weighted_average_cost?: number | null; fallback_wac?: number | null;
 }
 export interface CountPack {
   id: string; inventory_item_id: string; pack_unit_name: string;
   pack_unit_id: string | null; pack_size_in_base_units: number;
+  brand_name?: string | null; is_default?: boolean; usage_count?: number;
 }
 
 export function countUnits(item: CountSku, units: CountUnit[], packs: CountPack[], conversions: ExplicitConversion[], locale: Locale) {
   const base = units.find(unit => unit.id === item.unit_id);
   if (!base) return [];
   const label = (unit: CountUnit) => getLocalizedMasterSymbol(unit, locale);
+  const itemPacks = packs.filter(pack => pack.inventory_item_id === item.id && Number(pack.pack_size_in_base_units) > 0 && Number.isFinite(Number(pack.pack_size_in_base_units)));
   const choices = [{ id: base.id, label: label(base), factor: 1 }];
   for (const unit of units) {
     if (unit.id === base.id) continue;
@@ -39,11 +42,28 @@ export function countUnits(item: CountSku, units: CountUnit[], packs: CountPack[
       }
     }
     if (!factor && unit.id === item.secondary_unit_id && Number(item.conversion_factor) > 0) {
-      factor = Number(item.conversion_factor);
+      const legacyFactor = Number(item.conversion_factor);
+      const uName = (unit.name || '').trim().toLowerCase();
+      const uSym = (unit.symbol || '').trim().toLowerCase();
+      const coveredByPack = itemPacks.some(pack => {
+        const pName = (pack.pack_unit_name || '').trim().toLowerCase();
+        const pSize = Number(pack.pack_size_in_base_units);
+        return (
+          pack.pack_unit_id === unit.id ||
+          pName === uSym ||
+          (uName && pName === uName) ||
+          (uSym && pName.startsWith(uSym + ' (')) ||
+          (uName && pName.startsWith(uName + ' (')) ||
+          Math.abs(pSize - legacyFactor) <= 0.0001
+        );
+      });
+      if (!coveredByPack) {
+        factor = legacyFactor;
+      }
     }
     if (factor && factor > 0) choices.push({ id: unit.id, label: label(unit), factor });
   }
-  for (const pack of packs.filter(pack => pack.inventory_item_id === item.id)) {
+  for (const pack of itemPacks) {
     const factor = Number(pack.pack_size_in_base_units);
     if (factor <= 0 || !Number.isFinite(factor)) continue;
     const unit = units.find(unit => unit.id === pack.pack_unit_id);
