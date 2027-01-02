@@ -183,33 +183,85 @@ type Catalogue = {
 const panel = 'rounded-xl border border-stone-200 bg-white p-4 sm:p-6 space-y-4';
 const field = 'min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-base';
 
+function isItemInDraftClass(itemClass: string | null | undefined, draftClass: string): boolean {
+  if (draftClass === 'All') return true;
+  if (draftClass === 'CONSUMABLES') {
+    return itemClass === 'Food Raw Material' || itemClass === 'Non-Food Consumable';
+  }
+  return itemClass === draftClass;
+}
+
+async function fetchAllRows<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+): Promise<T[]> {
+  const pageSize = 1000;
+  const rows: T[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await fetchPage(from, from + pageSize - 1);
+    if (error) throw error;
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return rows;
+}
+
 async function loadCatalogue(): Promise<Catalogue> {
   const db = createClient();
   const [items, units, locations, packs, conversions, aliases, categories, ingredientGroups] = await Promise.all([
-    db.from('inventory_items')
-      .select('id,name,name_hi,item_code,unit_id,group_id,brand_name,variant_name,category_id,inventory_class,accounting_classification,secondary_unit_id,conversion_factor,current_weighted_average_cost,fallback_wac')
-      .eq('is_active', true)
-      .order('name'),
+    fetchAllRows((from, to) =>
+      db.from('inventory_items')
+        .select('id,name,name_hi,item_code,unit_id,group_id,brand_name,variant_name,category_id,inventory_class,accounting_classification,secondary_unit_id,conversion_factor,current_weighted_average_cost,fallback_wac')
+        .eq('is_active', true)
+        .order('name')
+        .order('id')
+        .range(from, to)
+    ),
     db.from('units').select('id,name,symbol,symbol_hi'),
     db.from('inventory_locations').select('*').eq('is_active', true).order('name'),
-    db.from('item_packaging_units').select('id,inventory_item_id,brand_name,pack_unit_name,pack_unit_id,pack_size_in_base_units,is_default').eq('is_active', true),
-    db.from('yatra_ingredient_unit_conversions').select('inventory_item_id,ingredient_group_id,from_unit,to_unit,multiplier,is_verified').eq('is_verified',true).order('verified_at',{ascending:false,nullsFirst:false}).order('id'),
-    db.from('inventory_item_aliases').select('item_id,group_id,alias').order('id'),
+    fetchAllRows((from, to) =>
+      db.from('item_packaging_units')
+        .select('id,inventory_item_id,brand_name,pack_unit_name,pack_unit_id,pack_size_in_base_units,is_default')
+        .eq('is_active', true)
+        .order('id')
+        .range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      db.from('yatra_ingredient_unit_conversions')
+        .select('inventory_item_id,ingredient_group_id,from_unit,to_unit,multiplier,is_verified')
+        .eq('is_verified', true)
+        .order('verified_at', { ascending: false, nullsFirst: false })
+        .order('id')
+        .range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      db.from('inventory_item_aliases')
+        .select('item_id,group_id,alias')
+        .order('id')
+        .range(from, to)
+    ),
     db.from('inventory_categories').select('id,name,name_hi,inventory_class,default_accounting_classification').order('name'),
-    db.from('logical_ingredient_groups').select('id,name,name_hi,group_code').eq('is_active', true).order('name'),
+    fetchAllRows((from, to) =>
+      db.from('logical_ingredient_groups')
+        .select('id,name,name_hi,group_code')
+        .eq('is_active', true)
+        .order('name')
+        .order('id')
+        .range(from, to)
+    ),
   ]);
-  for (const result of [items,units,locations,packs,conversions,aliases,categories,ingredientGroups]) if (result.error) throw result.error;
+  for (const result of [units, locations, categories]) if (result.error) throw result.error;
   const byId: Record<string,string[]> = {};
-  for (const row of aliases.data || []) (byId[row.item_id || row.group_id] ??= []).push(row.alias);
+  for (const row of aliases) (byId[row.item_id || row.group_id] ??= []).push(row.alias);
   return {
-    items: items.data!,
+    items: items as CountSku[],
     units: units.data!,
     locations: locations.data!,
-    packs: packs.data!,
-    conversions: conversions.data!,
+    packs: packs as CountPack[],
+    conversions: conversions as ExplicitConversion[],
     aliases: byId,
     categories: categories.data || [],
-    ingredientGroups: ingredientGroups.data || [],
+    ingredientGroups: ingredientGroups as EditorIngredientGroup[],
   };
 }
 
@@ -448,6 +500,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
       });
   }, [isAdmin]);
 
+  const draftScopeSize = draft ? Object.keys(draft.scope).length : 0;
   useEffect(() => {
     if (!isAdmin || !draft?.id) {
       setAdminBalances({});
@@ -455,11 +508,22 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
       return;
     }
     refreshAdminBalances(draft.id);
-  }, [isAdmin, draft?.id, draft?.measured, refreshAdminBalances]);
+  }, [isAdmin, draft?.id, draft?.measured, draftScopeSize, refreshAdminBalances]);
+
+  const effectiveScope = useMemo(() => {
+    if (!draft) return {} as Record<string, string>;
+    const merged: Record<string, string> = { ...draft.scope };
+    for (const i of catalogue?.items || []) {
+      if (!(i.id in merged) && i.unit_id && isItemInDraftClass(i.inventory_class, draft.class)) {
+        merged[i.id] = i.unit_id;
+      }
+    }
+    return merged;
+  }, [draft, catalogue]);
 
   const groups = useMemo(() => (catalogue?.items || [])
     .filter(i => {
-      if (!draft || !(i.id in draft.scope)) return false;
+      if (!draft || !(i.id in effectiveScope)) return false;
       if (picker === 'remaining') return !(i.id in draft.totals);
       if (picker === 'remaining_nonzero') return !(i.id in draft.totals) && nonzeroMissingIds.has(i.id);
       if (picker === 'has_balance') return isAdmin && !(i.id in draft.totals) && Boolean(adminBalances[i.id]?.has_balance);
@@ -469,14 +533,14 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
       return true;
     })
     .map(i => ({ id: i.id, name: i.name, name_hi: i.name_hi, group_code: i.item_code,
-      base_unit_id: i.unit_id, inventory_class: '', variants:[i] })), [catalogue, draft, picker, nonzeroMissingIds, genericOnlyFilter, isAdmin, adminBalances]);
+      base_unit_id: i.unit_id, inventory_class: '', variants:[i] })), [catalogue, draft, effectiveScope, picker, nonzeroMissingIds, genericOnlyFilter, isAdmin, adminBalances]);
 
   const hasBalanceRemainingCount = useMemo(() => {
     if (!isAdmin || !draft) return 0;
-    return Object.keys(draft.scope).filter(
+    return Object.keys(effectiveScope).filter(
       id => !(id in draft.totals) && Boolean(adminBalances[id]?.has_balance)
     ).length;
-  }, [isAdmin, draft, adminBalances]);
+  }, [isAdmin, draft, effectiveScope, adminBalances]);
 
   const balanceBadges = useMemo(() => {
     if (!isAdmin || !catalogue) return undefined;
@@ -494,8 +558,8 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
 
   const genericItemsInScope = useMemo(() => {
     if (!draft || !catalogue) return [];
-    return catalogue.items.filter(i => (i.id in draft.scope) && isGenericOrEmptyBrand(i.brand_name));
-  }, [catalogue, draft]);
+    return catalogue.items.filter(i => (i.id in effectiveScope) && isGenericOrEmptyBrand(i.brand_name));
+  }, [catalogue, draft, effectiveScope]);
 
   const existingBrands = useMemo(() => {
     if (!catalogue) return [];
@@ -557,13 +621,16 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   }, [adminEditingRow, adminEditSku, catalogue, locale]);
 
   const fmt = (id: string, value: number | string) => {
-    const u = unitMap.get(draft?.scope[id] || '');
+    const u = unitMap.get(effectiveScope[id] || byId.get(id)?.unit_id || '');
     return formatSmartQty(Number(value), u?.symbol, locale, u?.symbol_hi);
   };
   const className = (cls: string) => cls === 'CONSUMABLES' ? t('inventory.count.consumablesOnly') :
     cls === 'All' ? t('inventory.count.allClasses') : t(`inventory.classes.${cls}`);
   const locationName = (id: string | null) => id ? getLocalizedMasterName(catalogue?.locations.find(l => l.id === id),locale) : t('inventory.count.allLocations');
-  const progress = (d: Draft) => tr('progress',{ counted: Object.keys(d.totals).length, total: Object.keys(d.scope).length });
+  const progress = (d: Draft) => {
+    const total = draft && d.id === draft.id ? Object.keys(effectiveScope).length : Object.keys(d.scope).length;
+    return tr('progress',{ counted: Object.keys(d.totals).length, total });
+  };
   const savedAt = (d: Draft) => tr('lastSaved',{ time: new Date(d.saved).toLocaleString(locale === 'hi' ? 'hi-IN-u-nu-latn' : 'en-IN') });
   const clearEntry = () => {
     setItem(null); setQuantity(''); setEditing(false); setPicker(null);
@@ -1157,7 +1224,8 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
   const choice = units.find(u => u.id === unitId);
   const valid = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(quantity) && Number.isFinite(Number(quantity)) && !!choice;
   const previous = item && draft ? draft.totals[item.id] : undefined;
-  const remaining = draft ? Object.keys(draft.scope).length - Object.keys(draft.totals).length : 0;
+  const effectiveTotal = draft ? Object.keys(effectiveScope).length : 0;
+  const remaining = draft ? effectiveTotal - Object.keys(draft.totals).length : 0;
 
   return <main className="mx-auto max-w-3xl space-y-4 pb-10">
     <h1 className="flex items-center gap-2 text-2xl font-bold"><ClipboardCheck className="h-6 w-6 text-amber-600" />{tr('title')}</h1>
@@ -1754,7 +1822,7 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           </div>
         )}
         <div className="flex flex-wrap justify-between gap-2 text-sm"><b>{progress(draft)}</b><span role="status">{busy ? tr('saving') : savedAt(draft)}</span></div>
-        <progress className="h-2 w-full accent-amber-600" max={Object.keys(draft.scope).length} value={Object.keys(draft.totals).length} aria-label={progress(draft)} />
+        <progress className="h-2 w-full accent-amber-600" max={effectiveTotal} value={Object.keys(draft.totals).length} aria-label={progress(draft)} />
         {!review && <button type="button" ref={search} className="flex min-h-12 w-full items-center gap-2 rounded-lg border border-stone-300 px-3 text-left text-stone-700" disabled={busy} onClick={()=>setPicker('all')}><Search size={18}/>{t('purchases.bills.searchItemPlaceholder')}</button>}
         {brandToast && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
@@ -2743,6 +2811,14 @@ export function MonthEndCount({ onPeriodic }: { onPeriodic: () => void }) {
           balanceBadges={isAdmin && picker !== 'generic' ? balanceBadges : undefined}
           onClose={() => setPicker(null)}
           onSelect={g => select(g.variants[0])}
+          emptyAction={picker !== 'all' ? () => (
+            <div className="space-y-2">
+              <p className="text-xs text-stone-500">{tr('searchAllItemsHint')}</p>
+              <Button size="sm" variant="amber" onClick={() => setPicker('all')}>
+                {tr('searchAllItemsBtn')}
+              </Button>
+            </div>
+          ) : undefined}
         />
       )}
       {isAdmin && item && draft && catalogue && (

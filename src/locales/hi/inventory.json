@@ -150,6 +150,8 @@
     "balanceStripExpected": "अनुमानित (खपत से पहले)",
     "hasBalanceFilter": "बैलेंस बाकी ({count})",
     "balBadge": "बैलेंस: {qty}",
+    "searchAllItemsHint": "इस फ़िल्टर की सूची में नहीं मिला। नए जुड़े आइटम पूरी सूची में खोजें।",
+    "searchAllItemsBtn": "सभी आइटम खोजें",
     "countDateLabel": "गिनती की तारीख: {date}",
     "changeCountDate": "बदलें",
     "saveCountDate": "तारीख सेव करें",

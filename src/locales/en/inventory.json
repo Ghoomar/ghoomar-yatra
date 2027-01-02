@@ -150,6 +150,8 @@
     "balanceStripExpected": "Expected (pre-use)",
     "hasBalanceFilter": "Has balance ({count})",
     "balBadge": "Bal: {qty}",
+    "searchAllItemsHint": "Not found in this filtered list. Newly added items can be searched in the full list.",
+    "searchAllItemsBtn": "Search all items",
     "countDateLabel": "Count date: {date}",
     "changeCountDate": "Change",
     "saveCountDate": "Save date",
