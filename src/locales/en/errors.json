@@ -14,5 +14,6 @@
   "overrideFailed": "Could not save attendance change. Check and try again.",
   "saveFailed": "Could not save. Try again.",
   "loadFailed": "Could not load data. Try again.",
-  "serverError": "Server problem. Try again in a moment."
+  "serverError": "Server problem. Try again in a moment.",
+  "conversionPrecision": "Conversion number is too large for the stored column limit. Check the conversion factor."
 }

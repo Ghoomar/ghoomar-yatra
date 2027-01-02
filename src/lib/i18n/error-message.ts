@@ -10,6 +10,8 @@ const ERROR_PATTERN_MAP: Array<[RegExp, string]> = [
   [/conflict|409/i, 'errors.conflict'],
   [/delete_protected|referenced elsewhere|foreign key|23503/i, 'errors.deleteProtected'],
   [/validation|invalid/i, 'errors.validationFailed'],
+  [/conversion exceeds (?:stored )?precision|numeric field overflow/i, 'errors.conversionPrecision'],
+  [/stock or base unit changed|base unit already changed/i, 'errors.conflict'],
   [/override failed/i, 'errors.overrideFailed'],
 ];
 

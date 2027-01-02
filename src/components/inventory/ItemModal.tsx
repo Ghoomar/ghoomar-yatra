@@ -41,6 +41,7 @@ import {
 
 import { logAuditAction } from '@/lib/audit-logger';
 import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
+import { localizeErrorMessage } from '@/lib/i18n/error-message';
 import { formatNumber } from '@/lib/utils';
 
 interface ItemModalProps {
@@ -1208,7 +1209,7 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
       if (onSaved) onSaved(savedResult);
       onClose();
     } catch (err: any) {
-      setErrorMessage(err.message || t('inventory.modal.failedToSave'));
+      setErrorMessage(localizeErrorMessage(err, t, 'inventory.modal.failedToSave'));
     } finally {
       setSaving(false);
     }
