@@ -433,7 +433,13 @@ export function CountInlineItemEditorDrawer({
                   <label className="block text-xs font-semibold text-stone-700 mb-1">{tr('itemType')}</label>
                   <SearchableSelect
                     value={inventoryClass}
-                    onChange={setInventoryClass}
+                    onChange={(nextClass) => {
+                      setInventoryClass(nextClass);
+                      const currentCat = categories.find((c) => c.id === categoryId);
+                      if (currentCat?.inventory_class && currentCat.inventory_class !== nextClass) {
+                        setCategoryId('');
+                      }
+                    }}
                     searchable={false}
                     options={INVENTORY_CLASSES.map((cls) => ({
                       value: cls,
@@ -598,18 +604,26 @@ export function CountInlineItemEditorDrawer({
                                 type="button"
                                 size="sm"
                                 variant="amber"
-                                disabled={busyRow}
-                                onClick={() =>
+                                disabled={
+                                  busyRow ||
+                                  !editingPackName.trim() ||
+                                  !Number.isFinite(Number(editingPackSize)) ||
+                                  Number(editingPackSize) <= 0
+                                }
+                                onClick={() => {
+                                  const nextName = editingPackName.trim();
+                                  const renamed = nextName !== (pack.pack_unit_name || '').trim();
                                   handlePackAction(
                                     'update',
                                     pack.id,
                                     {
-                                      pack_unit_name: editingPackName,
+                                      pack_unit_name: nextName,
                                       pack_size_in_base_units: Number(editingPackSize),
+                                      ...(renamed ? { pack_unit_id: null } : {}),
                                     },
                                     pack.id
-                                  )
-                                }
+                                  );
+                                }}
                               >
                                 {busyRow ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('common.save')}
                               </Button>

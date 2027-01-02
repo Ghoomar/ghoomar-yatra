@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 /**
  * GET /api/finance/purchases/analytics
  * Returns current-month summary (Total Purchase, Total Paid, Outstanding),
- * rolling 7-day stacked expenditure across 8 accounting classifications,
+ * rolling 7-day stacked expenditure across 12 accounting classifications,
  * and descending vendor purchase ranking for the current IST month.
  */
 export async function GET(request: NextRequest) {

@@ -345,7 +345,7 @@ export function PurchaseTrendAreaChart({
         )}
       </div>
 
-      {/* Classification Legend Chips (8 Series, Click to Isolate) */}
+      {/* Classification Legend Chips (12 Series, Click to Isolate) */}
       <div className="mt-2.5 pt-2.5 border-t border-stone-100 flex flex-wrap gap-1.5">
         {PURCHASE_CLASSIFICATIONS.map((cls) => {
           const meta = CLASSIFICATION_META[cls];

@@ -419,7 +419,7 @@ export async function buildClosingExcelWorkbook(
 
   // Auto-fit column widths cleanly
   const colWidths = [
-    7, 15, 34, 15, 22, 16, 8, 13,
+    7, 15, 34, 15, 22, 24, 8, 13,
     12, 16, 13, 16, 15, 16, 13, 15,
     15, 17, 15, 17, 12, 16, 15, 15, 16, 17, 16,
   ];

@@ -106,7 +106,7 @@ function round2(val: number): number {
 
 /**
  * Computes current-month summary metrics, rolling 7-day stacked expenditure across
- * the 8 accounting classifications, and descending vendor ranking.
+ * the 12 accounting classifications, and descending vendor ranking.
  */
 export function computeMonthlyPurchaseAnalytics(params: {
   todayIst: string;
@@ -200,7 +200,7 @@ export function computeMonthlyPurchaseAnalytics(params: {
           : 0,
     }));
 
-  // Rolling 7-day trend across 8 accounting classifications
+  // Rolling 7-day trend across 12 accounting classifications
   const rollingDates = buildRolling7DayDates(todayIst);
   const dailyBuckets = new Map<string, Record<PurchaseClassification, number>>();
   for (const d of rollingDates) {

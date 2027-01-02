@@ -826,7 +826,8 @@ export default function MonthEndSummaryView() {
                           {tr('pnl.foodCostGroup')}
                         </span>
                         <span className="font-mono">
-                          {fmtMoney(data.pnl.food_cost.calculated)} <span className="text-xs text-stone-500">({pctOfNet(data.pnl.food_cost.calculated)})</span>
+                          {formatINR(data.pnl.food_cost.calculated ?? data.pnl.food_cost.total_purchases)}{' '}
+                          <span className="text-xs text-stone-500">({pctOfNet(data.pnl.food_cost.calculated ?? data.pnl.food_cost.total_purchases)})</span>
                         </span>
                       </button>
                       {openPnlGroups.has('food_cost') && (
@@ -835,15 +836,6 @@ export default function MonthEndSummaryView() {
                           <div className="flex justify-between"><span>{tr('pnl.groceryPurchases')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.grocery)}</span></div>
                           <div className="flex justify-between"><span>{tr('pnl.dairyPurchases')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.dairy)}</span></div>
                           <div className="flex justify-between"><span>{tr('pnl.mandiPurchases')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.mandi)}</span></div>
-                          {(data.pnl.food_cost.beverages_cogs ?? data.pnl.food_cost.beverages ?? 0) > 0 && (
-                            <div className="flex justify-between"><span>{tr('pnl.beveragesCogs')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.beverages_cogs ?? data.pnl.food_cost.beverages ?? 0)}</span></div>
-                          )}
-                          {(data.pnl.food_cost.ice_cream_cogs ?? data.pnl.food_cost.ice_cream ?? 0) > 0 && (
-                            <div className="flex justify-between"><span>{tr('pnl.iceCreamCogs')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.ice_cream_cogs ?? data.pnl.food_cost.ice_cream ?? 0)}</span></div>
-                          )}
-                          {data.pnl.food_cost.total_fb_cogs !== undefined && (
-                            <div className="flex justify-between font-semibold border-t border-stone-200 pt-1"><span>{tr('pnl.totalFbCogs')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.total_fb_cogs)}</span></div>
-                          )}
                           <div className="flex justify-between"><span>{tr('pnl.lessClosingStock')}</span><span className="font-mono">{fmtMoney(data.pnl.food_cost.closing_stock)}</span></div>
                           <div className="pt-1 text-[11px] text-stone-500">
                             {tr('pnl.actualIssuesNote', { val: fmtMoney(data.pnl.food_cost.actual_issues) })}
@@ -851,6 +843,81 @@ export default function MonthEndSummaryView() {
                         </div>
                       )}
                     </div>
+
+                    {/* Beverages (COGS) — standalone row so collapsed P&L reconciles to Total Expenses */}
+                    {(data.pnl.food_cost.beverages_cogs ?? data.pnl.food_cost.beverages ?? 0) > 0 && (() => {
+                      const bevRow = data.valuation.rows.find(r => r.key === 'beverages');
+                      const bevCost = data.pnl.food_cost.beverages_cogs ?? data.pnl.food_cost.beverages ?? 0;
+                      return (
+                        <div>
+                          <button
+                            type="button"
+                            data-kbd-row="true"
+                            aria-expanded={openPnlGroups.has('beverages')}
+                            onClick={() => toggleSet(setOpenPnlGroups, 'beverages')}
+                            onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
+                            className="w-full flex items-center justify-between px-3.5 py-2.5 font-semibold hover:bg-stone-50"
+                          >
+                            <span className="flex items-center gap-1.5">
+                              {openPnlGroups.has('beverages') ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                              {tr('pnl.beveragesCogs')}
+                            </span>
+                            <span className="font-mono">
+                              {formatINR(bevCost)} <span className="text-xs text-stone-500">({pctOfNet(bevCost)})</span>
+                            </span>
+                          </button>
+                          {openPnlGroups.has('beverages') && (
+                            <div className="bg-stone-50/60 px-6 py-2 space-y-1 text-xs text-stone-700">
+                              <div className="flex justify-between"><span>{tr('pnl.openingStock')}</span><span className="font-mono">{fmtMoney(bevRow?.opening ?? null)}</span></div>
+                              <div className="flex justify-between"><span>{tr('pnl.purchases')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.beverages ?? bevRow?.purchases ?? 0)}</span></div>
+                              <div className="flex justify-between"><span>{tr('pnl.lessClosingStock')}</span><span className="font-mono">{fmtMoney(bevRow?.closing ?? null)}</span></div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Ice Cream (COGS) — standalone row so collapsed P&L reconciles to Total Expenses */}
+                    {(data.pnl.food_cost.ice_cream_cogs ?? data.pnl.food_cost.ice_cream ?? 0) > 0 && (() => {
+                      const iceRow = data.valuation.rows.find(r => r.key === 'ice_cream');
+                      const iceCost = data.pnl.food_cost.ice_cream_cogs ?? data.pnl.food_cost.ice_cream ?? 0;
+                      return (
+                        <div>
+                          <button
+                            type="button"
+                            data-kbd-row="true"
+                            aria-expanded={openPnlGroups.has('ice_cream')}
+                            onClick={() => toggleSet(setOpenPnlGroups, 'ice_cream')}
+                            onKeyDown={(e) => handleInteractiveRowKeyDown(e)}
+                            className="w-full flex items-center justify-between px-3.5 py-2.5 font-semibold hover:bg-stone-50"
+                          >
+                            <span className="flex items-center gap-1.5">
+                              {openPnlGroups.has('ice_cream') ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                              {tr('pnl.iceCreamCogs')}
+                            </span>
+                            <span className="font-mono">
+                              {formatINR(iceCost)} <span className="text-xs text-stone-500">({pctOfNet(iceCost)})</span>
+                            </span>
+                          </button>
+                          {openPnlGroups.has('ice_cream') && (
+                            <div className="bg-stone-50/60 px-6 py-2 space-y-1 text-xs text-stone-700">
+                              <div className="flex justify-between"><span>{tr('pnl.openingStock')}</span><span className="font-mono">{fmtMoney(iceRow?.opening ?? null)}</span></div>
+                              <div className="flex justify-between"><span>{tr('pnl.purchases')}</span><span className="font-mono">{formatINR(data.pnl.food_cost.ice_cream ?? iceRow?.purchases ?? 0)}</span></div>
+                              <div className="flex justify-between"><span>{tr('pnl.lessClosingStock')}</span><span className="font-mono">{fmtMoney(iceRow?.closing ?? null)}</span></div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {data.pnl.food_cost.total_fb_cogs !== undefined && (
+                      <div className="flex items-center justify-between bg-amber-50/50 px-3.5 py-1.5 text-xs font-semibold text-stone-700">
+                        <span>{tr('pnl.totalFbCogs')}</span>
+                        <span className="font-mono">
+                          {formatINR(data.pnl.food_cost.total_fb_cogs)} <span className="text-stone-500">({pctOfNet(data.pnl.food_cost.total_fb_cogs)})</span>
+                        </span>
+                      </div>
+                    )}
 
                     {/* Fuel & Utilities */}
                     <div>

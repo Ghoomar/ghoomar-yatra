@@ -549,8 +549,23 @@ test('PGlite migration: strict 4-step 12 classifications, secondary unit consoli
 
     // Add bill-linked pack -> blocks resize & soft-deactivates on delete
     const linked = (await db.query(`SELECT public.fn_admin_manage_packaging_unit('add', $1, NULL, $2::jsonb, $3) AS r`, [
-      ids.teaId, JSON.stringify({ pack_unit_name: 'pkt', pack_size_in_base_units: 250 }), actorId,
+      ids.teaId, JSON.stringify({ pack_unit_name: 'pkt', pack_size_in_base_units: 250, pack_unit_id: units.btl, is_default: true }), actorId,
     ])).rows[0].r;
+
+    // Apply additive migration 20270102040000 and verify rename clears pack_unit_id & is_default:false clears default_purchase_unit_key
+    const fixSql = fs.readFileSync(path.resolve('supabase/migrations/20270102040000_fix_packaging_default_clear.sql'), 'utf8');
+    await db.exec(fixSql);
+    await db.exec(fixSql); // idempotent double-run
+    await db.query(`SELECT public.fn_admin_manage_packaging_unit('update', $1, $2, $3::jsonb, $4)`, [
+      ids.teaId, linked.packagingId, JSON.stringify({ pack_unit_name: 'pouch', is_default: false }), actorId,
+    ]);
+    const renamedPack = (await db.query(`SELECT pack_unit_name, pack_unit_id, is_default FROM public.item_packaging_units WHERE id = $1`, [linked.packagingId])).rows[0];
+    assert.equal(renamedPack.pack_unit_name, 'pouch');
+    assert.equal(renamedPack.pack_unit_id, null, 'Renaming pack_unit_name must clear stale pack_unit_id');
+    assert.equal(renamedPack.is_default, false);
+    const clearedDefKey = (await db.query(`SELECT default_purchase_unit_key FROM public.inventory_items WHERE id = $1`, [ids.teaId])).rows[0].default_purchase_unit_key;
+    assert.equal(clearedDefKey, null, 'Unsetting is_default must clear dangling default_purchase_unit_key');
+
     const ph2 = (await db.query(`INSERT INTO public.purchase_headers (purchase_date,business_date,status,net_amount) VALUES ('2026-12-15','2026-12-15','approved',100) RETURNING id`)).rows[0].id;
     await db.query(`INSERT INTO public.purchase_lines (purchase_id,item_id,packaging_unit_id,quantity,total_amount) VALUES ($1,$2,$3,1,100)`, [ph2, ids.teaId, linked.packagingId]);
 
@@ -607,13 +622,18 @@ test('countUnits deduplication, classifications helper, API guards, UI gating, a
   assert.equal(choices[0].id, 'u-ml');
   assert.equal(choices[1].id, 'p-1');
 
-  // pg-safeupdate static guard
-  const sql = fs.readFileSync(MIGRATION_PATH, 'utf8').replace(/--.*$/gm, '');
-  for (const stmt of sql.match(/\bUPDATE\s+(?:public\.)?\w+\s+SET\b[\s\S]*?;/gi) || []) {
-    assert.match(stmt, /\bWHERE\b/i, `UPDATE missing WHERE: ${stmt.slice(0, 80)}`);
-  }
-  for (const stmt of sql.match(/\bDELETE\s+FROM\s+(?:public\.)?\w+[\s\S]*?;/gi) || []) {
-    assert.match(stmt, /\bWHERE\b/i, `DELETE missing WHERE: ${stmt.slice(0, 80)}`);
+  // pg-safeupdate static guard on both migrations
+  for (const migPath of [
+    MIGRATION_PATH,
+    path.resolve('supabase/migrations/20270102040000_fix_packaging_default_clear.sql'),
+  ]) {
+    const sql = fs.readFileSync(migPath, 'utf8').replace(/--.*$/gm, '');
+    for (const stmt of sql.match(/\bUPDATE\s+(?:public\.)?\w+\s+SET\b[\s\S]*?;/gi) || []) {
+      assert.match(stmt, /\bWHERE\b/i, `UPDATE missing WHERE in ${migPath}: ${stmt.slice(0, 80)}`);
+    }
+    for (const stmt of sql.match(/\bDELETE\s+FROM\s+(?:public\.)?\w+[\s\S]*?;/gi) || []) {
+      assert.match(stmt, /\bWHERE\b/i, `DELETE missing WHERE in ${migPath}: ${stmt.slice(0, 80)}`);
+    }
   }
 
   // All 4 API routes enforce verifyAdminCaller
@@ -649,4 +669,16 @@ test('countUnits deduplication, classifications helper, API guards, UI gating, a
   for (const val of Object.values(hiInv.modal.classifications)) {
     assert.doesNotMatch(String(val), /[\u0966-\u096F]/, `Devanagari digit found in HI classification: ${val}`);
   }
+
+  // MonthEndSummaryView.tsx P&L reconciliation: Beverages & Ice Cream are standalone rows outside Food Cost accordion
+  const summaryView = readText('src/components/reports/MonthEndSummaryView.tsx');
+  assert.match(summaryView, /openPnlGroups\.has\('beverages'\)/);
+  assert.match(summaryView, /openPnlGroups\.has\('ice_cream'\)/);
+  assert.match(summaryView, /data\.pnl\.food_cost\.calculated \?\? data\.pnl\.food_cost\.total_purchases/);
+  assert.match(drawer, /renamed \? \{ pack_unit_id: null \} : \{\}/);
+  assert.match(drawer, /currentCat\.inventory_class !== nextClass/);
+
+  // Closing Excel Export Column 6 width fits 'Packaging & Disposables' (23 chars)
+  const excelSrc = readText('src/lib/inventory/closing-excel-export.ts');
+  assert.match(excelSrc, /7,\s*15,\s*34,\s*15,\s*22,\s*24,/);
 });
