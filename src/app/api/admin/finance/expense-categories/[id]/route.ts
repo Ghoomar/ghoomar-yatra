@@ -39,7 +39,7 @@ export async function PATCH(
     }
     if (body?.name_hi !== undefined) {
       const rawHi = String(body.name_hi || '').trim();
-      patch.name_hi = rawHi || suggestHindiName(patch.name || existing.name) || null;
+      patch.name_hi = rawHi || suggestHindiName(patch.name || existing.name, 'expense_category').suggestion || null;
     }
     if (body?.display_order !== undefined && Number.isFinite(Number(body.display_order))) {
       patch.display_order = Math.floor(Number(body.display_order));

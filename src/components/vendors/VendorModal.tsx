@@ -36,6 +36,7 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
   const [vendorCode, setVendorCode] = useState('');
   const [vendorName, setVendorName] = useState('');
   const [vendorNameHi, setVendorNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
 
@@ -80,7 +81,9 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
           setShowShopName(false);
         }
         setPhone(sanitizePhoneInput(vendor.phone || ''));
-        setVendorNameHi((vendor as any).name_hi || '');
+        const existingHi = String((vendor as any).name_hi || '');
+        setVendorNameHi(existingHi);
+        setIsCustomHindi(Boolean(existingHi.trim()));
         setAddress(vendor.address || '');
         setAlternatePhone(sanitizePhoneInput(vendor.alternate_phone || ''));
         setShowAltPhone(Boolean(vendor.alternate_phone));
@@ -90,6 +93,7 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
         // Reset form for new vendor
         setVendorName('');
         setVendorNameHi('');
+        setIsCustomHindi(false);
         setPhone('');
         setAddress('');
         setShopName('');
@@ -128,6 +132,13 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
     } catch {
       setVendorCode('VEND-001');
     }
+  };
+
+  // Live auto-fill Hindi Name as vendor name or shop name changes (unless manually customized)
+  const syncAutoHindi = (nextVendorName: string, nextShopName: string) => {
+    if (isCustomHindi) return;
+    const base = nextShopName.trim() || nextVendorName.trim();
+    setVendorNameHi(base ? suggestHindiName(base, 'vendor').suggestion : '');
   };
 
   // Keyboard Enter navigation handler
@@ -296,7 +307,11 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
               type="text"
               required
               value={vendorName}
-              onChange={(e) => setVendorName(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setVendorName(next);
+                syncAutoHindi(next, shopName);
+              }}
               onKeyDown={(e) => handleKeyDown(e, 'name')}
               enterKeyHint={getEnterKeyHint('name')}
               placeholder={t('purchases.vendors.modal.vendorNamePlaceholder')}
@@ -314,7 +329,8 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
                 type="button"
                 onClick={() => {
                   const base = shopName.trim() || vendorName.trim();
-                  if (base) setVendorNameHi(suggestHindiName(base, 'vendor').suggestion);
+                  setIsCustomHindi(false);
+                  setVendorNameHi(base ? suggestHindiName(base, 'vendor').suggestion : '');
                 }}
                 className="text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer"
               >
@@ -324,10 +340,30 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
             <input
               type="text"
               value={vendorNameHi}
-              onChange={(e) => setVendorNameHi(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setVendorNameHi(next);
+                setIsCustomHindi(Boolean(next.trim()));
+              }}
               placeholder={locale === 'hi' ? 'खाली छोड़ें तो अपने-आप भर जाएगा' : 'Optional — auto-filled if blank'}
               className="w-full rounded-md border border-stone-300 p-2 text-stone-900 text-xs focus:outline-none focus:border-amber-500"
             />
+            {isCustomHindi && (
+              <div className="flex items-center justify-between mt-1 text-[10px] text-stone-500">
+                <span>{locale === 'hi' ? 'हाथ से बदला गया' : 'Manually edited'}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = shopName.trim() || vendorName.trim();
+                    setIsCustomHindi(false);
+                    setVendorNameHi(base ? suggestHindiName(base, 'vendor').suggestion : '');
+                  }}
+                  className="text-amber-700 hover:underline cursor-pointer"
+                >
+                  {locale === 'hi' ? 'पुराना सुझाव लाएं' : 'Use suggestion'}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 2. Optional: Phone Number */}
@@ -377,6 +413,7 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
                   onClick={() => {
                     setShowShopName(false);
                     setShopName('');
+                    syncAutoHindi(vendorName, '');
                   }}
                   className="text-[10px] text-stone-400 hover:text-stone-600"
                 >
@@ -387,7 +424,11 @@ export function VendorModal({ isOpen, onClose, vendor, onSaved }: VendorModalPro
                 ref={shopNameInputRef}
                 type="text"
                 value={shopName}
-                onChange={(e) => setShopName(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setShopName(next);
+                  syncAutoHindi(vendorName, next);
+                }}
                 onKeyDown={(e) => handleKeyDown(e, 'shopName')}
                 enterKeyHint={getEnterKeyHint('shopName')}
                 placeholder={t('purchases.vendors.modal.shopPlaceholder')}

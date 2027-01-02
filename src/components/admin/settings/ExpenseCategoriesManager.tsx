@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
 import {
   Plus,
   Edit2,
@@ -40,6 +41,7 @@ export function ExpenseCategoriesManager() {
   const [editing, setEditing] = useState<ExpenseCategoryRow | null>(null);
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [displayOrder, setDisplayOrder] = useState('50');
   const [saving, setSaving] = useState(false);
 
@@ -77,6 +79,7 @@ export function ExpenseCategoriesManager() {
     setEditing(null);
     setName('');
     setNameHi('');
+    setIsCustomHindi(false);
     setDisplayOrder('50');
     setModalOpen(true);
   };
@@ -85,6 +88,7 @@ export function ExpenseCategoriesManager() {
     setEditing(r);
     setName(r.name);
     setNameHi(r.name_hi || '');
+    setIsCustomHindi(Boolean(r.name_hi && r.name_hi.trim()));
     setDisplayOrder(String(r.display_order ?? 50));
     setModalOpen(true);
   };
@@ -294,30 +298,22 @@ export function ExpenseCategoriesManager() {
               </button>
             </div>
             <form onSubmit={handleSave} className="p-5 space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">
-                  {t('adminSettings.expenseCategories.colName')} *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-stone-300 text-stone-900"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">
-                  {t('adminSettings.expenseCategories.colNameHi')}
-                </label>
-                <input
-                  type="text"
-                  value={nameHi}
-                  onChange={(e) => setNameHi(e.target.value)}
-                  placeholder={t('adminSettings.expenseCategories.autoHindiHint')}
-                  className="w-full px-3 py-2 rounded-lg border border-stone-300 text-stone-900"
-                />
-              </div>
+              <BilingualNameInput
+                englishName={name}
+                onChangeEnglish={setName}
+                hindiName={nameHi}
+                onChangeHindi={(val, isCustom) => {
+                  setNameHi(val);
+                  if (isCustom !== undefined) setIsCustomHindi(isCustom);
+                }}
+                isCustomHindi={isCustomHindi}
+                onCustomHindiChange={setIsCustomHindi}
+                entityType="expense_category"
+                englishLabel={t('adminSettings.expenseCategories.colName')}
+                hindiLabel={t('adminSettings.expenseCategories.colNameHi')}
+                placeholderHindi={t('adminSettings.expenseCategories.autoHindiHint')}
+                required
+              />
               <div>
                 <label className="block font-semibold text-stone-700 mb-1">
                   {t('adminSettings.expenseCategories.colOrder')}

@@ -41,6 +41,7 @@ export function ParentCategoryModal({
 }: ParentCategoryModalProps) {
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [color, setColor] = useState('#d97706');
   const [displayOrder, setDisplayOrder] = useState<number>(0);
   const [isActive, setIsActive] = useState(true);
@@ -53,12 +54,14 @@ export function ParentCategoryModal({
     if (parentCategory) {
       setName(parentCategory.name);
       setNameHi(parentCategory.name_hi || '');
+      setIsCustomHindi(Boolean(parentCategory.name_hi && parentCategory.name_hi.trim()));
       setColor(parentCategory.color || '#d97706');
       setDisplayOrder(parentCategory.display_order || 0);
       setIsActive(parentCategory.is_active !== false);
     } else {
       setName('');
       setNameHi('');
+      setIsCustomHindi(false);
       setColor('#d97706');
       setDisplayOrder(0);
       setIsActive(true);
@@ -143,7 +146,12 @@ export function ParentCategoryModal({
             englishName={name}
             onChangeEnglish={setName}
             hindiName={nameHi}
-            onChangeHindi={(val) => setNameHi(val)}
+            onChangeHindi={(val, isCustom) => {
+              setNameHi(val);
+              if (isCustom !== undefined) setIsCustomHindi(isCustom);
+            }}
+            isCustomHindi={isCustomHindi}
+            onCustomHindiChange={setIsCustomHindi}
             entityType="category"
             englishLabel="Parent Category Name (English)"
             hindiLabel="Parent Category Name (Hindi)"

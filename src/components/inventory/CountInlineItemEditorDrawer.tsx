@@ -95,6 +95,7 @@ export function CountInlineItemEditorDrawer({
   // Details tab state
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [brandName, setBrandName] = useState('');
   const [inventoryClass, setInventoryClass] = useState<string>('Food Raw Material');
   const [categoryId, setCategoryId] = useState<string>('');
@@ -129,6 +130,7 @@ export function CountInlineItemEditorDrawer({
     setTab('details');
     setName(item.name || '');
     setNameHi(item.name_hi || '');
+    setIsCustomHindi(Boolean(item.name_hi && String(item.name_hi).trim()));
     setBrandName(item.brand_name || 'Generic');
     setInventoryClass(item.inventory_class || 'Food Raw Material');
     setCategoryId(item.category_id || '');
@@ -391,7 +393,13 @@ export function CountInlineItemEditorDrawer({
                   type="text"
                   required
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setName(next);
+                    if (!isCustomHindi) {
+                      setNameHi(next.trim() ? suggestHindiName(next, 'inventory_item').suggestion : '');
+                    }
+                  }}
                   className="min-h-10 w-full rounded-lg border border-stone-300 bg-white px-3 text-sm text-stone-900 focus:border-amber-500 focus:outline-none"
                 />
               </div>
@@ -402,8 +410,8 @@ export function CountInlineItemEditorDrawer({
                   <button
                     type="button"
                     onClick={() => {
-                      const suggested = suggestHindiName(name);
-                      if (suggested?.suggestion) setNameHi(suggested.suggestion);
+                      setIsCustomHindi(false);
+                      setNameHi(name.trim() ? suggestHindiName(name, 'inventory_item').suggestion : '');
                     }}
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 hover:text-amber-950"
                   >
@@ -414,7 +422,11 @@ export function CountInlineItemEditorDrawer({
                 <input
                   type="text"
                   value={nameHi}
-                  onChange={(e) => setNameHi(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setNameHi(next);
+                    setIsCustomHindi(Boolean(next.trim()));
+                  }}
                   className="min-h-10 w-full rounded-lg border border-stone-300 bg-white px-3 text-sm text-stone-900 focus:border-amber-500 focus:outline-none"
                 />
               </div>

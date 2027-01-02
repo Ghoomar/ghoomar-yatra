@@ -34,6 +34,7 @@ export function PaymentMethodModal({ isOpen, onClose, onUpdated }: PaymentMethod
   // Form states
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [commissionPercent, setCommissionPercent] = useState<number | string>('0.00');
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -69,6 +70,7 @@ export function PaymentMethodModal({ isOpen, onClose, onUpdated }: PaymentMethod
     setEditingMethod(null);
     setName('');
     setNameHi('');
+    setIsCustomHindi(false);
     setCommissionPercent('0.00');
     setIsActive(true);
     setErrorMessage(null);
@@ -78,6 +80,7 @@ export function PaymentMethodModal({ isOpen, onClose, onUpdated }: PaymentMethod
     setEditingMethod(pm);
     setName(pm.name);
     setNameHi(pm.name_hi || '');
+    setIsCustomHindi(Boolean(pm.name_hi && pm.name_hi.trim()));
     setCommissionPercent(pm.commission_percent || '0.00');
     setIsActive(pm.is_active);
     setErrorMessage(null);
@@ -211,7 +214,12 @@ export function PaymentMethodModal({ isOpen, onClose, onUpdated }: PaymentMethod
               englishName={name}
               onChangeEnglish={setName}
               hindiName={nameHi}
-              onChangeHindi={(val) => setNameHi(val)}
+              onChangeHindi={(val, isCustom) => {
+                setNameHi(val);
+                if (isCustom !== undefined) setIsCustomHindi(isCustom);
+              }}
+              isCustomHindi={isCustomHindi}
+              onCustomHindiChange={setIsCustomHindi}
               entityType="general"
               englishLabel={locale === 'hi' ? 'तरीके का नाम (अंग्रेज़ी)' : 'Method Name (English)'}
               hindiLabel={locale === 'hi' ? 'तरीके का नाम (हिंदी)' : 'Method Name (Hindi)'}

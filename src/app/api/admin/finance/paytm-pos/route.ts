@@ -43,7 +43,9 @@ export async function POST(request: NextRequest) {
     }
 
     const display_name_hi =
-      String(body?.display_name_hi || '').trim() || suggestHindiName(display_name_en) || display_name_en;
+      String(body?.display_name_hi || '').trim() ||
+      suggestHindiName(display_name_en, 'general').suggestion ||
+      display_name_en;
     const auto_classify_purpose = String(body?.auto_classify_purpose || '').trim() || null;
     const strict_cutover_date = String(body?.strict_cutover_date || '').trim() || null;
 

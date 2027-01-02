@@ -39,6 +39,7 @@ export function EditCostRuleModal({
 
   const [costName, setCostName] = useState('');
   const [costNameHi, setCostNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [category, setCategory] = useState('Rent');
   const [calculationMethod, setCalculationMethod] = useState<'fixed_monthly' | 'percentage_of_revenue' | 'actual_variable' | 'meter_based' | 'monthly_estimated'>('fixed_monthly');
   const [rateInput, setRateInput] = useState('');
@@ -58,7 +59,9 @@ export function EditCostRuleModal({
   useEffect(() => {
     if (rule && isOpen) {
       setCostName(rule.cost_name || '');
-      setCostNameHi((rule as any).cost_name_hi || '');
+      const existingHi = String((rule as any).cost_name_hi || '');
+      setCostNameHi(existingHi);
+      setIsCustomHindi(Boolean(existingHi.trim()));
       setCategory(rule.category || 'General');
       const method = (rule.calculation_method || 'fixed_monthly') as any;
       setCalculationMethod(method);
@@ -230,7 +233,12 @@ export function EditCostRuleModal({
             englishName={costName}
             onChangeEnglish={setCostName}
             hindiName={costNameHi}
-            onChangeHindi={(val) => setCostNameHi(val)}
+            onChangeHindi={(val, isCustom) => {
+              setCostNameHi(val);
+              if (isCustom !== undefined) setIsCustomHindi(isCustom);
+            }}
+            isCustomHindi={isCustomHindi}
+            onCustomHindiChange={setIsCustomHindi}
             entityType="expense_category"
             englishLabel="Cost Name (English)"
             hindiLabel="Cost Name (Hindi)"

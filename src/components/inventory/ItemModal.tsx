@@ -1271,6 +1271,8 @@ export function ItemModal({ isOpen, onClose, item, onSaved, onPackagingUpdated }
                 setNameHi(val);
                 if (isCustom !== undefined) setIsCustomHindi(isCustom);
               }}
+              isCustomHindi={isCustomHindi}
+              onCustomHindiChange={setIsCustomHindi}
               entityType="inventory_item"
               englishLabel={locale === 'hi' ? 'आइटम का नाम (English)' : 'Item Name (English)'}
               hindiLabel={locale === 'hi' ? 'आइटम का नाम (हिंदी)' : 'Item Name (Hindi)'}

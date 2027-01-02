@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { useI18n } from '@/lib/i18n/context';
 import { useModalKeyboard } from '@/lib/keyboard/modal-stack';
+import { BilingualNameInput } from '@/components/admin/BilingualNameInput';
 import { CreditCard, Plus, Edit2, Trash2, RefreshCw, X, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 interface PosTerminalRow {
@@ -43,6 +44,7 @@ export function PaytmPosManager() {
   const [posId, setPosId] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [channel, setChannel] = useState('restaurant_upi');
   const [purpose, setPurpose] = useState('');
   const [cutoverDate, setCutoverDate] = useState('2026-12-29');
@@ -75,6 +77,7 @@ export function PaytmPosManager() {
     setPosId('');
     setNameEn('');
     setNameHi('');
+    setIsCustomHindi(false);
     setChannel('restaurant_upi');
     setPurpose('');
     setCutoverDate('2026-12-29');
@@ -86,6 +89,7 @@ export function PaytmPosManager() {
     setPosId(r.pos_id);
     setNameEn(r.display_name_en);
     setNameHi(r.display_name_hi || '');
+    setIsCustomHindi(Boolean(r.display_name_hi && r.display_name_hi.trim()));
     setChannel(r.default_channel);
     setPurpose(r.auto_classify_purpose || '');
     setCutoverDate(r.strict_cutover_date ? String(r.strict_cutover_date).slice(0, 10) : '2026-12-29');
@@ -276,27 +280,23 @@ export function PaytmPosManager() {
                   className="w-full px-3 py-2 rounded-lg border border-stone-300 font-mono text-stone-900 disabled:bg-stone-100"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold text-stone-700 mb-1">English Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={nameEn}
-                    onChange={(e) => setNameEn(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-stone-300 text-stone-900"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Hindi Name</label>
-                  <input
-                    type="text"
-                    value={nameHi}
-                    onChange={(e) => setNameHi(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-stone-300 text-stone-900"
-                  />
-                </div>
-              </div>
+              <BilingualNameInput
+                englishName={nameEn}
+                onChangeEnglish={setNameEn}
+                hindiName={nameHi}
+                onChangeHindi={(val, isCustom) => {
+                  setNameHi(val);
+                  if (isCustom !== undefined) setIsCustomHindi(isCustom);
+                }}
+                isCustomHindi={isCustomHindi}
+                onCustomHindiChange={setIsCustomHindi}
+                entityType="general"
+                englishLabel="English Name"
+                hindiLabel="Hindi Name"
+                placeholderEnglish="e.g. Dining Hall UPI"
+                placeholderHindi="उदा. डाइनिंग हॉल यूपीआई"
+                required
+              />
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-semibold text-stone-700 mb-1">{t('adminSettings.paytmPos.colChannel')}</label>

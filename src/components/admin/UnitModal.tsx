@@ -27,6 +27,7 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
   // Form
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [symbol, setSymbol] = useState('');
   const [symbolHi, setSymbolHi] = useState('');
   const [saving, setSaving] = useState(false);
@@ -59,6 +60,7 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
     setEditingUnit(null);
     setName('');
     setNameHi('');
+    setIsCustomHindi(false);
     setSymbol('');
     setSymbolHi('');
     setErrorMessage(null);
@@ -68,6 +70,7 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
     setEditingUnit(u);
     setName(u.name);
     setNameHi(u.name_hi || '');
+    setIsCustomHindi(Boolean(u.name_hi && u.name_hi.trim()));
     setSymbol(u.symbol);
     setSymbolHi(u.symbol_hi || '');
     setErrorMessage(null);
@@ -198,8 +201,9 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
                 }
               }}
               hindiName={nameHi}
-              onChangeHindi={(val) => {
+              onChangeHindi={(val, isCustom) => {
                 setNameHi(val);
+                if (isCustom !== undefined) setIsCustomHindi(isCustom);
                 if (!symbolHi && val) {
                   if (val.includes('किलो')) setSymbolHi('किग्रा');
                   else if (val.includes('ग्राम')) setSymbolHi('ग्रा');
@@ -207,6 +211,8 @@ export function UnitModal({ isOpen, onClose, onUpdated }: UnitModalProps) {
                   else if (val.includes('पीस')) setSymbolHi('पीस');
                 }
               }}
+              isCustomHindi={isCustomHindi}
+              onCustomHindiChange={setIsCustomHindi}
               entityType="unit"
               englishLabel={locale === 'hi' ? 'इकाई का नाम (अंग्रेज़ी)' : 'Unit Name (English)'}
               hindiLabel={locale === 'hi' ? 'इकाई का नाम (हिंदी)' : 'Unit Name (Hindi)'}

@@ -43,6 +43,7 @@ export function OrgHierarchyModal({
   const [deptId, setDeptId] = useState<string | null>(null);
   const [deptName, setDeptName] = useState('');
   const [deptNameHi, setDeptNameHi] = useState('');
+  const [isCustomDeptHi, setIsCustomDeptHi] = useState(false);
   const [deptCode, setDeptCode] = useState('');
 
   // Team Form
@@ -50,6 +51,7 @@ export function OrgHierarchyModal({
   const [teamDeptId, setTeamDeptId] = useState('');
   const [teamName, setTeamName] = useState('');
   const [teamNameHi, setTeamNameHi] = useState('');
+  const [isCustomTeamHi, setIsCustomTeamHi] = useState(false);
   const [teamCode, setTeamCode] = useState('');
 
   // Role Form
@@ -57,6 +59,7 @@ export function OrgHierarchyModal({
   const [roleTeamId, setRoleTeamId] = useState('');
   const [roleName, setRoleName] = useState('');
   const [roleNameHi, setRoleNameHi] = useState('');
+  const [isCustomRoleHi, setIsCustomRoleHi] = useState(false);
   const [roleCanReceiveIssues, setRoleCanReceiveIssues] = useState(false);
 
   const loadData = async () => {
@@ -94,18 +97,21 @@ export function OrgHierarchyModal({
     setDeptId(null);
     setDeptName('');
     setDeptNameHi('');
+    setIsCustomDeptHi(false);
     setDeptCode('');
 
     setTeamFormId(null);
     setTeamDeptId('');
     setTeamName('');
     setTeamNameHi('');
+    setIsCustomTeamHi(false);
     setTeamCode('');
 
     setRoleFormId(null);
     setRoleTeamId('');
     setRoleName('');
     setRoleNameHi('');
+    setIsCustomRoleHi(false);
     setRoleCanReceiveIssues(false);
     setErrorMessage(null);
   };
@@ -433,7 +439,12 @@ export function OrgHierarchyModal({
                   englishName={deptName}
                   onChangeEnglish={setDeptName}
                   hindiName={deptNameHi}
-                  onChangeHindi={(val) => setDeptNameHi(val)}
+                  onChangeHindi={(val, isCustom) => {
+                    setDeptNameHi(val);
+                    if (isCustom !== undefined) setIsCustomDeptHi(isCustom);
+                  }}
+                  isCustomHindi={isCustomDeptHi}
+                  onCustomHindiChange={setIsCustomDeptHi}
                   entityType="department"
                   englishLabel={locale === 'hi' ? 'डिपार्टमेंट का नाम (अंग्रेज़ी)' : 'Department Name (English)'}
                   hindiLabel={locale === 'hi' ? 'डिपार्टमेंट का नाम (हिंदी)' : 'Department Name (Hindi)'}
@@ -497,6 +508,7 @@ export function OrgHierarchyModal({
                           setDeptId(d.id);
                           setDeptName(d.name);
                           setDeptNameHi(d.name_hi || '');
+                          setIsCustomDeptHi(Boolean(d.name_hi && d.name_hi.trim()));
                           setDeptCode(d.code || '');
                         }}
                         className="p-1.5 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100"
@@ -577,7 +589,12 @@ export function OrgHierarchyModal({
                     englishName={teamName}
                     onChangeEnglish={setTeamName}
                     hindiName={teamNameHi}
-                    onChangeHindi={(val) => setTeamNameHi(val)}
+                    onChangeHindi={(val, isCustom) => {
+                      setTeamNameHi(val);
+                      if (isCustom !== undefined) setIsCustomTeamHi(isCustom);
+                    }}
+                    isCustomHindi={isCustomTeamHi}
+                    onCustomHindiChange={setIsCustomTeamHi}
                     entityType="department"
                     englishLabel={locale === 'hi' ? 'टीम का नाम (अंग्रेज़ी)' : 'Team Name (English)'}
                     hindiLabel={locale === 'hi' ? 'टीम का नाम (हिंदी)' : 'Team Name (Hindi)'}
@@ -646,6 +663,7 @@ export function OrgHierarchyModal({
                           setTeamDeptId(t.department_id);
                           setTeamName(t.name);
                           setTeamNameHi(t.name_hi || '');
+                          setIsCustomTeamHi(Boolean(t.name_hi && t.name_hi.trim()));
                           setTeamCode(t.code || '');
                         }}
                         className="p-1.5 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100"
@@ -727,7 +745,12 @@ export function OrgHierarchyModal({
                     englishName={roleName}
                     onChangeEnglish={setRoleName}
                     hindiName={roleNameHi}
-                    onChangeHindi={(val) => setRoleNameHi(val)}
+                    onChangeHindi={(val, isCustom) => {
+                      setRoleNameHi(val);
+                      if (isCustom !== undefined) setIsCustomRoleHi(isCustom);
+                    }}
+                    isCustomHindi={isCustomRoleHi}
+                    onCustomHindiChange={setIsCustomRoleHi}
                     entityType="role"
                     englishLabel={locale === 'hi' ? 'रोल का नाम (अंग्रेज़ी)' : 'Role Title (English)'}
                     hindiLabel={locale === 'hi' ? 'रोल का नाम (हिंदी)' : 'Role Title (Hindi)'}
@@ -807,6 +830,7 @@ export function OrgHierarchyModal({
                           setRoleTeamId(r.team_id);
                           setRoleName(r.name);
                           setRoleNameHi(r.name_hi || '');
+                          setIsCustomRoleHi(Boolean(r.name_hi && r.name_hi.trim()));
                           setRoleCanReceiveIssues(Boolean(r.can_receive_store_issues));
                         }}
                         className="p-1.5 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100"

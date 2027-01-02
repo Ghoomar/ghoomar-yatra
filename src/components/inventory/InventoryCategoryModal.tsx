@@ -51,6 +51,7 @@ export function InventoryCategoryModal({
   // Form State
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [code, setCode] = useState('');
   const [inventoryClass, setInventoryClass] = useState('Food Raw Material');
   const [isActive, setIsActive] = useState(true);
@@ -86,6 +87,7 @@ export function InventoryCategoryModal({
     setEditingId(null);
     setName('');
     setNameHi('');
+    setIsCustomHindi(false);
     setCode('');
     setInventoryClass('Food Raw Material');
     setIsActive(true);
@@ -96,6 +98,7 @@ export function InventoryCategoryModal({
     setEditingId(cat.id);
     setName(cat.name);
     setNameHi(cat.name_hi || '');
+    setIsCustomHindi(Boolean(cat.name_hi && cat.name_hi.trim()));
     setCode(cat.code || '');
     setInventoryClass(cat.inventory_class || 'Food Raw Material');
     setIsActive(cat.is_active !== false);
@@ -239,7 +242,12 @@ export function InventoryCategoryModal({
               englishName={name}
               onChangeEnglish={setName}
               hindiName={nameHi}
-              onChangeHindi={(val) => setNameHi(val)}
+              onChangeHindi={(val, isCustom) => {
+                setNameHi(val);
+                if (isCustom !== undefined) setIsCustomHindi(isCustom);
+              }}
+              isCustomHindi={isCustomHindi}
+              onCustomHindiChange={setIsCustomHindi}
               entityType="category"
               englishLabel={locale === 'hi' ? 'कैटेगरी का नाम (English)' : 'Category Name (English)'}
               hindiLabel={locale === 'hi' ? 'कैटेगरी का नाम (हिंदी)' : 'Category Name (Hindi)'}

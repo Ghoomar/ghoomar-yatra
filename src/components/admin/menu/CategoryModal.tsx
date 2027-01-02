@@ -32,6 +32,7 @@ export function CategoryModal({
 }: CategoryModalProps) {
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [parentId, setParentId] = useState('');
   const [displayOrder, setDisplayOrder] = useState<number>(0);
   const [isActive, setIsActive] = useState(true);
@@ -44,12 +45,14 @@ export function CategoryModal({
     if (category) {
       setName(category.name);
       setNameHi(category.name_hi || '');
+      setIsCustomHindi(Boolean(category.name_hi && category.name_hi.trim()));
       setParentId(category.parent_category_id || (parents[0]?.id || ''));
       setDisplayOrder(category.display_order || 0);
       setIsActive(category.is_active !== false);
     } else {
       setName('');
       setNameHi('');
+      setIsCustomHindi(false);
       setParentId(parents[0]?.id || '');
       setDisplayOrder(0);
       setIsActive(true);
@@ -138,7 +141,12 @@ export function CategoryModal({
             englishName={name}
             onChangeEnglish={setName}
             hindiName={nameHi}
-            onChangeHindi={(val) => setNameHi(val)}
+            onChangeHindi={(val, isCustom) => {
+              setNameHi(val);
+              if (isCustom !== undefined) setIsCustomHindi(isCustom);
+            }}
+            isCustomHindi={isCustomHindi}
+            onCustomHindiChange={setIsCustomHindi}
             entityType="category"
             englishLabel="Category Name (English)"
             hindiLabel="Category Name (Hindi)"

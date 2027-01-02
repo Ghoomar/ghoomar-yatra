@@ -174,6 +174,9 @@ export function PurchaseModal({
   const [readySuccessNotice, setReadySuccessNotice] = useState(false);
   const [revealAllTransition, setRevealAllTransition] = useState(false);
   const modalBodyRef = useRef<HTMLDivElement>(null);
+  const bottomAddItemRef = useRef<HTMLButtonElement>(null);
+  const deliveryInputRef = useRef<HTMLInputElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
   const autoUnhideTimerRef = useRef<number | null>(null);
   const readyNoticeTimerRef = useRef<number | null>(null);
   const pendingScrollTargetRef = useRef<PurchaseValidationResult['firstErrorTarget']>(null);
@@ -514,6 +517,30 @@ export function PurchaseModal({
         }
       }
     });
+  };
+
+  const isElementVisible = (el: HTMLElement | null): el is HTMLElement =>
+    Boolean(el && (el.offsetParent !== null || el.getClientRects().length > 0));
+
+  const focusDeliveryInput = () => {
+    const el = deliveryInputRef.current;
+    if (!el) return false;
+    el.focus();
+    el.select();
+    return true;
+  };
+
+  const focusLastVisibleAmount = () => {
+    const lastEntry = visibleLineEntries[visibleLineEntries.length - 1];
+    if (!lastEntry) return false;
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLInputElement>(`[data-purchase-amount="${lastEntry.origIdx}"]`)
+    );
+    const target = nodes.find((el) => isElementVisible(el));
+    if (!target) return false;
+    target.focus();
+    target.select();
+    return true;
   };
 
   // Global LIFO Escape stack registration (outer modal first, nested submodals on top)
@@ -1989,6 +2016,7 @@ export function PurchaseModal({
                 type="button"
                 variant="amber"
                 size="sm"
+                tabIndex={-1}
                 data-purchase-add-item="true"
                 onClick={() => handleOpenAddItem(lines.length)}
                 className="gap-1 text-xs shadow-xs"
@@ -2248,9 +2276,25 @@ export function PurchaseModal({
                                   value={line.line_total ?? ''}
                                   onChange={(e) => handleTotalChange(origIdx, e.target.value)}
                                   onKeyDown={(e) => {
+                                    if (e.nativeEvent.isComposing) return;
                                     if (e.key === 'Enter') {
                                       e.preventDefault();
-                                      focusVisibleField('[data-purchase-add-item]');
+                                      if (isElementVisible(bottomAddItemRef.current)) {
+                                        bottomAddItemRef.current.focus();
+                                      } else {
+                                        focusVisibleField('[data-purchase-add-item]');
+                                      }
+                                      return;
+                                    }
+                                    const isLastVisibleRow =
+                                      visibleLineEntries[visibleLineEntries.length - 1]?.rowId === rowId;
+                                    if (e.key === 'Tab' && !e.shiftKey && isLastVisibleRow) {
+                                      e.preventDefault();
+                                      if (isElementVisible(bottomAddItemRef.current)) {
+                                        bottomAddItemRef.current.focus();
+                                      } else {
+                                        focusDeliveryInput();
+                                      }
                                     }
                                   }}
                                   placeholder="0.00"
@@ -2276,6 +2320,7 @@ export function PurchaseModal({
                                 <div className="min-h-[44px] flex items-center justify-center">
                                   <button
                                     type="button"
+                                    tabIndex={-1}
                                     onClick={() => handleDeleteLine(rowId, origIdx)}
                                     className="text-stone-400 hover:text-rose-600 p-1.5 rounded transition-colors"
                                     title={t('purchases.bills.delete')}
@@ -2413,6 +2458,7 @@ export function PurchaseModal({
                           </div>
                           <button
                             type="button"
+                            tabIndex={-1}
                             onClick={() => handleDeleteLine(rowId, origIdx)}
                             className="text-stone-400 hover:text-rose-600 p-1.5 rounded transition-colors shrink-0"
                             title={t('purchases.bills.delete')}
@@ -2628,10 +2674,26 @@ export function PurchaseModal({
               <label className="flex items-center justify-between sm:justify-end gap-2">
                 <span className="text-stone-700 font-semibold">{t('purchases.discovery.freight')}</span>
                 <input
+                  ref={deliveryInputRef}
                   type="number"
                   min="0"
                   step="0.01"
                   value={freight}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.key !== 'Tab') return;
+                    if (!e.shiftKey) {
+                      if (saveButtonRef.current && !saveButtonRef.current.disabled) {
+                        e.preventDefault();
+                        saveButtonRef.current.focus();
+                      }
+                    } else if (isElementVisible(bottomAddItemRef.current)) {
+                      e.preventDefault();
+                      bottomAddItemRef.current.focus();
+                    } else if (focusLastVisibleAmount()) {
+                      e.preventDefault();
+                    }
+                  }}
                   onChange={e => {
                     dismissReadyNotice();
                     setFreight(e.target.value);
@@ -2667,10 +2729,21 @@ export function PurchaseModal({
           <div className="shrink-0 border-t border-stone-200 bg-white px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
             <div className="flex items-center gap-3">
               <Button
+                ref={bottomAddItemRef}
                 type="button"
                 variant="outline"
                 size="sm"
+                data-purchase-bottom-add-item="true"
                 onClick={() => handleOpenAddItem(lines.length)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.key !== 'Tab') return;
+                  if (!e.shiftKey) {
+                    e.preventDefault();
+                    focusDeliveryInput();
+                  } else if (focusLastVisibleAmount()) {
+                    e.preventDefault();
+                  }
+                }}
                 className="hidden sm:inline-flex items-center gap-1 border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100 font-bold text-xs"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -2688,7 +2761,21 @@ export function PurchaseModal({
               <Button type="button" variant="secondary" size="sm" onClick={handleSafeClose} disabled={saving}>
                 {t('purchases.bills.cancel')}
               </Button>
-              <Button type="submit" variant="amber" size="sm" disabled={saving || lines.length === 0 || (matches.length > 0 && !acknowledged)} className="font-bold">
+              <Button
+                ref={saveButtonRef}
+                type="submit"
+                variant="amber"
+                size="sm"
+                disabled={saving || lines.length === 0 || (matches.length > 0 && !acknowledged)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.key !== 'Tab' || !e.shiftKey) return;
+                  if (isElementVisible(deliveryInputRef.current)) {
+                    e.preventDefault();
+                    focusDeliveryInput();
+                  }
+                }}
+                className="font-bold"
+              >
                 {saving
                   ? (isEdit ? t('purchases.bills.updating') : t('purchases.bills.saving'))
                   : (isEdit ? t('purchases.bills.updatePurchase') : t('purchases.bills.postPurchase'))}

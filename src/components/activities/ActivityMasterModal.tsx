@@ -41,6 +41,7 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [description, setDescription] = useState('');
   const [defaultPrice, setDefaultPrice] = useState<number>(50);
   const [isActive, setIsActive] = useState(true);
@@ -73,6 +74,7 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
     setEditingId(null);
     setName('');
     setNameHi('');
+    setIsCustomHindi(false);
     setDescription('');
     setDefaultPrice(50);
     setIsActive(true);
@@ -83,6 +85,7 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
     setEditingId(act.id);
     setName(act.name);
     setNameHi(act.name_hi || '');
+    setIsCustomHindi(Boolean(act.name_hi && act.name_hi.trim()));
     setDescription(act.description || '');
     setDefaultPrice(Number(act.default_price) || 0);
     setIsActive(act.is_active !== false);
@@ -228,7 +231,12 @@ export function ActivityMasterModal({ isOpen, onClose, onUpdated }: ActivityMast
               englishName={name}
               onChangeEnglish={setName}
               hindiName={nameHi}
-              onChangeHindi={(val) => setNameHi(val)}
+              onChangeHindi={(val, isCustom) => {
+                setNameHi(val);
+                if (isCustom !== undefined) setIsCustomHindi(isCustom);
+              }}
+              isCustomHindi={isCustomHindi}
+              onCustomHindiChange={setIsCustomHindi}
               entityType="role"
               englishLabel="Activity Name (English)"
               hindiLabel="Activity Name (Hindi)"

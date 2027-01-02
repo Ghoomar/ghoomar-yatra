@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
     }
 
     const rawHi = String(body?.name_hi || '').trim();
-    const name_hi = rawHi || suggestHindiName(name) || name;
+    const name_hi = rawHi || suggestHindiName(name, 'expense_category').suggestion || name;
     const display_order = Number.isFinite(Number(body?.display_order)) ? Number(body.display_order) : 50;
 
     const { data: created, error } = await adminClient

@@ -90,6 +90,7 @@ export function EmployeeModal({
   const [petpoojaEmpId, setPetpoojaEmpId] = useState('');
   const [name, setName] = useState('');
   const [nameHi, setNameHi] = useState('');
+  const [isCustomHindi, setIsCustomHindi] = useState(false);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [gender, setGender] = useState('');
@@ -201,7 +202,9 @@ export function EmployeeModal({
           : ''
       );
       setName(employee.name || '');
-      setNameHi(employee.name_hi || '');
+      const existingHi = String(employee.name_hi || '');
+      setNameHi(existingHi);
+      setIsCustomHindi(Boolean(existingHi.trim()));
       setPhone(sanitizePhoneInput(employee.phone || ''));
       setEmail(employee.email || '');
       setGender(employee.gender || '');
@@ -250,7 +253,10 @@ export function EmployeeModal({
           ? String(prefill.petpooja_emp_id)
           : ''
       );
-      setName(prefill?.name || '');
+      const prefillName = prefill?.name || '';
+      setName(prefillName);
+      setNameHi(prefillName.trim() ? suggestHindiName(prefillName.trim(), 'person').suggestion : '');
+      setIsCustomHindi(false);
       setPhone('');
       setEmail('');
       setGender('');
@@ -517,7 +523,13 @@ export function EmployeeModal({
                       type="text"
                       required
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setName(next);
+                        if (!isCustomHindi) {
+                          setNameHi(next.trim() ? suggestHindiName(next.trim(), 'person').suggestion : '');
+                        }
+                      }}
                       placeholder={t('people.modal.fullNamePlaceholder')}
                       className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
                     />
@@ -543,7 +555,8 @@ export function EmployeeModal({
                     <button
                       type="button"
                       onClick={() => {
-                        if (name.trim()) setNameHi(suggestHindiName(name.trim(), 'person').suggestion);
+                        setIsCustomHindi(false);
+                        setNameHi(name.trim() ? suggestHindiName(name.trim(), 'person').suggestion : '');
                       }}
                       className="text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer"
                     >
@@ -553,10 +566,29 @@ export function EmployeeModal({
                   <input
                     type="text"
                     value={nameHi}
-                    onChange={(e) => setNameHi(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setNameHi(next);
+                      setIsCustomHindi(Boolean(next.trim()));
+                    }}
                     placeholder={locale === 'hi' ? 'खाली छोड़ें तो अपने-आप भर जाएगा' : 'Optional — auto-filled if blank'}
                     className="w-full rounded-md border border-stone-300 p-2 text-stone-900 focus:outline-none focus:border-amber-500"
                   />
+                  {isCustomHindi && (
+                    <div className="flex items-center justify-between mt-1 text-[10px] text-stone-500">
+                      <span>{locale === 'hi' ? 'हाथ से बदला गया' : 'Manually edited'}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsCustomHindi(false);
+                          setNameHi(name.trim() ? suggestHindiName(name.trim(), 'person').suggestion : '');
+                        }}
+                        className="text-amber-700 hover:underline cursor-pointer"
+                      >
+                        {locale === 'hi' ? 'पुराना सुझाव लाएं' : 'Use suggestion'}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Petpooja Biometric Identity Bridge */}
